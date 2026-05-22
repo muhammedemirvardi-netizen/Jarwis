@@ -24,6 +24,7 @@ data/automations.json
 data/settings.json
 data/secrets.json
 data/action_log.json
+data/action_log.jsonl
 data/voice_cache/
 data/.write-test
 

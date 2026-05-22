@@ -56,6 +56,7 @@ try:
         TempCleaner,
         WifiOptimizer,
         active_power_scheme_guid,
+        data_dir,
         disk_snapshot,
         is_admin,
         kill_named_process,
@@ -135,6 +136,43 @@ app.add_middleware(
 
 # Active WebSocket connections
 connected_clients: list[WebSocket] = []
+
+
+def _action_log_path() -> str:
+    try:
+        if callable(globals().get("data_dir")):
+            base = data_dir()
+            base.mkdir(parents=True, exist_ok=True)
+            return str(base / "action_log.jsonl")
+    except Exception:
+        pass
+    fallback = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+    os.makedirs(fallback, exist_ok=True)
+    return os.path.join(fallback, "action_log.jsonl")
+
+
+def _append_action_log(entry: dict) -> None:
+    try:
+        with open(_action_log_path(), "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception as e:
+        _debug_log("H8", "main_link.py:_append_action_log", "write_failed", {"error": str(e)})
+
+
+@app.middleware("http")
+async def action_log_middleware(request: Request, call_next):
+    started = time.time()
+    response = await call_next(request)
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
+        _append_action_log({
+            "timestamp": started,
+            "method": request.method,
+            "path": request.url.path,
+            "status_code": response.status_code,
+            "duration_ms": round((time.time() - started) * 1000, 1),
+            "client": request.client.host if request.client else "",
+        })
+    return response
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 def get_system_telemetry() -> dict:
@@ -478,6 +516,26 @@ async def api_system_snapshot():
     if MODULES_LOADED:
         return system_snapshot()
     return {"error": "Module not loaded"}
+
+
+@app.get("/api/system/action-log")
+async def api_system_action_log(limit: int = 50):
+    limit = max(1, min(int(limit or 50), 200))
+    path = _action_log_path()
+    if not os.path.exists(path):
+        return {"count": 0, "items": []}
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            lines = f.readlines()[-limit:]
+        items = []
+        for line in lines:
+            try:
+                items.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return {"count": len(items), "items": items}
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get("/api/system/processes")
