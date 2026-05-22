@@ -14,6 +14,7 @@ const State = {
   systemPrompt: '',
   linkUrl: '',
   linkOnline: false,
+  firstRunDone: true,
   generating: false,
   voiceActive: false,
   messages: [],
@@ -203,6 +204,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   loadGlobeVideo();
 
   await waitForLink();
+  await syncFirstRunState();
   connectTelemetry();
   setStatus('idle', 'Hazır');
 
@@ -242,7 +244,7 @@ function loadConfig() {
   $('cfg-link-url').value      = State.linkUrl;
 }
 
-function saveConfig() {
+async function saveConfig() {
   State.provider     = $('cfg-provider').value;
   State.model        = $('cfg-model').value;
   State.customModel  = $('cfg-custom-model').value.trim();
@@ -265,11 +267,37 @@ function saveConfig() {
   connectTelemetry();
   globeLoadAttempts = 0;
   loadGlobeVideo();
+  await completeFirstRunIfNeeded();
   testConnection();
 }
 
 function loadDefaultPrompt() {
   $('cfg-system-prompt').value = DEFAULT_SYSTEM_PROMPT;
+}
+
+async function syncFirstRunState() {
+  if (!State.linkOnline) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/settings`, { timeout: 3500 });
+    if (!resp.ok) return;
+    const settings = await resp.json();
+    State.firstRunDone = settings.first_run_done !== false;
+    if (!State.firstRunDone && settings.ui?.open_config_on_first_run !== false) {
+      setConfigOpen(true);
+      showConfigFeedback('İlk kurulum: sağlayıcı, model ve API anahtarını kaydet kanka.', 'ok');
+    }
+  } catch {}
+}
+
+async function completeFirstRunIfNeeded() {
+  if (State.firstRunDone || !State.linkOnline) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/settings/first-run/complete`, {
+      method: 'POST',
+      timeout: 3500
+    });
+    if (resp.ok) State.firstRunDone = true;
+  } catch {}
 }
 
 async function installSmartAutomations() {
@@ -992,8 +1020,13 @@ function showToast(icon, msg) {
 }
 
 function toggleConfig() {
-  $('config-drawer').classList.toggle('open');
-  $('config-overlay').classList.toggle('open');
+  const drawer = $('config-drawer');
+  setConfigOpen(!drawer.classList.contains('open'));
+}
+
+function setConfigOpen(open) {
+  $('config-drawer').classList.toggle('open', !!open);
+  $('config-overlay').classList.toggle('open', !!open);
 }
 
 function toggleSidebar() {

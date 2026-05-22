@@ -111,6 +111,13 @@ else:
     ram_manager = temp_cleaner = bw_prior = wifi_opt = leak_prev = dpi_firewall = None
     automation_engine = service_optimizer = game_optimizer = performance_turbo = voice_engine = None
 
+try:
+    from settings_store import load_settings, mark_first_run_done, update_settings
+    SETTINGS_LOADED = True
+except Exception as e:
+    print(f"[JARWIS] Settings store not available: {e}")
+    SETTINGS_LOADED = False
+
 
 @asynccontextmanager
 async def _lifespan(application: FastAPI):
@@ -328,6 +335,30 @@ async def version_info():
         "base_dir": BASE_DIR,
     })
     return payload
+
+
+@app.get("/api/settings")
+async def api_settings():
+    if not SETTINGS_LOADED:
+        return {"first_run_done": True, "error": "Settings store unavailable"}
+    return load_settings()
+
+
+@app.post("/api/settings")
+async def api_settings_update(request: Request):
+    if not SETTINGS_LOADED:
+        return {"success": False, "error": "Settings store unavailable"}
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Settings payload must be an object")
+    return {"success": True, "settings": update_settings(body)}
+
+
+@app.post("/api/settings/first-run/complete")
+async def api_settings_first_run_complete():
+    if not SETTINGS_LOADED:
+        return {"success": False, "error": "Settings store unavailable"}
+    return {"success": True, "settings": mark_first_run_done()}
 
 
 # RAM Routes

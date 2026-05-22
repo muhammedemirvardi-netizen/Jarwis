@@ -68,6 +68,7 @@ def check_api() -> None:
     for path in (
         "/api/health",
         "/api/version",
+        "/api/settings",
         "/api/system/status",
         "/api/system/action-log",
         "/api/ram/status",
