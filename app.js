@@ -754,8 +754,33 @@ function buildOpenAIHistory() {
 }
 
 // ─── Command Execution ────────────────────────────────────────────────────────
+const COMMANDS = {
+  'ram.force_clean':              { endpoint: '/api/ram/force_clean', risk: 'medium', label: 'RAM temizliği' },
+  'ram.clean_standby':            { endpoint: '/api/ram/clean_standby', risk: 'low', label: 'Standby RAM temizliği' },
+  'temp.clean_all':               { endpoint: '/api/temp/clean', risk: 'medium', label: 'Temp dosyaları temizliği' },
+  'network.apply_qos':            { endpoint: '/api/network/qos/apply', risk: 'medium', label: 'Ağ önceliği uygula' },
+  'network.remove_qos':           { endpoint: '/api/network/qos/remove', risk: 'low', label: 'Ağ önceliğini kaldır' },
+  'network.enable_killswitch':    { endpoint: '/api/network/killswitch/enable', risk: 'high', label: 'Ağ kill switch aç' },
+  'network.disable_killswitch':   { endpoint: '/api/network/killswitch/disable', risk: 'medium', label: 'Ağ kill switch kapat' },
+  'firewall.block_ip':            { endpoint: '/api/firewall/block', risk: 'high', label: 'IP engelle' },
+  'firewall.unblock_ip':          { endpoint: '/api/firewall/unblock', risk: 'medium', label: 'IP engelini kaldır' },
+  'game.optimize_now':            { endpoint: '/api/game/optimize', risk: 'medium', label: 'Oyun optimizasyonu' },
+  'game.restore_balanced':        { endpoint: '/api/game/restore', risk: 'low', label: 'Dengeli moda geri dön' },
+  'game.launch_framegen':         { endpoint: '/api/game/framegen/launch', risk: 'medium', label: 'Frame generation başlat' },
+  'performance.turbo_on':         { endpoint: '/api/performance/turbo/apply', risk: 'medium', label: 'FPS Turbo aç' },
+  'performance.turbo_off':        { endpoint: '/api/performance/turbo/restore', risk: 'low', label: 'FPS Turbo kapat' },
+  'automation.add_profile':       { endpoint: '/api/automation/profile', risk: 'high', label: 'Otomasyon profili ekle' },
+  'automation.add_rule':          { endpoint: '/api/automation/rule', risk: 'high', label: 'Otomasyon kuralı ekle' },
+  'system.set_priority':          { endpoint: '/api/system/process/priority', risk: 'medium', label: 'Process önceliği değiştir' },
+  'system.kill_process':          { endpoint: '/api/system/process/kill', risk: 'high', label: 'Process kapat' },
+  'system.service_control':       { endpoint: '/api/system/service', risk: 'high', label: 'Windows servisi değiştir' },
+  'system.set_power':             { endpoint: '/api/system/power', risk: 'medium', label: 'Güç planı değiştir' },
+  'system.autostart':             { endpoint: '/api/system/autostart', risk: 'high', label: 'Windows başlangıcı değiştir' },
+};
+
 function extractCommand(text) {
-  const match = text.match(/```json\s*([\s\S]*?)```/);
+  const matches = [...text.matchAll(/```json\s*([\s\S]*?)```/g)];
+  const match = matches[matches.length - 1];
   if (!match) return null;
   try {
     const parsed = JSON.parse(match[1]);
@@ -764,37 +789,20 @@ function extractCommand(text) {
 }
 
 async function executeCommand(cmd) {
-  const { module, action, params } = cmd;
-  const map = {
-    'ram.force_clean':              '/api/ram/force_clean',
-    'ram.clean_standby':            '/api/ram/clean_standby',
-    'temp.clean_all':               '/api/temp/clean',
-    'network.apply_qos':            '/api/network/qos/apply',
-    'network.remove_qos':           '/api/network/qos/remove',
-    'network.enable_killswitch':    '/api/network/killswitch/enable',
-    'network.disable_killswitch':   '/api/network/killswitch/disable',
-    'firewall.block_ip':            '/api/firewall/block',
-    'firewall.unblock_ip':          '/api/firewall/unblock',
-    'game.optimize_now':            '/api/game/optimize',
-    'game.restore_balanced':        '/api/game/restore',
-    'game.launch_framegen':         '/api/game/framegen/launch',
-    'performance.turbo_on':         '/api/performance/turbo/apply',
-    'performance.turbo_off':        '/api/performance/turbo/restore',
-    'automation.add_profile':       '/api/automation/profile',
-    'automation.add_rule':          '/api/automation/rule',
-    'system.set_priority':          '/api/system/process/priority',
-    'system.kill_process':          '/api/system/process/kill',
-    'system.service_control':       '/api/system/service',
-    'system.set_power':             '/api/system/power',
-    'system.autostart':             '/api/system/autostart',
-  };
-  const key = `${module}.${action}`;
-  const endpoint = map[key];
-  if (!endpoint) return;
+  const validation = validateCommand(cmd);
+  if (!validation.ok) {
+    showToast('⚠️', validation.error);
+    return;
+  }
+  const { key, meta, params } = validation;
+  if (!confirmRiskyCommand(key, meta, params)) {
+    showToast('↩', 'İşlem iptal edildi');
+    return;
+  }
 
-  showToast('⚡', `Çalışıyor: ${module} → ${action}`);
+  showToast('⚡', `Çalışıyor: ${meta.label}`);
   try {
-    const resp = await fetch(linkBase() + endpoint, {
+    const resp = await fetch(linkBase() + meta.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(commandPayload(key, params))
@@ -808,6 +816,36 @@ async function executeCommand(cmd) {
   } catch {
     showToast('⚠️', 'Yerel sistem bağlantısı yok');
   }
+}
+
+function validateCommand(cmd) {
+  if (!cmd || typeof cmd !== 'object') {
+    return { ok: false, error: 'Komut formatı geçersiz' };
+  }
+  const module = String(cmd.module || '').trim();
+  const action = String(cmd.action || '').trim();
+  const key = `${module}.${action}`;
+  const meta = COMMANDS[key];
+  if (!module || !action || !meta) {
+    return { ok: false, error: `Bilinmeyen komut: ${key}` };
+  }
+  const params = cmd.params || {};
+  if (typeof params !== 'object' || Array.isArray(params)) {
+    return { ok: false, error: 'Komut parametreleri geçersiz' };
+  }
+  return { ok: true, key, meta, params };
+}
+
+function confirmRiskyCommand(key, meta, params) {
+  if (!['high', 'critical'].includes(meta.risk)) return true;
+  const detail = JSON.stringify(commandPayload(key, params), null, 2).slice(0, 700);
+  return window.confirm(
+    `JARWIS yüksek riskli bir işlem yapmak istiyor:\n\n` +
+    `${meta.label}\n` +
+    `Komut: ${key}\n\n` +
+    `Parametreler:\n${detail || '{}'}\n\n` +
+    `Devam edilsin mi?`
+  );
 }
 
 function commandPayload(key, params) {
