@@ -1,0 +1,592 @@
+JARWIS OMEGA - GELISTIRME ANALIZI VE YOL HARITASI
+Olusturma tarihi: 2026-05-21
+
+Bu dosya, projenin mevcut analizine gore kalan gelistirmeleri, riskleri,
+oncelikleri ve gercekci FPS artis beklentilerini toparlar.
+
+
+1. MEVCUT PROJE OZETI
+---------------------
+
+JARWIS OMEGA su anda su ana katmanlardan olusuyor:
+
+- PyQt6 masaustu kabugu:
+  main.py uygulamayi baslatir, Local-Link sunucusunu arka plan thread'inde
+  ayaga kaldirir ve WebHUD arayuzunu 127.0.0.1:8888 uzerinden gosterir.
+
+- FastAPI Local-Link:
+  main_link.py yerel sistem API'sidir. RAM, temp, ag, firewall, oyun modu,
+  otomasyon ve ses endpointlerini sunar.
+
+- Standalone sistem cekirdegi:
+  jarwis_core.py artik dis Jarwis_PC klasorune bagli degildir. Bu dosya RAM
+  temizligi, temp temizligi, oyun algilama, guvenli FPS modu, arka plan process
+  oncelik dusurme, sinirli servis kirpma, firewall ve otomasyon profil islerini
+  ustlenir.
+
+- Yerel ses motoru:
+  jarwis_voice.py Windows SAPI seslerini kullanir, WAV uretir ve hafif yankili
+  JARWIS tarzi bir efekt uygular. Bu motor orijinal dublaj sesini klonlamaz.
+
+- WebHUD:
+  index.html, index.css ve app.js sohbet arayuzu, API ayarlari, telemetri,
+  provider secimi, komut ayristirma ve sesli yanit akisini yonetir.
+
+- Paketleme:
+  JarwisOmega.spec PyInstaller ile dist/JarwisOmega/JarwisOmega.exe uretir.
+
+
+2. KRITIK URUN HEDEFI
+--------------------
+
+Proje hedefi:
+
+"Her Windows bilgisayara tasinabilen, kendi icinde calisan, Turkce konusan,
+oyun acildigini anlayan, guvenli performans optimizasyonu yapan, kullanici
+otomasyonlarini tetikleyen ve farkli LLM API saglayicilariyla calisan yerel
+AI asistan."
+
+Bu hedef icin en onemli prensipler:
+
+- Dis klasore bagli kalmamak.
+- Her optimizasyonun geri alinabilir olmasi.
+- Donanim zarar riski tasiyan overclock/fan/voltaj islemlerini otomatik ve
+  kontrolsuz yapmamak.
+- Kullaniciya neyin "gercek FPS", neyin "frame generation ile algilanan FPS"
+  oldugunu acik gostermek.
+- API anahtarlarini mumkun oldugunca tarayicida saklamamak.
+- Admin izni isteyen islemleri acik sekilde ayirmak.
+
+
+3. KALAN GELISTIRME PAKETLERI
+-----------------------------
+
+3.1. Ilk Kurulum ve Tasinabilirlik
+
+Oncelik: Cok yuksek
+Zorluk: Orta
+
+Yapilacaklar:
+
+- Ilk acilis sihirbazi ekle:
+  - API saglayici secimi.
+  - API anahtari girisi.
+  - Local voice/SAPI kontrolu.
+  - Admin izni gerektiren FPS ozellikleri hakkinda bilgilendirme.
+  - Varsayilan oyun profillerini kurma.
+
+- Portable veri yapisi netlestir:
+  - Kullanici ayarlari.
+  - Otomasyon profilleri.
+  - Ses cache'i.
+  - Loglar.
+  - Firewall blok listesi.
+
+- Versiyon dosyasi ekle:
+  - app_version.json veya version.py.
+  - UI ve backend ayni versiyonu gostermeli.
+
+- Build sonrasi smoke test scripti ekle:
+  - exe var mi?
+  - index.html assetleri var mi?
+  - /api/system/status cevap veriyor mu?
+  - /api/voice/status cevap veriyor mu?
+
+
+3.2. Guvenli Admin/Elevation Yonetimi
+
+Oncelik: Cok yuksek
+Zorluk: Orta/Yuksek
+
+Su an bazi islemler admin izni yoksa sessizce basarisiz olabilir. Bunu
+profesyonel hale getirmek gerekiyor.
+
+Yapilacaklar:
+
+- Admin gerektiren endpointleri isaretle:
+  - powercfg.
+  - sc stop.
+  - netsh firewall.
+  - bazi process priority islemleri.
+
+- UI'da "Admin gerektirir" etiketi goster.
+
+- Uygulama admin degilse:
+  - Kullaniciya "FPS Turbo tam guc icin yonetici olarak baslat" uyarisi ver.
+  - Sadece admin gerektirmeyen optimizasyonlari calistir.
+
+- Ileride opsiyonel:
+  - Kendini admin olarak yeniden baslat butonu.
+  - UAC ile yeniden baslatma akisi.
+
+
+3.3. Performans/FPS Motoru v2
+
+Oncelik: Cok yuksek
+Zorluk: Yuksek
+
+Mevcut durum:
+
+- Oyun process algilaniyor.
+- Oyun process priority high yapilmaya calisiliyor.
+- Secili arka plan processleri below normal yapiliyor.
+- Sinirli servisler durdurulmaya calisiliyor.
+- High Performance power plan deneniyor.
+- Lossless Scaling Steam uzerinden baslatilabiliyor.
+
+Gelistirilecekler:
+
+- Profil bazli FPS modu:
+  - Valorant profili.
+  - League of Legends profili.
+  - Roblox profili.
+  - CS2 profili.
+  - Fortnite profili.
+  - Minecraft profili.
+  - Custom oyun profili.
+
+- Oyun basina farkli optimizasyon:
+  - Valorant: Vanguard/Riot hassasiyeti nedeniyle agresif kapatma yapma.
+  - League: client ve oyun exe farkini ayir.
+  - Roblox: tarayici/muzik otomasyonlariyla uyumlu calis.
+  - CS2: CPU-bound senaryoda arka plan dusurme daha agresif olabilir.
+
+- Arka plan uygulamasi yonetimi:
+  - Kill list ve priority list ayrilsin.
+  - Varsayilan olarak uygulama oldurme kapali olsun.
+  - Kullanici "Opera kapansin", "Discord kalsin" gibi tercih verebilsin.
+
+- Servis yonetimi:
+  - Sadece guvenli servis listesi.
+  - Her servis icin aciklama.
+  - Oyun bitince servis restore denemesi.
+  - Restore logu.
+
+- Termal izleme:
+  - CPU/GPU sicaklik okuyabilmek icin opsiyonel LibreHardwareMonitor entegrasyonu.
+  - Sicaklik yuksekse overclock degil, throttle azaltma ve sogutma modu oner.
+
+- Donanim profili:
+  - CPU modeli.
+  - GPU modeli.
+  - RAM miktari.
+  - Disk tipi.
+  - Laptop/desktop ayrimi.
+
+- Benchmark modu:
+  - Oyun oncesi 60 saniye ortalama FPS girisi veya overlay verisi.
+  - Oyun sonrasi ortalama FPS girisi.
+  - JARWIS gercek kazanci profil bazinda kaydetsin.
+
+
+3.4. Overclock/Fan Kontrolu
+
+Oncelik: Orta
+Zorluk: Cok yuksek
+Risk: Yuksek
+
+Not:
+
+Her bilgisayarda guvenli overclock yapmak genel bir uygulama icinden dogru
+degildir. Anakart, BIOS, laptop ureticisi, GPU surucusu ve sogutma kapasitesi
+farklidir. Bu yuzden JARWIS otomatik voltaj/clock kurcalamamali.
+
+Guvenli yaklasim:
+
+- "Overclock" yerine "Performance Assist" sistemi:
+  - Windows High Performance.
+  - NVIDIA/AMD/Intel kontrol paneli ayarlari icin kullanici rehberi.
+  - Termal durum uygunsa kullaniciya manuel oneriler.
+
+- Ileride opsiyonel vendor entegrasyonlari:
+  - NVIDIA nvidia-smi destekli GPU power/performance okuma.
+  - AMD Adrenalin sadece kullanici yonlendirmesi.
+  - MSI Afterburner/RTSS sadece kullanici kuruluysa ve explicit izin verirse.
+  - LibreHardwareMonitor ile sensor okuma.
+
+- Fan kontrolu:
+  - Direkt fan egrisi yazma yerine sensor okuma ve uyari.
+  - Vendor-specific plugin mimarisi.
+  - "Riskli islemler" paneli.
+
+Kesinlikle yapilmamasi gerekenler:
+
+- Rastgele voltaj arttirma.
+- Laptoplarda kontrolsuz power limit arttirma.
+- BIOS/UEFI seviyesine otomatik mudahele.
+- Anti-cheat olan oyunlarda supheli hook/overlay injection.
+
+
+3.5. Frame Generation / Lossless Scaling Entegrasyonu
+
+Oncelik: Yuksek
+Zorluk: Orta
+
+Lossless Scaling, Steam'deki 993090 app id ile baslatilabiliyor:
+
+- steam://run/993090
+
+Yapilacaklar:
+
+- UI'ya "Frame Gen" paneli ekle:
+  - Lossless Scaling kurulu mu?
+  - Steam protokolu calisiyor mu?
+  - Oyuna girince otomatik baslatilsin mi?
+
+- Oyun profiline frame generation opsiyonu:
+  - Her oyunda ac/kapat.
+  - Sadece fullscreen/borderless uyari metni.
+  - Input latency uyarisi.
+
+- JARWIS bunu kendi icine gommemeli:
+  - Ucretli/harici uygulamayi paketlemek dogru degil.
+  - Kullanici sisteminde kuruluysa tetiklenebilir.
+
+- Alternatifler:
+  - NVIDIA DLSS/Frame Generation oyun motoru/surucu desteklidir, uygulama
+    sonradan her oyuna ekleyemez.
+  - AMD FSR oyun destekliyorsa aktiflestirilir; harici genel cozum degildir.
+  - Driver-level ayarlar icin kullanici rehberi ve profil tavsiyesi verilebilir.
+
+
+3.6. Otomasyon Sistemi v2
+
+Oncelik: Cok yuksek
+Zorluk: Yuksek
+
+Mevcut:
+
+- Otomasyon profilleri JSON olarak tutuluyor.
+- Oyun process'i algilaninca on_start tetikleniyor.
+- Oyun kapaninca on_stop tetikleniyor.
+- open_url, optimize_game_mode, launch_lossless_scaling, restore_balanced,
+  notify gibi aksiyonlar var.
+
+Gelistirilecekler:
+
+- UI profil editoru:
+  - Profil adi.
+  - Process isimleri.
+  - Tetikleyici tipi.
+  - Aksiyon listesi.
+  - Siralama.
+  - Test et butonu.
+
+- Tetikleyiciler:
+  - Process basladi.
+  - Process kapandi.
+  - Saat geldi.
+  - RAM yuzdesi esigi.
+  - CPU yuk esigi.
+  - Ag gecikmesi esigi.
+  - Sesli komut.
+  - Manuel buton.
+
+- Aksiyonlar:
+  - URL ac.
+  - Program baslat.
+  - Program kapat.
+  - Process priority degistir.
+  - FPS turbo ac.
+  - FPS turbo kapat.
+  - Sesli bildirim oku.
+  - Bildirim goster.
+  - API komutu calistir.
+  - Komut dosyasi calistir, sadece explicit izinle.
+
+- Guvenlik:
+  - Tehlikeli aksiyonlar icin onay.
+  - Komut calistirma default kapali.
+  - Profil import/export.
+
+
+3.7. Sesli Asistan / Wake Word
+
+Oncelik: Yuksek
+Zorluk: Yuksek
+
+Mevcut:
+
+- Web Speech ile mikrofon inputu var.
+- Yerel SAPI + yankili WAV motoru eklendi.
+
+Gelistirilecekler:
+
+- Arka planda "Jarvis" wake word:
+  - Picovoice Porcupine gibi bir wake word motoru dusunulebilir.
+  - Tamamen offline calismasi tercih edilir.
+  - Lisans durumu kontrol edilmeli.
+
+- Push-to-talk:
+  - Global hotkey: Ctrl+Space veya kullanici secimi.
+  - Arka plandayken pencereyi one getir.
+
+- Ses kalitesi:
+  - SAPI voice secim paneli.
+  - Hiz, pitch, echo seviyesi.
+  - "JARWIS ambience" efekti ac/kapat.
+
+- Orijinal Jarvis sesi:
+  - Birebir kopya/klonlama yapilmamali.
+  - Telifli dublaj performansi izinsiz kullanilmamali.
+  - Benzer atmosfer: tok Turkce ses + hafif metalik/yankili efekt.
+
+
+3.8. API Anahtari ve Provider Sistemi
+
+Oncelik: Yuksek
+Zorluk: Orta
+
+Mevcut:
+
+- Gemini, OpenAI, Anthropic ve cok sayida OpenAI-compatible provider listesi var.
+- Custom base URL ve custom model ID eklenebiliyor.
+
+Gelistirilecekler:
+
+- API anahtarlarini tarayici localStorage yerine backend tarafinda saklama:
+  - Windows Credential Manager.
+  - DPAPI ile sifreleme.
+  - Kullanici sifresiyle local vault.
+
+- Provider testleri:
+  - Sadece Local-Link degil, secilen LLM provider da test edilsin.
+  - Model listesi cekilebiliyorsa otomatik gelsin.
+
+- Provider adapter katmani:
+  - Gemini adapter.
+  - Anthropic adapter.
+  - OpenAI-compatible adapter.
+  - OpenRouter special headers.
+  - Perplexity response farklari.
+
+- Streaming parser saglamlastirma:
+  - JSON command block sadece son blokta kabul edilsin.
+  - Schema validation eklensin.
+  - Komut calismadan once risk seviyesi kontrol edilsin.
+
+
+3.9. Guvenlik ve Izinler
+
+Oncelik: Cok yuksek
+Zorluk: Orta
+
+Yapilacaklar:
+
+- Local-Link token sistemi:
+  - UI ve backend arasinda startup token.
+  - Origin allowlist zaten daraltildi ama token ile guclendirilmeli.
+
+- Riskli aksiyon seviyeleri:
+  - Dusuk: telemetry oku.
+  - Orta: temp temizle, RAM trim.
+  - Yuksek: firewall rule, servis stop, program kapat.
+  - Cok yuksek: script calistir, vendor overclock.
+
+- Kullanici onayi:
+  - Ilk defa yuksek riskli islemde onay.
+  - "Bu profil icin hatirla" secenegi.
+
+- Log sistemi:
+  - Hangi otomasyon ne zaman calisti?
+  - Hangi servis durdu?
+  - Hangi process onceligi degisti?
+  - Hata neydi?
+
+
+3.10. UI/UX Gelistirmeleri
+
+Oncelik: Yuksek
+Zorluk: Orta
+
+Yapilacaklar:
+
+- FPS paneli:
+  - Aktif oyun.
+  - Turbo mod durumu.
+  - Power plan.
+  - Dusurulen arka plan processleri.
+  - Servis durumlari.
+  - Lossless Scaling durumu.
+
+- Otomasyon paneli:
+  - Profil listesi.
+  - Aktif/pasif toggle.
+  - Aksiyon editoru.
+  - Test butonu.
+
+- Ses paneli:
+  - Voice secimi.
+  - Echo seviyesi.
+  - Test cumlesi.
+
+- Performans raporu:
+  - Oyun oturumu baslangic/bitis.
+  - Uygulanan islemler.
+  - Tahmini kazanc.
+  - Kullanici FPS girerse gercek kazanc grafikleri.
+
+- Daha iyi hata mesajlari:
+  - Admin yok.
+  - Steam/Lossless Scaling yok.
+  - SAPI voice yok.
+  - API key gecersiz.
+
+
+3.11. Test ve Kalite
+
+Oncelik: Yuksek
+Zorluk: Orta
+
+Yapilacaklar:
+
+- Unit test:
+  - Automation profile validation.
+  - Command schema parser.
+  - Telemetry fallback.
+  - IP validation.
+
+- Integration test:
+  - FastAPI TestClient.
+  - /api/system/status.
+  - /api/game/status.
+  - /api/voice/status.
+  - /api/automation/profile.
+
+- UI smoke test:
+  - Ana sayfa aciliyor.
+  - Config drawer aciliyor.
+  - Provider listesi doluyor.
+  - Local-Link status online.
+
+- Build test:
+  - PyInstaller build.
+  - Exe acilis smoke.
+  - Assetler _internal icinde mi?
+
+
+3.12. Dokumantasyon
+
+Oncelik: Orta
+Zorluk: Dusuk
+
+Yapilacaklar:
+
+- README.md:
+  - Kurulum.
+  - Calistirma.
+  - Build alma.
+  - API key ekleme.
+  - FPS modu nasil calisir?
+  - Lossless Scaling nasil baglanir?
+
+- Kullanici rehberi:
+  - "Ilk 10 dakika ayarlari".
+  - "Oyun profili nasil kurulur?"
+  - "Ses nasil degistirilir?"
+
+- Teknik rehber:
+  - Local-Link endpointleri.
+  - Otomasyon JSON formatlari.
+  - Provider adapter sistemi.
+
+
+4. GERCEKCI FPS ARTISI TAHMINI
+------------------------------
+
+Bu kisim onemli: JARWIS gibi bir optimizasyon araci tek basina her sistemde
+"100 FPS artirir" diye garanti veremez. FPS artisi su faktorlere baglidir:
+
+- Oyun CPU-bound mu GPU-bound mu?
+- Bilgisayarda arka planda agir uygulamalar var mi?
+- Termal throttling var mi?
+- RAM yetersiz mi?
+- Disk HDD mi SSD mi?
+- Oyun zaten optimum ayarlarda mi?
+- Laptop mu desktop mu?
+- Frame generation kullaniliyor mu?
+
+Gercek render FPS artisi tahmini:
+
+1. Temiz ve guclu sistem, GPU-bound oyun:
+   Beklenen artis: 0-5%
+   Ornek: 100 FPS -> 100-105 FPS
+
+2. Orta seviye sistem, arka planda yuk var:
+   Beklenen artis: 5-12%
+   Ornek: 80 FPS -> 84-90 FPS
+
+3. CPU-bound oyun ve arka plan servisleri/processleri sistemi yoruyor:
+   Beklenen artis: 8-20%
+   Ornek: 70 FPS -> 76-84 FPS
+
+4. Cok sisik sistem, termal throttling veya arka plan yukleri belirgin:
+   Beklenen artis: 15-30%
+   Ornek: 60 FPS -> 69-78 FPS
+   Bu senaryo her bilgisayarda olmaz; daha cok kotu optimize edilmis sistemlerde olur.
+
+5. Hafif ve guvenli overclock/performance tuning eklenirse:
+   Ek gercek render FPS: genelde 3-10%
+   Risk: sicaklik, kararlilik, laptoplarda dusuk fayda.
+
+6. Lossless Scaling / frame generation kullanilirsa:
+   Algilanan/gosterilen FPS: 1.5x - 2x hissedilebilir.
+   Ornek: 60 FPS render -> 90/120 FPS goruntu hissi.
+   Ama bu "oyunun gercek render FPS'i" degildir.
+   Dezavantaj: input latency, goruntu artefact'i, her oyunda ayni kalite degil.
+
+
+5. KISA CEVAP: KAC FPS ARTIRIR?
+------------------------------
+
+Gercekci cevap:
+
+- Sadece JARWIS guvenli FPS modu:
+  Ortalama +5 ile +15 FPS beklemek mantikli.
+
+- Kotu/sisik sistemlerde:
+  +15 ile +30 FPS mumkun olabilir.
+
+- Zaten temiz ve GPU sinirinda calisan sistemlerde:
+  +0 ile +5 FPS olabilir.
+
+- Lossless Scaling/frame generation ile:
+  Gercek render FPS artmaz ama gorunen akicilik 1.5x-2x hissedilebilir.
+  60 FPS'i 100-120 FPS gibi hissettirebilir.
+
+- 100-150 FPS "artis" olarak:
+  Gercek optimizasyonla genelde gercekci degil.
+  Ancak "toplam hedef FPS" 100-150 ise, sistem zaten 70-100 FPS civarindaysa
+  JARWIS + ayar optimizasyonu + Lossless Scaling ile bu hedef daha mantikli olur.
+
+
+6. ONERILEN SIRADAKI GELISTIRME SIRASI
+--------------------------------------
+
+1. Admin/elevation kontrolu.
+2. FPS paneli ve oyun profili editoru.
+3. Otomasyon UI editoru.
+4. Ses paneli ve wake word sistemi.
+5. API key vault.
+6. Provider adapter backend proxy.
+7. Benchmark ve gercek FPS raporu.
+8. Lossless Scaling durum kontrolu.
+9. LibreHardwareMonitor sensor entegrasyonu.
+10. Installer ve first-run wizard.
+
+
+7. BASARI KRITERLERI
+--------------------
+
+JARWIS OMEGA'nin "hazir urun" sayilmasi icin:
+
+- Exe temiz acilmali.
+- Internet yokken Local-Link, telemetri, ses ve oyun algilama calismali.
+- API key girilince sohbet calismali.
+- Oyun acilinca profil tetiklenmeli.
+- Oyun kapaninca restore denenmeli.
+- Kullanici otomasyon yazip kaydedebilmeli.
+- Riskli islemler onaysiz calismamali.
+- Her aksiyon loglanmali.
+- Build tek komutla alinabilmeli.
+

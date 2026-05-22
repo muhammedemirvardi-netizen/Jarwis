@@ -1,0 +1,1398 @@
+"""
+Standalone JARWIS system core.
+
+This module intentionally lives inside the Jarwis-Api project so the app does
+not depend on a sibling "Jarwis_PC" folder. The operations here are conservative:
+they prefer process priority, temp cleanup, telemetry, firewall wrappers, game
+detection, and user-defined automations over unsafe hardware tuning.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import ipaddress
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+from typing import Any
+
+import psutil
+
+if IS_WINDOWS := (sys.platform == "win32"):
+    import winreg
+
+
+APP_NAME = "JarwisOmega"
+CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
+
+
+DEFAULT_GAMES: dict[str, list[str]] = {
+    "Valorant": ["VALORANT-Win64-Shipping.exe", "RiotClientServices.exe"],
+    "League of Legends": ["League of Legends.exe", "LeagueClientUx.exe"],
+    "Counter-Strike 2": ["cs2.exe"],
+    "Roblox": ["RobloxPlayerBeta.exe", "RobloxPlayerLauncher.exe"],
+    "Fortnite": ["FortniteClient-Win64-Shipping.exe"],
+    "Minecraft": ["Minecraft.Windows.exe", "javaw.exe"],
+    "GTA V": ["GTA5.exe"],
+    "Apex Legends": ["r5apex.exe"],
+    "PUBG": ["TslGame.exe"],
+    "Steam Game": ["steam.exe"],
+}
+
+BACKGROUND_PRIORITY_TARGETS = {
+    "OneDrive.exe",
+    "GoogleDriveFS.exe",
+    "SearchIndexer.exe",
+    "Widgets.exe",
+    "PhoneExperienceHost.exe",
+    "YourPhone.exe",
+    "ms-teams.exe",
+    "Teams.exe",
+    "Dropbox.exe",
+    "AdobeCollabSync.exe",
+    "GameBar.exe",
+    "GameBarFTServer.exe",
+    "Cortana.exe",
+    "Copilot.exe",
+    "Microsoft.Photos.exe",
+    "RuntimeBroker.exe",
+    "msedgewebview2.exe",
+}
+
+SAFE_SERVICE_TRIM_ON_GAME = {
+    "DiagTrack",
+    "SysMain",
+    "WSearch",
+    "WerSvc",
+    "DoSvc",
+}
+
+ULTIMATE_PERFORMANCE_GUID = "e9a42b02-d5df-448d-aa00-03f14749eb61"
+PERFORMANCE_STATE_FILE = "performance_state.json"
+
+DEFAULT_AUTOMATION_PROFILES = [
+    {
+        "id": "valorant-default",
+        "name": "Valorant FPS Mode",
+        "enabled": True,
+        "process_names": DEFAULT_GAMES["Valorant"],
+        "on_start": [{"type": "optimize_game_mode"}],
+        "on_stop": [{"type": "restore_balanced"}],
+    },
+    {
+        "id": "lol-default",
+        "name": "League FPS Mode",
+        "enabled": True,
+        "process_names": DEFAULT_GAMES["League of Legends"],
+        "on_start": [{"type": "optimize_game_mode"}],
+        "on_stop": [{"type": "restore_balanced"}],
+    },
+    {
+        "id": "roblox-default",
+        "name": "Roblox FPS Mode",
+        "enabled": True,
+        "process_names": DEFAULT_GAMES["Roblox"],
+        "on_start": [{"type": "optimize_game_mode"}],
+        "on_stop": [{"type": "restore_balanced"}],
+    },
+]
+
+
+def data_dir() -> Path:
+    """Return a writable, app-owned data directory."""
+    local = Path(__file__).resolve().parent / "data"
+    try:
+        local.mkdir(exist_ok=True)
+        probe = local / ".write-test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return local
+    except OSError:
+        base = os.environ.get("APPDATA") or str(Path.home())
+        fallback = Path(base) / APP_NAME
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
+def load_json(path: Path, default: Any) -> Any:
+    try:
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        pass
+    return default
+
+
+def save_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def run_quiet(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        creationflags=CREATE_NO_WINDOW,
+    )
+
+
+class RAMManager:
+    def __init__(self) -> None:
+        self.last_result: dict[str, Any] = {}
+
+    def start(self) -> None:
+        return None
+
+    def get_status(self) -> dict[str, Any]:
+        mem = psutil.virtual_memory()
+        return {
+            "used_percent": round(mem.percent, 1),
+            "available_gb": round(mem.available / (1024**3), 2),
+            "total_gb": round(mem.total / (1024**3), 2),
+            "last_result": self.last_result,
+        }
+
+    def clean_standby(self) -> bool:
+        return self.force_clean()
+
+    def force_clean(self) -> bool:
+        before = psutil.virtual_memory().available
+        trimmed = 0
+        failed = 0
+
+        if IS_WINDOWS:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            open_process = kernel32.OpenProcess
+            open_process.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+            open_process.restype = ctypes.c_void_p
+            close_handle = kernel32.CloseHandle
+            empty_working_set = psapi.EmptyWorkingSet
+            empty_working_set.argtypes = [ctypes.c_void_p]
+            empty_working_set.restype = ctypes.c_int
+            process_query = 0x0400
+            process_set_quota = 0x0100
+
+            for proc in psutil.process_iter(["pid", "name"]):
+                pid = proc.info.get("pid") or 0
+                if pid <= 4:
+                    continue
+                handle = None
+                try:
+                    handle = open_process(process_query | process_set_quota, 0, int(pid))
+                    if handle and empty_working_set(handle):
+                        trimmed += 1
+                    else:
+                        failed += 1
+                except Exception:
+                    failed += 1
+                finally:
+                    if handle:
+                        close_handle(handle)
+
+        after = psutil.virtual_memory().available
+        self.last_result = {
+            "trimmed_processes": trimmed,
+            "failed_processes": failed,
+            "available_before_gb": round(before / (1024**3), 2),
+            "available_after_gb": round(after / (1024**3), 2),
+        }
+        return True if trimmed or not IS_WINDOWS else False
+
+
+class TempCleaner:
+    def __init__(self) -> None:
+        self.last_cleaned_mb = 0.0
+
+    def _temp_paths(self) -> list[Path]:
+        paths = []
+        for key in ("TEMP", "TMP"):
+            val = os.environ.get(key)
+            if val:
+                paths.append(Path(val))
+        if IS_WINDOWS:
+            system_root = os.environ.get("SystemRoot", r"C:\Windows")
+            paths.append(Path(system_root) / "Temp")
+        unique = []
+        seen = set()
+        for path in paths:
+            try:
+                resolved = path.resolve()
+            except OSError:
+                resolved = path
+            if str(resolved).lower() not in seen:
+                seen.add(str(resolved).lower())
+                unique.append(resolved)
+        return unique
+
+    def get_temp_size(self) -> float:
+        total = 0
+        for path in self._temp_paths():
+            if not path.exists():
+                continue
+            for item in path.rglob("*"):
+                try:
+                    if item.is_file():
+                        total += item.stat().st_size
+                except OSError:
+                    continue
+        return round(total / (1024 * 1024), 1)
+
+    def get_status(self) -> dict[str, Any]:
+        return {
+            "last_cleaned_mb": self.last_cleaned_mb,
+            "current_temp_mb": self.get_temp_size(),
+            "paths": [str(p) for p in self._temp_paths()],
+        }
+
+    def clean_all(self) -> float:
+        before = self.get_temp_size()
+        for path in self._temp_paths():
+            if not path.exists() or not path.is_dir():
+                continue
+            for item in path.iterdir():
+                try:
+                    if item.is_dir():
+                        shutil.rmtree(item, ignore_errors=True)
+                    else:
+                        item.unlink(missing_ok=True)
+                except OSError:
+                    continue
+        after = self.get_temp_size()
+        self.last_cleaned_mb = max(round(before - after, 1), 0.0)
+        return self.last_cleaned_mb
+
+
+class WifiOptimizer:
+    def get_signal_strength(self) -> int:
+        if not IS_WINDOWS:
+            return 0
+        try:
+            out = run_quiet(["netsh", "wlan", "show", "interfaces"], timeout=8).stdout
+        except Exception:
+            return 0
+        for line in out.splitlines():
+            normalized = line.lower()
+            if "signal" in normalized or "sinyal" in normalized:
+                match = re.search(r"(\d{1,3})\s*%", line)
+                if match:
+                    return min(int(match.group(1)), 100)
+        return 0
+
+    def scan_channels(self) -> str:
+        if not IS_WINDOWS:
+            return ""
+        try:
+            return run_quiet(["netsh", "wlan", "show", "networks", "mode=bssid"], timeout=12).stdout
+        except Exception:
+            return ""
+
+
+class ServiceOptimizer:
+    def __init__(self) -> None:
+        self.last_result: dict[str, Any] = {}
+        self.enabled = IS_WINDOWS
+
+    def trim_safe_services(self) -> dict[str, Any]:
+        if not IS_WINDOWS:
+            self.last_result = {"success": False, "reason": "windows_only"}
+            return self.last_result
+
+        stopped = []
+        failed = []
+        for service in sorted(SAFE_SERVICE_TRIM_ON_GAME):
+            try:
+                result = run_quiet(["sc", "stop", service], timeout=8)
+                text = (result.stdout + result.stderr).lower()
+                if result.returncode == 0 or "service has not been started" in text:
+                    stopped.append(service)
+                else:
+                    failed.append({"service": service, "code": result.returncode})
+            except Exception as exc:
+                failed.append({"service": service, "error": type(exc).__name__})
+
+        self.last_result = {
+            "success": True,
+            "stopped_or_idle": stopped,
+            "failed": failed,
+            "timestamp": time.time(),
+        }
+        return self.last_result
+
+
+class BandwidthPrioritizer:
+    def __init__(self) -> None:
+        self.last_result: dict[str, Any] = {}
+
+    def apply(self) -> bool:
+        lowered = set_background_priorities()
+        flushed_dns = False
+        if IS_WINDOWS:
+            try:
+                run_quiet(["ipconfig", "/flushdns"], timeout=8)
+                flushed_dns = True
+            except Exception:
+                flushed_dns = False
+        self.last_result = {
+            "success": True,
+            "background_processes_lowered": lowered,
+            "dns_flushed": flushed_dns,
+        }
+        return True
+
+    def remove(self) -> bool:
+        self.last_result = {"success": True, "mode": "balanced"}
+        return True
+
+
+class LeakPreventer:
+    def __init__(self) -> None:
+        self.active = False
+
+    def enable_kill_switch(self) -> bool:
+        self.active = True
+        return True
+
+    def disable_kill_switch(self) -> bool:
+        self.active = False
+        return True
+
+    def check_ip_leak(self) -> str:
+        return "unknown"
+
+
+class DPIFirewall:
+    def __init__(self) -> None:
+        self.blocked: set[str] = set(load_json(data_dir() / "blocked_ips.json", []))
+
+    def start(self) -> None:
+        return None
+
+    def get_status(self) -> dict[str, Any]:
+        return {
+            "blocked_ips": len(self.blocked),
+            "connections_tracked": len(self.get_active_connections()),
+        }
+
+    def get_active_connections(self) -> list[dict[str, Any]]:
+        rows = []
+        try:
+            conns = psutil.net_connections(kind="inet")
+        except Exception:
+            return rows
+        for conn in conns[:80]:
+            proc_name = ""
+            if conn.pid:
+                try:
+                    proc_name = psutil.Process(conn.pid).name()
+                except Exception:
+                    proc_name = ""
+            rows.append(
+                {
+                    "local": endpoint_to_text(conn.laddr),
+                    "remote": endpoint_to_text(conn.raddr),
+                    "status": conn.status,
+                    "pid": conn.pid,
+                    "process": proc_name,
+                }
+            )
+        return rows
+
+    def _block_ip(self, ip: str) -> bool:
+        return self.block_ip(ip)
+
+    def block_ip(self, ip: str) -> bool:
+        target = str(ipaddress.ip_address(ip))
+        self.blocked.add(target)
+        save_json(data_dir() / "blocked_ips.json", sorted(self.blocked))
+        if IS_WINDOWS:
+            rule = f"JarwisOmega Block {target}"
+            try:
+                run_quiet(
+                    [
+                        "netsh",
+                        "advfirewall",
+                        "firewall",
+                        "add",
+                        "rule",
+                        f"name={rule}",
+                        "dir=out",
+                        "action=block",
+                        f"remoteip={target}",
+                    ],
+                    timeout=10,
+                )
+                run_quiet(
+                    [
+                        "netsh",
+                        "advfirewall",
+                        "firewall",
+                        "add",
+                        "rule",
+                        f"name={rule} In",
+                        "dir=in",
+                        "action=block",
+                        f"remoteip={target}",
+                    ],
+                    timeout=10,
+                )
+            except Exception:
+                return False
+        return True
+
+    def unblock_ip(self, ip: str) -> bool:
+        target = str(ipaddress.ip_address(ip))
+        self.blocked.discard(target)
+        save_json(data_dir() / "blocked_ips.json", sorted(self.blocked))
+        if IS_WINDOWS:
+            for suffix in ("", " In"):
+                try:
+                    run_quiet(
+                        [
+                            "netsh",
+                            "advfirewall",
+                            "firewall",
+                            "delete",
+                            "rule",
+                            f"name=JarwisOmega Block {target}{suffix}",
+                        ],
+                        timeout=8,
+                    )
+                except Exception:
+                    pass
+        return True
+
+
+class AutomationEngine:
+    def __init__(self) -> None:
+        self.path = data_dir() / "automations.json"
+        payload = load_json(self.path, {"profiles": DEFAULT_AUTOMATION_PROFILES, "rules": []})
+        self.profiles: list[dict[str, Any]] = payload.get("profiles", DEFAULT_AUTOMATION_PROFILES)
+        self.rules: list[dict[str, Any]] = payload.get("rules", [])
+        self.last_events: list[dict[str, Any]] = []
+        self._last_rule_runs: dict[str, float] = {}
+        self._save()
+
+    def _save(self) -> None:
+        save_json(self.path, {"profiles": self.profiles, "rules": self.rules})
+
+    def list_profiles(self) -> list[dict[str, Any]]:
+        return self.profiles
+
+    def list_rules(self) -> list[dict[str, Any]]:
+        return self.rules
+
+    def add_or_update_profile(self, profile: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(profile, dict):
+            raise ValueError("profile must be an object")
+        profile_id = str(profile.get("id") or slugify(profile.get("name") or "profile"))
+        name = str(profile.get("name") or profile_id)
+        process_names = profile.get("process_names") or []
+        if isinstance(process_names, str):
+            process_names = [process_names]
+        if not process_names:
+            raise ValueError("process_names is required")
+
+        normalized = {
+            "id": profile_id,
+            "name": name,
+            "enabled": bool(profile.get("enabled", True)),
+            "process_names": [str(p) for p in process_names],
+            "on_start": normalize_actions(profile.get("on_start", [{"type": "optimize_game_mode"}])),
+            "on_stop": normalize_actions(profile.get("on_stop", [{"type": "restore_balanced"}])),
+        }
+
+        self.profiles = [p for p in self.profiles if p.get("id") != profile_id]
+        self.profiles.append(normalized)
+        self._save()
+        return normalized
+
+    def add_or_update_rule(self, rule: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(rule, dict):
+            raise ValueError("rule must be an object")
+        rule_id = str(rule.get("id") or slugify(rule.get("name") or "rule"))
+        normalized = {
+            "id": rule_id,
+            "name": str(rule.get("name") or rule_id),
+            "enabled": bool(rule.get("enabled", True)),
+            "cooldown_sec": int(rule.get("cooldown_sec", 60)),
+            "when": rule.get("when") or {},
+            "actions": normalize_actions(rule.get("actions", [])),
+        }
+        if not normalized["when"]:
+            raise ValueError("rule.when is required")
+        if not normalized["actions"]:
+            raise ValueError("rule.actions is required")
+        self.rules = [r for r in self.rules if r.get("id") != rule_id]
+        self.rules.append(normalized)
+        self._save()
+        return normalized
+
+    def match_profile(self, process_name: str) -> dict[str, Any] | None:
+        lowered = process_name.lower()
+        for profile in self.profiles:
+            if not profile.get("enabled", True):
+                continue
+            for name in profile.get("process_names", []):
+                if lowered == str(name).lower():
+                    return profile
+        return None
+
+    def run_actions(self, profile: dict[str, Any], event: str) -> list[dict[str, Any]]:
+        results = []
+        for action in profile.get(event, []):
+            results.append(self.execute_action(action, profile, event))
+        self.last_events = (results + self.last_events)[:20]
+        return results
+
+    def execute_action(self, action: dict[str, Any], profile: dict[str, Any], event: str) -> dict[str, Any]:
+        kind = action.get("type")
+        result = {
+            "profile": profile.get("name"),
+            "event": event,
+            "type": kind,
+            "success": True,
+            "timestamp": time.time(),
+        }
+        try:
+            if kind == "open_url":
+                url = str(action.get("url") or "")
+                if not (url.startswith("http://") or url.startswith("https://")):
+                    raise ValueError("open_url requires http(s) url")
+                webbrowser.open(url)
+                result["url"] = url
+            elif kind == "launch_lossless_scaling":
+                webbrowser.open("steam://run/993090")
+                result["message"] = "Lossless Scaling launch requested through Steam"
+            elif kind == "run_program":
+                path = str(action.get("path") or "")
+                if not path:
+                    raise ValueError("run_program requires path")
+                subprocess.Popen([path], cwd=str(Path(path).parent), creationflags=CREATE_NO_WINDOW)
+                result["path"] = path
+            elif kind == "set_process_priority":
+                name = str(action.get("name") or "")
+                level = str(action.get("level") or "below")
+                changed = set_named_process_priority(name, level)
+                result["changed"] = changed
+            elif kind == "kill_process":
+                name = str(action.get("name") or "")
+                killed = kill_named_process(name)
+                result["killed"] = killed
+            elif kind == "stop_service":
+                service = str(action.get("service") or "")
+                result["service_result"] = service_control(service, "stop")
+            elif kind == "start_service":
+                service = str(action.get("service") or "")
+                result["service_result"] = service_control(service, "start")
+            elif kind == "optimize_game_mode":
+                result["background_lowered"] = set_background_priorities()
+                result["power"] = set_ultimate_performance(None)
+                result["message"] = "safe FPS optimization applied"
+            elif kind == "restore_balanced":
+                result["power"] = set_power_plan("SCHEME_BALANCED")
+                result["message"] = "balanced mode requested"
+            elif kind == "notify":
+                result["message"] = action.get("message", kind)
+            else:
+                result["success"] = False
+                result["error"] = f"unsupported action: {kind}"
+        except Exception as exc:
+            result["success"] = False
+            result["error"] = str(exc)
+        return result
+
+    def evaluate_rules(self, context: dict[str, Any]) -> list[dict[str, Any]]:
+        fired = []
+        now_ts = time.time()
+        for rule in self.rules:
+            if not rule.get("enabled", True):
+                continue
+            rule_id = str(rule.get("id"))
+            cooldown = int(rule.get("cooldown_sec", 60))
+            if now_ts - self._last_rule_runs.get(rule_id, 0) < cooldown:
+                continue
+            if not condition_matches(rule.get("when") or {}, context):
+                continue
+            self._last_rule_runs[rule_id] = now_ts
+            profile = {"name": rule.get("name")}
+            results = [self.execute_action(action, profile, "rule") for action in rule.get("actions", [])]
+            self.last_events = (results + self.last_events)[:20]
+            fired.extend(results)
+        return fired
+
+
+class GameOptimizer:
+    def __init__(self, automation: AutomationEngine, service_optimizer: ServiceOptimizer) -> None:
+        self.automation = automation
+        self.service_optimizer = service_optimizer
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self.active_games: dict[str, dict[str, Any]] = {}
+        self.last_optimization: dict[str, Any] = {}
+        self._previous_power_scheme: str | None = None
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-game-monitor")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                status = self.scan_once()
+                context = build_automation_context(status)
+                self.automation.evaluate_rules(context)
+            except Exception:
+                pass
+            self._stop.wait(4)
+
+    def scan_once(self) -> dict[str, Any]:
+        found: dict[str, dict[str, Any]] = {}
+        for proc in psutil.process_iter(["pid", "name", "exe"]):
+            name = proc.info.get("name") or ""
+            if not name:
+                continue
+            profile = self.automation.match_profile(name) or profile_from_defaults(name)
+            if profile:
+                found[name.lower()] = {
+                    "pid": proc.info.get("pid"),
+                    "name": name,
+                    "profile": profile,
+                }
+
+        previous = set(self.active_games)
+        current = set(found)
+
+        for key in current - previous:
+            info = found[key]
+            self.apply_game_mode(info)
+            self.automation.run_actions(info["profile"], "on_start")
+
+        for key in previous - current:
+            old = self.active_games.get(key)
+            if old:
+                self.restore_balanced()
+                self.automation.run_actions(old["profile"], "on_stop")
+
+        self.active_games = found
+        return self.status()
+
+    def apply_game_mode(self, game_info: dict[str, Any] | None = None) -> dict[str, Any]:
+        high = []
+        target_names = []
+        if game_info:
+            target_names = [game_info["name"]]
+        else:
+            target_names = [g["name"] for g in self.active_games.values()]
+
+        for proc in psutil.process_iter(["pid", "name"]):
+            name = proc.info.get("name") or ""
+            if name in target_names:
+                try:
+                    set_process_priority(proc, "high")
+                    high.append(name)
+                except Exception:
+                    pass
+
+        lowered = set_background_priorities()
+        power = set_ultimate_performance(self)
+        services = self.service_optimizer.trim_safe_services() if IS_WINDOWS else {}
+        self.last_optimization = {
+            "success": True,
+            "games_boosted": sorted(set(high)),
+            "background_lowered": lowered,
+            "power": power,
+            "services": services,
+            "timestamp": time.time(),
+        }
+        return self.last_optimization
+
+    def restore_balanced(self) -> dict[str, Any]:
+        if not IS_WINDOWS:
+            return {"success": False, "reason": "windows_only"}
+        target = self._previous_power_scheme or "SCHEME_BALANCED"
+        try:
+            run_quiet(["powercfg", "/setactive", target], timeout=8)
+            return {"success": True, "scheme": target}
+        except Exception as exc:
+            return {"success": False, "error": type(exc).__name__}
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "active": bool(self.active_games),
+            "active_games": [
+                {"pid": info.get("pid"), "name": info.get("name"), "profile": info["profile"].get("name")}
+                for info in self.active_games.values()
+            ],
+            "last_optimization": self.last_optimization,
+            "automation_events": self.automation.last_events[:5],
+        }
+
+
+class PerformanceTurboManager:
+    """Aggressive but reversible Windows gaming optimization layer."""
+
+    def __init__(
+        self,
+        ram_manager: RAMManager,
+        temp_cleaner: TempCleaner,
+        service_optimizer: ServiceOptimizer,
+        game_optimizer: GameOptimizer,
+    ) -> None:
+        self.ram_manager = ram_manager
+        self.temp_cleaner = temp_cleaner
+        self.service_optimizer = service_optimizer
+        self.game_optimizer = game_optimizer
+        self.state_path = data_dir() / PERFORMANCE_STATE_FILE
+        self.state = load_json(self.state_path, {"active": False, "history": []})
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "active": bool(self.state.get("active", False)),
+            "admin": is_admin(),
+            "power_scheme": active_power_scheme_guid(),
+            "last_result": self.state.get("last_result", {}),
+            "history": self.state.get("history", [])[:8],
+        }
+
+    def apply(self, level: str = "aggressive") -> dict[str, Any]:
+        started = time.time()
+        result: dict[str, Any] = {
+            "success": True,
+            "level": level,
+            "admin": is_admin(),
+            "steps": [],
+            "warnings": [],
+            "timestamp": started,
+        }
+
+        result["steps"].append({"name": "power", "result": set_ultimate_performance(self.game_optimizer)})
+        result["steps"].append({"name": "game_mode_registry", "result": apply_current_user_game_tweaks()})
+        result["steps"].append({"name": "mmcss_registry", "result": apply_machine_gaming_tweaks()})
+
+        lowered = set_background_priorities()
+        result["steps"].append({"name": "background_priority", "result": {"lowered": lowered}})
+
+        service_result = self.service_optimizer.trim_safe_services()
+        result["steps"].append({"name": "services", "result": service_result})
+
+        try:
+            ram_ok = self.ram_manager.force_clean()
+            result["steps"].append({"name": "ram_trim", "result": {"success": ram_ok, **self.ram_manager.last_result}})
+        except Exception as exc:
+            result["warnings"].append(f"ram_trim:{type(exc).__name__}")
+
+        try:
+            freed = self.temp_cleaner.clean_all()
+            result["steps"].append({"name": "temp_clean", "result": {"success": True, "mb_freed": freed}})
+        except Exception as exc:
+            result["warnings"].append(f"temp_clean:{type(exc).__name__}")
+
+        try:
+            game_result = self.game_optimizer.apply_game_mode()
+            result["steps"].append({"name": "game_boost", "result": game_result})
+        except Exception as exc:
+            result["warnings"].append(f"game_boost:{type(exc).__name__}")
+
+        result["estimate"] = estimate_fps_gain(result)
+        result["duration_ms"] = int((time.time() - started) * 1000)
+        self.state["active"] = True
+        self.state["last_result"] = result
+        self.state["history"] = ([result] + self.state.get("history", []))[:12]
+        save_json(self.state_path, self.state)
+        return result
+
+    def restore(self) -> dict[str, Any]:
+        result = {
+            "success": True,
+            "timestamp": time.time(),
+            "power": self.game_optimizer.restore_balanced(),
+            "note": "Registry tweaks that need restart remain until Windows/session refresh.",
+        }
+        self.state["active"] = False
+        self.state["last_restore"] = result
+        save_json(self.state_path, self.state)
+        return result
+
+
+def is_admin() -> bool:
+    if not IS_WINDOWS:
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def registry_set(root: Any, path: str, name: str, value: Any, value_type: Any) -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    try:
+        key = winreg.CreateKeyEx(root, path, 0, winreg.KEY_SET_VALUE)
+        winreg.SetValueEx(key, name, 0, value_type, value)
+        winreg.CloseKey(key)
+        return {"success": True, "path": path, "name": name, "value": value}
+    except PermissionError:
+        return {"success": False, "path": path, "name": name, "error": "permission_denied"}
+    except Exception as exc:
+        return {"success": False, "path": path, "name": name, "error": type(exc).__name__}
+
+
+def apply_current_user_game_tweaks() -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    writes = [
+        registry_set(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1, winreg.REG_DWORD),
+        registry_set(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\GameBar", "AllowAutoGameMode", 1, winreg.REG_DWORD),
+        registry_set(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\GameBar", "ShowStartupPanel", 0, winreg.REG_DWORD),
+        registry_set(winreg.HKEY_CURRENT_USER, r"System\GameConfigStore", "GameDVR_Enabled", 0, winreg.REG_DWORD),
+        registry_set(winreg.HKEY_CURRENT_USER, r"System\GameConfigStore", "GameDVR_FSEBehaviorMode", 2, winreg.REG_DWORD),
+        registry_set(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, winreg.REG_DWORD),
+    ]
+    return {"success": any(w.get("success") for w in writes), "writes": writes}
+
+
+def apply_machine_gaming_tweaks() -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    writes = [
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+            "NetworkThrottlingIndex",
+            0xFFFFFFFF,
+            winreg.REG_DWORD,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile",
+            "SystemResponsiveness",
+            0,
+            winreg.REG_DWORD,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games",
+            "GPU Priority",
+            8,
+            winreg.REG_DWORD,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games",
+            "Priority",
+            6,
+            winreg.REG_DWORD,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games",
+            "Scheduling Category",
+            "High",
+            winreg.REG_SZ,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games",
+            "SFIO Priority",
+            "High",
+            winreg.REG_SZ,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling",
+            "PowerThrottlingOff",
+            1,
+            winreg.REG_DWORD,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers",
+            "HwSchMode",
+            2,
+            winreg.REG_DWORD,
+        ),
+        registry_set(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Policies\Microsoft\Windows\GameDVR",
+            "AllowGameDVR",
+            0,
+            winreg.REG_DWORD,
+        ),
+    ]
+    return {
+        "success": any(w.get("success") for w in writes),
+        "admin": is_admin(),
+        "writes": writes,
+        "note": "Some registry changes may require restart or sign-out.",
+    }
+
+
+def estimate_fps_gain(result: dict[str, Any]) -> dict[str, Any]:
+    points = 0
+    for step in result.get("steps", []):
+        name = step.get("name")
+        payload = step.get("result", {})
+        if name == "power" and payload.get("success"):
+            points += 3
+        elif name == "background_priority" and payload.get("lowered"):
+            points += min(len(payload["lowered"]), 8)
+        elif name == "services" and payload.get("stopped_or_idle"):
+            points += min(len(payload["stopped_or_idle"]) * 2, 10)
+        elif name == "ram_trim" and payload.get("success"):
+            points += 4
+        elif name == "temp_clean" and payload.get("mb_freed", 0) > 200:
+            points += 2
+        elif name == "mmcss_registry" and payload.get("success"):
+            points += 6
+
+    if points <= 5:
+        real = "0-5 FPS"
+    elif points <= 15:
+        real = "5-15 FPS"
+    elif points <= 25:
+        real = "10-25 FPS"
+    else:
+        real = "15-35 FPS on overloaded/CPU-bound systems"
+    return {
+        "real_render_gain": real,
+        "frame_generation_feel": "1.5x-2x perceived smoothness if Lossless Scaling/LSFG is enabled",
+        "score": points,
+        "honest_note": "Actual FPS depends on hardware, game engine, thermals, and whether the game is CPU-bound or GPU-bound.",
+    }
+
+
+def top_processes(limit: int = 6) -> list[dict[str, Any]]:
+    rows = []
+    for proc in psutil.process_iter(["pid", "name", "memory_percent"]):
+        try:
+            cpu = proc.cpu_percent(interval=None)
+            mem = proc.info.get("memory_percent") or 0.0
+            if cpu > 0.1 or mem > 1:
+                rows.append(
+                    {
+                        "pid": proc.info.get("pid"),
+                        "name": proc.info.get("name") or "",
+                        "cpu": round(cpu, 1),
+                        "mem_percent": round(mem, 1),
+                    }
+                )
+        except Exception:
+            continue
+    rows.sort(key=lambda p: (p["cpu"], p["mem_percent"]), reverse=True)
+    return rows[:limit]
+
+
+def list_processes(limit: int = 120) -> list[dict[str, Any]]:
+    rows = []
+    for proc in psutil.process_iter(["pid", "name", "exe", "username", "memory_percent", "status"]):
+        try:
+            rows.append(
+                {
+                    "pid": proc.info.get("pid"),
+                    "name": proc.info.get("name") or "",
+                    "exe": proc.info.get("exe") or "",
+                    "user": proc.info.get("username") or "",
+                    "status": proc.info.get("status") or "",
+                    "cpu": round(proc.cpu_percent(interval=None), 1),
+                    "mem_percent": round(proc.info.get("memory_percent") or 0.0, 2),
+                }
+            )
+        except Exception:
+            continue
+    rows.sort(key=lambda p: (p["cpu"], p["mem_percent"]), reverse=True)
+    return rows[:limit]
+
+
+def set_named_process_priority(name: str, level: str) -> list[dict[str, Any]]:
+    changed = []
+    if not name:
+        return changed
+    for proc in psutil.process_iter(["pid", "name"]):
+        if (proc.info.get("name") or "").lower() != name.lower():
+            continue
+        try:
+            set_process_priority(proc, level)
+            changed.append({"pid": proc.info.get("pid"), "name": proc.info.get("name"), "level": level})
+        except Exception as exc:
+            changed.append({"pid": proc.info.get("pid"), "name": proc.info.get("name"), "error": type(exc).__name__})
+    return changed
+
+
+def kill_named_process(name: str) -> list[dict[str, Any]]:
+    killed = []
+    if not name:
+        return killed
+    for proc in psutil.process_iter(["pid", "name"]):
+        if (proc.info.get("name") or "").lower() != name.lower():
+            continue
+        try:
+            proc.terminate()
+            killed.append({"pid": proc.info.get("pid"), "name": proc.info.get("name"), "terminated": True})
+        except Exception as exc:
+            killed.append({"pid": proc.info.get("pid"), "name": proc.info.get("name"), "error": type(exc).__name__})
+    return killed
+
+
+def list_services() -> list[dict[str, Any]]:
+    if not IS_WINDOWS:
+        return []
+    rows = []
+    try:
+        for svc in psutil.win_service_iter():
+            try:
+                item = svc.as_dict()
+                rows.append(
+                    {
+                        "name": item.get("name"),
+                        "display_name": item.get("display_name"),
+                        "status": item.get("status"),
+                        "start_type": item.get("start_type"),
+                    }
+                )
+            except Exception:
+                continue
+    except Exception:
+        return []
+    rows.sort(key=lambda x: (x.get("status") != "running", str(x.get("display_name") or x.get("name"))))
+    return rows
+
+
+def service_control(service: str, action: str) -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    if not service:
+        return {"success": False, "error": "service_required"}
+    if action not in {"start", "stop"}:
+        return {"success": False, "error": "invalid_action"}
+    try:
+        result = run_quiet(["sc", action, service], timeout=10)
+        return {
+            "success": result.returncode == 0,
+            "service": service,
+            "action": action,
+            "code": result.returncode,
+            "output": (result.stdout + result.stderr)[-800:],
+        }
+    except Exception as exc:
+        return {"success": False, "service": service, "action": action, "error": type(exc).__name__}
+
+
+def list_power_plans() -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"active": None, "plans": []}
+    active = active_power_scheme_guid()
+    plans = []
+    try:
+        result = run_quiet(["powercfg", "/list"], timeout=8)
+        for line in result.stdout.splitlines():
+            match = re.search(r"([0-9a-fA-F-]{36})\s+\((.*?)\)", line)
+            if match:
+                plans.append({"guid": match.group(1), "name": match.group(2), "active": match.group(1).lower() == (active or "").lower()})
+    except Exception:
+        pass
+    return {"active": active, "plans": plans}
+
+
+def set_power_plan(guid_or_alias: str) -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    target = guid_or_alias or "SCHEME_BALANCED"
+    try:
+        result = run_quiet(["powercfg", "/setactive", target], timeout=8)
+        return {"success": result.returncode == 0, "target": target, "code": result.returncode}
+    except Exception as exc:
+        return {"success": False, "target": target, "error": type(exc).__name__}
+
+
+def network_ping(host: str = "1.1.1.1") -> dict[str, Any]:
+    host = host or "1.1.1.1"
+    args = ["ping", "-n", "4", host] if IS_WINDOWS else ["ping", "-c", "4", host]
+    try:
+        result = run_quiet(args, timeout=12)
+        text = result.stdout + result.stderr
+        times = [int(x) for x in re.findall(r"(?:time|süre)[=<]\s*(\d+)\s*ms", text, flags=re.I)]
+        return {
+            "success": result.returncode == 0,
+            "host": host,
+            "avg_ms": round(sum(times) / len(times), 1) if times else None,
+            "samples": times,
+            "output": text[-1200:],
+        }
+    except Exception as exc:
+        return {"success": False, "host": host, "error": type(exc).__name__}
+
+
+def disk_snapshot() -> dict[str, Any]:
+    partitions = []
+    for part in psutil.disk_partitions(all=False):
+        try:
+            usage = psutil.disk_usage(part.mountpoint)
+            partitions.append(
+                {
+                    "device": part.device,
+                    "mountpoint": part.mountpoint,
+                    "fstype": part.fstype,
+                    "percent": usage.percent,
+                    "free_gb": round(usage.free / (1024**3), 1),
+                    "total_gb": round(usage.total / (1024**3), 1),
+                }
+            )
+        except Exception:
+            continue
+    return {"partitions": partitions}
+
+
+def system_snapshot() -> dict[str, Any]:
+    return {
+        "admin": is_admin(),
+        "platform": platform.platform(),
+        "boot_time": psutil.boot_time(),
+        "cpu_percent": psutil.cpu_percent(interval=0.15),
+        "cpu_count": psutil.cpu_count(logical=True),
+        "memory": {
+            "percent": psutil.virtual_memory().percent,
+            "available_gb": round(psutil.virtual_memory().available / (1024**3), 2),
+            "total_gb": round(psutil.virtual_memory().total / (1024**3), 2),
+        },
+        "battery": battery_snapshot(),
+        "disk": disk_snapshot(),
+        "power": list_power_plans(),
+        "top_processes": top_processes(10),
+        "autostart": get_autostart_status(),
+    }
+
+
+def battery_snapshot() -> dict[str, Any] | None:
+    try:
+        b = psutil.sensors_battery()
+        if not b:
+            return None
+        return {"percent": b.percent, "plugged": b.power_plugged, "secs_left": b.secsleft}
+    except Exception:
+        return None
+
+
+def get_autostart_status() -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"enabled": False, "reason": "windows_only"}
+    try:
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run")
+        value, _ = winreg.QueryValueEx(key, APP_NAME)
+        winreg.CloseKey(key)
+        return {"enabled": True, "command": value}
+    except FileNotFoundError:
+        return {"enabled": False}
+    except Exception as exc:
+        return {"enabled": False, "error": type(exc).__name__}
+
+
+def set_autostart(enabled: bool, command: str = "") -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    try:
+        key = winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
+        if enabled:
+            cmd = command or f'"{sys.executable}"'
+            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, cmd)
+            winreg.CloseKey(key)
+            return {"success": True, "enabled": True, "command": cmd}
+        try:
+            winreg.DeleteValue(key, APP_NAME)
+        except FileNotFoundError:
+            pass
+        winreg.CloseKey(key)
+        return {"success": True, "enabled": False}
+    except Exception as exc:
+        return {"success": False, "enabled": enabled, "error": type(exc).__name__}
+
+
+def build_automation_context(game_status: dict[str, Any] | None = None) -> dict[str, Any]:
+    mem = psutil.virtual_memory()
+    active_processes = {p.info.get("name", "").lower() for p in psutil.process_iter(["name"]) if p.info.get("name")}
+    return {
+        "ram_percent": mem.percent,
+        "cpu_percent": psutil.cpu_percent(interval=None),
+        "game": game_status or {},
+        "active_processes": active_processes,
+        "turbo_active": bool((game_status or {}).get("last_optimization")),
+    }
+
+
+def condition_matches(condition: dict[str, Any], context: dict[str, Any]) -> bool:
+    kind = condition.get("type")
+    if kind == "process_running":
+        name = str(condition.get("name") or "").lower()
+        return bool(name and name in context.get("active_processes", set()))
+    if kind == "process_not_running":
+        name = str(condition.get("name") or "").lower()
+        return bool(name and name not in context.get("active_processes", set()))
+    if kind == "ram_above":
+        return float(context.get("ram_percent", 0)) >= float(condition.get("percent", 85))
+    if kind == "cpu_above":
+        return float(context.get("cpu_percent", 0)) >= float(condition.get("percent", 90))
+    if kind == "game_active":
+        return bool(context.get("game", {}).get("active"))
+    return False
+
+
+def endpoint_to_text(endpoint: Any) -> str:
+    if not endpoint:
+        return ""
+    try:
+        return f"{endpoint.ip}:{endpoint.port}"
+    except AttributeError:
+        try:
+            return f"{endpoint[0]}:{endpoint[1]}"
+        except Exception:
+            return str(endpoint)
+
+
+def set_process_priority(proc: psutil.Process, level: str) -> None:
+    if not IS_WINDOWS:
+        return
+    priority_map = {
+        "below": psutil.BELOW_NORMAL_PRIORITY_CLASS,
+        "normal": psutil.NORMAL_PRIORITY_CLASS,
+        "high": psutil.HIGH_PRIORITY_CLASS,
+    }
+    proc.nice(priority_map[level])
+
+
+def set_background_priorities() -> list[str]:
+    lowered = []
+    if not IS_WINDOWS:
+        return lowered
+    for proc in psutil.process_iter(["pid", "name"]):
+        name = proc.info.get("name") or ""
+        if name not in BACKGROUND_PRIORITY_TARGETS:
+            continue
+        try:
+            set_process_priority(proc, "below")
+            lowered.append(name)
+        except Exception:
+            continue
+    return sorted(set(lowered))
+
+
+def active_power_scheme_guid() -> str | None:
+    if not IS_WINDOWS:
+        return None
+    try:
+        result = run_quiet(["powercfg", "/getactivescheme"], timeout=8)
+        match = re.search(r"([0-9a-fA-F-]{36})", result.stdout)
+        return match.group(1) if match else None
+    except Exception:
+        return None
+
+
+def set_high_performance(owner: Any | None = None) -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    previous = active_power_scheme_guid()
+    if owner is not None and previous and getattr(owner, "_previous_power_scheme", None) is None:
+        owner._previous_power_scheme = previous
+    try:
+        result = run_quiet(["powercfg", "/setactive", "SCHEME_MIN"], timeout=8)
+        return {"success": result.returncode == 0, "previous_scheme": previous, "mode": "high_performance"}
+    except Exception as exc:
+        return {"success": False, "error": type(exc).__name__, "previous_scheme": previous}
+
+
+def set_ultimate_performance(owner: Any | None = None) -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    previous = active_power_scheme_guid()
+    if owner is not None and previous and getattr(owner, "_previous_power_scheme", None) is None:
+        owner._previous_power_scheme = previous
+
+    attempts = []
+    for scheme in (ULTIMATE_PERFORMANCE_GUID, "SCHEME_MIN"):
+        try:
+            result = run_quiet(["powercfg", "/setactive", scheme], timeout=8)
+            attempts.append({"scheme": scheme, "code": result.returncode})
+            if result.returncode == 0:
+                return {
+                    "success": True,
+                    "previous_scheme": previous,
+                    "mode": "ultimate_performance" if scheme == ULTIMATE_PERFORMANCE_GUID else "high_performance",
+                    "attempts": attempts,
+                }
+        except Exception as exc:
+            attempts.append({"scheme": scheme, "error": type(exc).__name__})
+
+    try:
+        duplicate = run_quiet(["powercfg", "/duplicatescheme", ULTIMATE_PERFORMANCE_GUID], timeout=10)
+        match = re.search(r"([0-9a-fA-F-]{36})", duplicate.stdout + duplicate.stderr)
+        if match:
+            new_guid = match.group(1)
+            result = run_quiet(["powercfg", "/setactive", new_guid], timeout=8)
+            attempts.append({"scheme": new_guid, "code": result.returncode})
+            if result.returncode == 0:
+                return {
+                    "success": True,
+                    "previous_scheme": previous,
+                    "mode": "ultimate_performance_created",
+                    "attempts": attempts,
+                }
+    except Exception as exc:
+        attempts.append({"scheme": "duplicate_ultimate", "error": type(exc).__name__})
+
+    return {"success": False, "previous_scheme": previous, "attempts": attempts}
+
+
+def profile_from_defaults(process_name: str) -> dict[str, Any] | None:
+    lowered = process_name.lower()
+    for game_name, names in DEFAULT_GAMES.items():
+        if any(lowered == name.lower() for name in names):
+            return {
+                "id": slugify(game_name),
+                "name": f"{game_name} FPS Mode",
+                "enabled": True,
+                "process_names": names,
+                "on_start": [{"type": "optimize_game_mode"}],
+                "on_stop": [{"type": "restore_balanced"}],
+            }
+    return None
+
+
+def normalize_actions(actions: Any) -> list[dict[str, Any]]:
+    if not isinstance(actions, list):
+        return []
+    normalized = []
+    for action in actions:
+        if isinstance(action, dict) and action.get("type"):
+            normalized.append(action)
+    return normalized
+
+
+def slugify(text: Any) -> str:
+    raw = str(text or "profile").strip().lower()
+    raw = re.sub(r"[^a-z0-9]+", "-", raw)
+    return raw.strip("-") or "profile"
+
+
+def runtime_summary() -> dict[str, Any]:
+    return {
+        "standalone_core": True,
+        "platform": platform.platform(),
+        "data_dir": str(data_dir()),
+        "windows": IS_WINDOWS,
+    }

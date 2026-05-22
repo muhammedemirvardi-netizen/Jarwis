@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="JARWIS OMEGA v7.0.1 — Cybernetic AI Assistant" />
+  <title>JARWIS OMEGA v7.0.1</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="index.css" />
+  <script src="app.js" defer></script>
+</head>
+<body>
+
+<div class="bg-ambient" aria-hidden="true">
+  <div class="bg-grid"></div>
+  <div class="bg-orb bg-orb--1"></div>
+  <div class="bg-orb bg-orb--2"></div>
+  <div class="bg-orb bg-orb--3"></div>
+</div>
+
+<div id="app">
+
+  <!-- ═══ SIDEBAR ═══ -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar__brand">
+      <div class="brand-mark">
+        <span class="brand-mark__core"></span>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">JARWIS</span>
+        <span class="brand-ver">OMEGA · v7.0.1</span>
+      </div>
+    </div>
+
+    <div id="sidebar-status" class="status-pill status-pill--idle">
+      <span class="status-dot"></span>
+      <span id="status-label">Bağlanıyor...</span>
+    </div>
+
+    <button id="btn-new-chat" class="btn-new-chat" type="button" onclick="newChat()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      Yeni Sohbet
+    </button>
+
+    <p class="sidebar__section-label">Sohbetler</p>
+    <ul id="chat-history-list" class="chat-history-list">
+      <li class="chat-history-item active"><span class="chat-icon">◈</span> Genel Sohbet</li>
+    </ul>
+
+    <div class="sidebar__spacer"></div>
+
+    <div class="telemetry-widget">
+      <p class="telemetry-title">Sistem Telemetrisi</p>
+      <div class="telemetry-row">
+        <span>RAM</span>
+        <div class="telemetry-bar-wrap"><div id="tel-ram-bar" class="telemetry-bar" style="width:0%"></div></div>
+        <span id="tel-ram-val" class="telemetry-val">—</span>
+      </div>
+      <div class="telemetry-row">
+        <span>Disk</span>
+        <div class="telemetry-bar-wrap"><div id="tel-disk-bar" class="telemetry-bar telemetry-bar--disk" style="width:0%"></div></div>
+        <span id="tel-disk-val" class="telemetry-val">—</span>
+      </div>
+      <div class="telemetry-row telemetry-row--plain">
+        <span>CPU</span><span id="tel-cpu-val" class="telemetry-val">—</span>
+      </div>
+      <div class="telemetry-row telemetry-row--plain">
+        <span>Temp</span><span id="tel-temp-val" class="telemetry-val">—</span>
+      </div>
+      <div class="telemetry-row telemetry-row--plain">
+        <span>Bağlantı</span><span id="tel-conn-val" class="telemetry-val">—</span>
+      </div>
+      <div class="telemetry-row telemetry-row--plain">
+        <span>Engelli</span><span id="tel-blocked-val" class="telemetry-val">—</span>
+      </div>
+      <div class="telemetry-row telemetry-row--plain">
+        <span>Oyun</span><span id="tel-game-val" class="telemetry-val">—</span>
+      </div>
+      <div class="telemetry-row telemetry-row--plain">
+        <span>Turbo</span><span id="tel-turbo-val" class="telemetry-val">—</span>
+      </div>
+    </div>
+
+    <button id="btn-config" class="btn-config" type="button" onclick="toggleConfig()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+      API & Ayarlar
+    </button>
+  </aside>
+
+  <!-- ═══ MAIN ═══ -->
+  <main id="main-content" class="main-content">
+
+    <header class="topbar">
+      <div class="topbar__left">
+        <button class="btn-icon sidebar-toggle" id="sidebar-toggle" type="button" onclick="toggleSidebar()" aria-label="Menü">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <div>
+          <p id="topbar-title" class="topbar__title">Genel Sohbet</p>
+          <p class="topbar__sub">Yerel çekirdek · Cybernetic Core</p>
+        </div>
+      </div>
+      <div class="topbar__right">
+        <span id="model-badge" class="model-badge">JARWIS AI</span>
+        <div id="link-status" class="link-indicator link-indicator--offline">
+          <span class="link-dot"></span>
+          <span id="link-label">Offline</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Chat + persistent center globe -->
+    <section id="chat-section" class="chat-section">
+
+      <div id="globe-stage" class="globe-stage" aria-hidden="true">
+        <div class="globe-stage__glow"></div>
+        <div class="globe-ring globe-ring--outer"></div>
+        <div class="globe-ring globe-ring--inner"></div>
+        <div class="globe-sphere">
+          <video
+            id="globe-video"
+            class="globe-video"
+            autoplay
+            loop
+            muted
+            playsinline
+            preload="auto"
+            disablePictureInPicture
+          >
+            <source src="hologram_globe.webm" type="video/webm" />
+            <source src="hologram_globe.mp4" type="video/mp4" />
+          </video>
+          <div id="globe-fallback" class="globe-fallback" aria-hidden="true"></div>
+        </div>
+        <p id="globe-status" class="globe-status">Çekirdek hazırlanıyor...</p>
+      </div>
+
+      <div id="chat-scroll" class="chat-scroll">
+        <div id="chat-container" class="chat-container">
+
+          <div id="welcome-panel" class="welcome-panel">
+            <h1 class="welcome-title">JARWIS OMEGA</h1>
+            <p class="welcome-sub">Merhaba kanka — sistem köprüsü aktif. Ne yapmamı istersin?</p>
+            <div class="welcome-chips">
+              <button type="button" class="chip" onclick="quickAction('RAM\'i temizle ve belleği optimize et')">⚡ RAM Temizle</button>
+              <button type="button" class="chip" onclick="quickAction('Temp dosyalarını temizle')">🧹 Temp Temizle</button>
+              <button type="button" class="chip" onclick="localAction('performance','turbo_on',{level:'aggressive'})">🎮 FPS Turbo</button>
+              <button type="button" class="chip" onclick="localAction('game','launch_framegen')">🪄 Frame Gen</button>
+              <button type="button" class="chip" onclick="quickAction('Bağlantılarımı ve güvenliği analiz et')">🛡️ Güvenlik</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <footer class="input-footer">
+      <div class="input-bar-wrap">
+        <button id="btn-voice" class="btn-icon" type="button" title="Sesle konuş" onclick="toggleVoice()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
+        </button>
+        <div class="input-field-wrap">
+          <textarea
+            id="chat-input"
+            class="chat-input"
+            placeholder="Mesajını yaz kanka..."
+            rows="1"
+            onkeydown="handleInputKey(event)"
+            oninput="autoResize(this)"
+          ></textarea>
+        </div>
+        <button id="btn-send" class="btn-send" type="button" title="Gönder" onclick="sendMessage()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+        </button>
+        <button id="btn-cancel" class="btn-cancel btn-icon" type="button" style="display:none" title="İptal" onclick="cancelGeneration()">⏹</button>
+      </div>
+      <p class="input-hint"><kbd>Enter</kbd> gönder · <kbd>Shift</kbd>+<kbd>Enter</kbd> yeni satır</p>
+    </footer>
+
+  </main>
+</div>
+
+<!-- API Drawer -->
+<div id="config-overlay" class="config-overlay" onclick="toggleConfig()"></div>
+<aside id="config-drawer" class="config-drawer">
+  <header class="config-drawer__header">
+    <div>
+      <h2 class="config-drawer__title">API Yapılandırması</h2>
+      <p class="config-drawer__sub">Sağlayıcı ve model ayarları</p>
+    </div>
+    <button class="btn-icon" type="button" onclick="toggleConfig()" aria-label="Kapat">✕</button>
+  </header>
+
+  <div class="config-body">
+    <div class="config-group">
+      <label class="config-label" for="cfg-provider">AI Sağlayıcı</label>
+      <select id="cfg-provider" class="config-select" onchange="onProviderChange()">
+        <option value="gemini">Google Gemini</option>
+        <option value="openai">OpenAI</option>
+        <option value="anthropic">Anthropic Claude</option>
+        <option value="groq">Groq</option>
+        <option value="xai">xAI (Grok)</option>
+        <option value="mistral">Mistral AI</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="together">Together AI</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="fireworks">Fireworks AI</option>
+        <option value="perplexity">Perplexity</option>
+        <option value="cerebras">Cerebras</option>
+        <option value="sambanova">SambaNova</option>
+        <option value="novita">Novita AI</option>
+        <option value="nvidia">NVIDIA NIM</option>
+        <option value="custom">Custom OpenAI-Compatible</option>
+      </select>
+    </div>
+
+    <div class="config-group">
+      <label class="config-label" for="cfg-model">Model</label>
+      <select id="cfg-model" class="config-select"></select>
+    </div>
+
+    <div class="config-group">
+      <label class="config-label" for="cfg-custom-model">Özel Model ID</label>
+      <input id="cfg-custom-model" class="config-input" type="text" placeholder="Listede yoksa model adını yaz" autocomplete="off" />
+    </div>
+
+    <div class="config-group">
+      <label class="config-label" for="cfg-api-key">API Anahtarı</label>
+      <div class="api-key-wrap">
+        <input id="cfg-api-key" class="config-input" type="password" placeholder="AIza... veya sk-..." autocomplete="off" />
+        <button class="btn-icon" type="button" onclick="toggleKeyVisibility()" title="Göster/Gizle">👁</button>
+      </div>
+    </div>
+
+    <div class="config-group">
+      <label class="config-label" for="cfg-api-base">OpenAI Compatible Base URL</label>
+      <input id="cfg-api-base" class="config-input" type="url" placeholder="https://api.provider.com/v1" autocomplete="off" />
+    </div>
+
+    <input id="cfg-link-url" type="hidden" value="http://127.0.0.1:8888" />
+
+    <div class="config-group">
+      <label class="config-label" for="cfg-system-prompt">Sistem Prompt</label>
+      <textarea id="cfg-system-prompt" class="config-textarea" rows="5" placeholder="JARWIS kişiliği..."></textarea>
+      <button type="button" class="btn-load-prompt" onclick="loadDefaultPrompt()">Varsayılan prompt'u yükle</button>
+    </div>
+
+    <div class="config-group">
+      <label class="config-label">Sistem Otomasyonları</label>
+      <button type="button" class="btn-load-prompt" onclick="installSmartAutomations()">Akıllı otomasyonları kur</button>
+      <button type="button" class="btn-load-prompt" onclick="enableWindowsStartup()">Windows ile başlat</button>
+      <button type="button" class="btn-load-prompt" onclick="localAction('performance','turbo_on',{level:'aggressive'})">FPS Turbo'yu şimdi çalıştır</button>
+    </div>
+  </div>
+
+  <footer class="config-footer">
+    <button type="button" class="btn-save" onclick="saveConfig()">Kaydet</button>
+    <button type="button" class="btn-test" onclick="testConnection()">Sistem bağlantısını test et</button>
+    <div id="config-feedback" class="config-feedback"></div>
+  </footer>
+</aside>
+
+<div id="action-toast" class="action-toast" role="status">
+  <span id="action-toast-icon">⚡</span>
+  <span id="action-toast-msg">İşlem yapılıyor...</span>
+</div>
+
+</body>
+</html>

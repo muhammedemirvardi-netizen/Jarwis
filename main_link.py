@@ -1,0 +1,712 @@
+"""
+JARWIS OMEGA local core API.
+FastAPI WebSocket/REST server that wraps local system modules.
+"""
+
+import sys
+import os
+import json
+import asyncio
+import time
+import secrets
+
+try:
+    from version import APP_NAME, APP_VERSION, API_VERSION, version_payload
+except Exception:
+    APP_NAME = "JARWIS OMEGA"
+    APP_VERSION = "7.0"
+    API_VERSION = "7.0"
+
+    def version_payload() -> dict:
+        return {
+            "name": APP_NAME,
+            "version": APP_VERSION,
+            "api_version": API_VERSION,
+            "codename": "Fallback",
+            "channel": "standalone",
+        }
+
+
+def _disk_usage_path() -> str:
+    if sys.platform == "win32":
+        return os.environ.get("SystemDrive", "C:") + "\\"
+    return os.path.expanduser("~") or "/"
+
+
+try:
+    from contextlib import asynccontextmanager
+    from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.responses import JSONResponse, FileResponse
+    import uvicorn
+except ImportError:
+    raise RuntimeError("FastAPI/Uvicorn dependencies are missing. Run GUNCELLE.bat once.")
+
+# ─── Standalone Core Imports ──────────────────────────────────────────────────
+try:
+    from jarwis_core import (
+        AutomationEngine,
+        BandwidthPrioritizer,
+        DPIFirewall,
+        GameOptimizer,
+        LeakPreventer,
+        PerformanceTurboManager,
+        RAMManager,
+        ServiceOptimizer,
+        TempCleaner,
+        WifiOptimizer,
+        active_power_scheme_guid,
+        disk_snapshot,
+        is_admin,
+        kill_named_process,
+        list_power_plans,
+        list_processes,
+        list_services,
+        network_ping,
+        runtime_summary,
+        service_control,
+        set_autostart,
+        set_named_process_priority,
+        set_power_plan,
+        system_snapshot,
+        top_processes,
+    )
+    from jarwis_voice import JarwisVoiceEngine
+    print("[JARWIS-LINK] Standalone system core loaded")
+    MODULES_LOADED = True
+except Exception as e:
+    print(f"[JARWIS-LINK] Standalone core not available: {e}")
+    MODULES_LOADED = False
+
+import psutil
+
+# ─── Constants ────────────────────────────────────────────────────────────────
+LINK_HOST = "127.0.0.1"
+LINK_PORT = 8888
+RUNTIME_HOST = LINK_HOST
+RUNTIME_PORT = LINK_PORT
+STARTUP_TOKEN = secrets.token_hex(16)
+
+# Determine base directory (PyInstaller or normal)
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    BASE_DIR = sys._MEIPASS
+else:
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# ─── Module Instances (monitors start via lifespan, not import) ───────────────
+if MODULES_LOADED:
+    ram_manager = RAMManager()
+    temp_cleaner = TempCleaner()
+    bw_prior = BandwidthPrioritizer()
+    wifi_opt = WifiOptimizer()
+    leak_prev = LeakPreventer()
+    dpi_firewall = DPIFirewall()
+    automation_engine = AutomationEngine()
+    service_optimizer = ServiceOptimizer()
+    game_optimizer = GameOptimizer(automation_engine, service_optimizer)
+    performance_turbo = PerformanceTurboManager(ram_manager, temp_cleaner, service_optimizer, game_optimizer)
+    voice_engine = JarwisVoiceEngine()
+else:
+    ram_manager = temp_cleaner = bw_prior = wifi_opt = leak_prev = dpi_firewall = None
+    automation_engine = service_optimizer = game_optimizer = performance_turbo = voice_engine = None
+
+
+@asynccontextmanager
+async def _lifespan(application: FastAPI):
+    if MODULES_LOADED:
+        ram_manager.start()
+        dpi_firewall.start()
+        game_optimizer.start()
+    print(f"[JARWIS] Local core online http://{RUNTIME_HOST}:{RUNTIME_PORT} token={STARTUP_TOKEN[:8]}...")
+    yield
+
+
+# ─── App Init ─────────────────────────────────────────────────────────────────
+app = FastAPI(title=f"{APP_NAME} Local Core API", version=APP_VERSION, lifespan=_lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["null"],
+    allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost):\d+$",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Active WebSocket connections
+connected_clients: list[WebSocket] = []
+
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+def get_system_telemetry() -> dict:
+    """Gather real-time system metrics."""
+    try:
+        mem = psutil.virtual_memory()
+        disk = psutil.disk_usage(_disk_usage_path())
+        net_io = psutil.net_io_counters()
+
+        # Temp size
+        temp_mb = 0.0
+        if MODULES_LOADED and temp_cleaner:
+            temp_mb = temp_cleaner.get_temp_size()
+        else:
+            temp_path = os.environ.get("TEMP", "")
+            if temp_path and os.path.exists(temp_path):
+                for r, _, files in os.walk(temp_path):
+                    for f in files:
+                        try:
+                            temp_mb += os.path.getsize(os.path.join(r, f))
+                        except Exception:
+                            pass
+                temp_mb = round(temp_mb / (1024 * 1024), 1)
+
+        # WiFi signal
+        wifi_signal = 0
+        if MODULES_LOADED and wifi_opt:
+            wifi_signal = wifi_opt.get_signal_strength()
+
+        # Firewall stats
+        blocked_ips = 0
+        active_conns = 0
+        if MODULES_LOADED and dpi_firewall:
+            fw_status = dpi_firewall.get_status()
+            blocked_ips = fw_status.get("blocked_ips", 0)
+            active_conns = fw_status.get("connections_tracked", 0)
+        else:
+            try:
+                active_conns = len(psutil.net_connections(kind='inet'))
+            except Exception:
+                active_conns = 0
+
+        return {
+            "cpu_percent": psutil.cpu_percent(interval=None),
+            "ram_percent": mem.percent,
+            "ram_available_gb": round(mem.available / (1024**3), 1),
+            "ram_total_gb": round(mem.total / (1024**3), 1),
+            "disk_percent": disk.percent,
+            "disk_free_gb": round(disk.free / (1024**3), 1),
+            "temp_mb": temp_mb,
+            "wifi_signal": wifi_signal,
+            "active_conns": active_conns,
+            "blocked_ips": blocked_ips,
+            "net_sent_mb": round(net_io.bytes_sent / (1024**2), 1),
+            "net_recv_mb": round(net_io.bytes_recv / (1024**2), 1),
+            "game": game_optimizer.status() if MODULES_LOADED and game_optimizer else {},
+            "performance": performance_turbo.status() if MODULES_LOADED and performance_turbo else {},
+            "power_scheme": active_power_scheme_guid() if MODULES_LOADED else None,
+            "admin": is_admin() if MODULES_LOADED else False,
+            "top_processes": top_processes() if MODULES_LOADED else [],
+            "runtime": runtime_summary() if MODULES_LOADED else {"standalone_core": False},
+            "timestamp": time.time()
+        }
+    except Exception as e:
+        return {"error": str(e), "timestamp": time.time()}
+
+
+# ─── REST Routes ──────────────────────────────────────────────────────────────
+
+@app.get("/")
+async def root():
+    html_path = os.path.join(BASE_DIR, "index.html")
+    if os.path.exists(html_path):
+        return FileResponse(html_path, media_type="text/html")
+    payload = version_payload()
+    payload.update({"status": "JARWIS local core online", "standalone": MODULES_LOADED})
+    return payload
+
+
+def _safe_file_response(filename: str, media_type: str):
+    safe_name = os.path.basename(filename)
+    path = os.path.join(BASE_DIR, safe_name)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail=f"{safe_name} not found")
+    headers = {}
+    if media_type.startswith("video/"):
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "public, max-age=86400",
+        }
+    return FileResponse(path, media_type=media_type, headers=headers)
+
+
+@app.get("/index.css")
+async def serve_css():
+    return _safe_file_response("index.css", "text/css")
+
+
+@app.get("/app.js")
+async def serve_js():
+    return _safe_file_response("app.js", "application/javascript")
+
+
+@app.get("/hologram_globe.webm")
+async def serve_video():
+    return _safe_file_response("hologram_globe.webm", "video/webm")
+
+
+@app.get("/hologram_globe.mp4")
+async def serve_video_mp4():
+    return _safe_file_response("hologram_globe.mp4", "video/mp4")
+
+
+@app.get("/media/{filename}")
+async def serve_media(filename: str):
+    ext = os.path.splitext(filename)[1].lower()
+    media_types = {
+        ".webm": "video/webm",
+        ".mp4": "video/mp4",
+        ".css": "text/css",
+        ".js": "application/javascript",
+    }
+    media_type = media_types.get(ext, "application/octet-stream")
+    return _safe_file_response(filename, media_type)
+
+
+@app.get("/api/system/status")
+async def system_status():
+    return get_system_telemetry()
+
+
+@app.get("/api/health")
+async def health():
+    payload = version_payload()
+    payload.update({
+        "ok": True,
+        "host": RUNTIME_HOST,
+        "port": RUNTIME_PORT,
+        "standalone": MODULES_LOADED,
+        "core": "ready" if MODULES_LOADED else "degraded",
+        "timestamp": time.time(),
+    })
+    return payload
+
+
+@app.get("/api/version")
+async def version_info():
+    payload = version_payload()
+    payload.update({
+        "standalone": MODULES_LOADED,
+        "host": RUNTIME_HOST,
+        "port": RUNTIME_PORT,
+        "base_dir": BASE_DIR,
+    })
+    return payload
+
+
+# RAM Routes
+@app.post("/api/ram/clean_standby")
+async def ram_clean_standby():
+    if MODULES_LOADED and ram_manager:
+        result = ram_manager.clean_standby()
+        return {"success": bool(result), "action": "clean_standby", "detail": ram_manager.last_result}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/ram/force_clean")
+async def ram_force_clean():
+    if MODULES_LOADED and ram_manager:
+        result = ram_manager.force_clean()
+        return {"success": bool(result), "action": "force_clean", "detail": ram_manager.last_result}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/ram/status")
+async def ram_status():
+    if MODULES_LOADED and ram_manager:
+        return ram_manager.get_status()
+    mem = psutil.virtual_memory()
+    return {"used_percent": mem.percent, "available_gb": round(mem.available / (1024**3), 1)}
+
+
+# Temp Routes
+@app.post("/api/temp/clean")
+async def temp_clean():
+    if MODULES_LOADED and temp_cleaner:
+        mb_freed = temp_cleaner.clean_all()
+        return {"success": True, "mb_freed": mb_freed}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/temp/status")
+async def temp_status():
+    if MODULES_LOADED and temp_cleaner:
+        return temp_cleaner.get_status()
+    return {"last_cleaned_mb": 0, "current_temp_mb": 0}
+
+
+# Network Routes
+@app.post("/api/network/qos/apply")
+async def network_qos_apply():
+    if MODULES_LOADED and bw_prior:
+        result = bw_prior.apply()
+        if game_optimizer:
+            game_optimizer.apply_game_mode()
+        return {"success": bool(result), "action": "apply_qos", "detail": bw_prior.last_result}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/network/qos/remove")
+async def network_qos_remove():
+    if MODULES_LOADED and bw_prior:
+        result = bw_prior.remove()
+        return {"success": bool(result), "action": "remove_qos", "detail": bw_prior.last_result}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/network/wifi")
+async def network_wifi():
+    if MODULES_LOADED and wifi_opt:
+        return {"signal": wifi_opt.get_signal_strength(), "scan": wifi_opt.scan_channels()[:500]}
+    return {"signal": 0}
+
+
+@app.post("/api/network/killswitch/enable")
+async def killswitch_enable():
+    if MODULES_LOADED and leak_prev:
+        result = leak_prev.enable_kill_switch()
+        return {"success": result, "active": True}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/network/killswitch/disable")
+async def killswitch_disable():
+    if MODULES_LOADED and leak_prev:
+        result = leak_prev.disable_kill_switch()
+        return {"success": result, "active": False}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/network/ip")
+async def get_public_ip():
+    if MODULES_LOADED and leak_prev:
+        ip = leak_prev.check_ip_leak()
+        return {"public_ip": ip}
+    return {"public_ip": "unknown"}
+
+
+# Game + Automation Routes
+@app.get("/api/game/status")
+async def game_status():
+    if MODULES_LOADED and game_optimizer:
+        return game_optimizer.status()
+    return {"active": False, "active_games": []}
+
+
+@app.post("/api/game/optimize")
+async def game_optimize():
+    if MODULES_LOADED and game_optimizer:
+        return game_optimizer.apply_game_mode()
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/game/restore")
+async def game_restore():
+    if MODULES_LOADED and game_optimizer:
+        return game_optimizer.restore_balanced()
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/game/framegen/launch")
+async def game_framegen_launch():
+    if MODULES_LOADED and automation_engine:
+        result = automation_engine.execute_action({"type": "launch_lossless_scaling"}, {"name": "Manual"}, "manual")
+        return result
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/performance/turbo/status")
+async def performance_turbo_status():
+    if MODULES_LOADED and performance_turbo:
+        return performance_turbo.status()
+    return {"active": False, "error": "Module not loaded"}
+
+
+@app.post("/api/performance/turbo/apply")
+async def performance_turbo_apply(request: Request):
+    if MODULES_LOADED and performance_turbo:
+        body = await request.json()
+        return performance_turbo.apply(level=body.get("level", "aggressive"))
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/performance/turbo/restore")
+async def performance_turbo_restore():
+    if MODULES_LOADED and performance_turbo:
+        return performance_turbo.restore()
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/automation/profiles")
+async def automation_profiles():
+    if MODULES_LOADED and automation_engine:
+        return {"profiles": automation_engine.list_profiles()}
+    return {"profiles": []}
+
+
+@app.post("/api/automation/profile")
+async def automation_profile(request: Request):
+    if not (MODULES_LOADED and automation_engine):
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    try:
+        profile = automation_engine.add_or_update_profile(body)
+        return {"success": True, "profile": profile}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/automation/rules")
+async def automation_rules():
+    if MODULES_LOADED and automation_engine:
+        return {"rules": automation_engine.list_rules()}
+    return {"rules": []}
+
+
+@app.post("/api/automation/rule")
+async def automation_rule(request: Request):
+    if not (MODULES_LOADED and automation_engine):
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    try:
+        rule = automation_engine.add_or_update_rule(body)
+        return {"success": True, "rule": rule}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/system/snapshot")
+async def api_system_snapshot():
+    if MODULES_LOADED:
+        return system_snapshot()
+    return {"error": "Module not loaded"}
+
+
+@app.get("/api/system/processes")
+async def api_processes(limit: int = 120):
+    if MODULES_LOADED:
+        return {"processes": list_processes(limit)}
+    return {"processes": []}
+
+
+@app.post("/api/system/process/priority")
+async def api_process_priority(request: Request):
+    if not MODULES_LOADED:
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    name = body.get("name", "")
+    level = body.get("level", "below")
+    return {"success": True, "changed": set_named_process_priority(name, level)}
+
+
+@app.post("/api/system/process/kill")
+async def api_process_kill(request: Request):
+    if not MODULES_LOADED:
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    name = body.get("name", "")
+    return {"success": True, "killed": kill_named_process(name)}
+
+
+@app.get("/api/system/services")
+async def api_services():
+    if MODULES_LOADED:
+        return {"services": list_services()}
+    return {"services": []}
+
+
+@app.post("/api/system/service")
+async def api_service(request: Request):
+    if not MODULES_LOADED:
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    return service_control(body.get("service", ""), body.get("action", "stop"))
+
+
+@app.get("/api/system/power")
+async def api_power():
+    if MODULES_LOADED:
+        return list_power_plans()
+    return {"active": None, "plans": []}
+
+
+@app.post("/api/system/power")
+async def api_set_power(request: Request):
+    if not MODULES_LOADED:
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    return set_power_plan(body.get("scheme", "SCHEME_BALANCED"))
+
+
+@app.get("/api/system/disk")
+async def api_disk():
+    if MODULES_LOADED:
+        return disk_snapshot()
+    return {"partitions": []}
+
+
+@app.post("/api/system/autostart")
+async def api_autostart(request: Request):
+    if not MODULES_LOADED:
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    return set_autostart(bool(body.get("enabled", True)), body.get("command", ""))
+
+
+@app.get("/api/network/ping")
+async def api_network_ping(host: str = "1.1.1.1"):
+    if MODULES_LOADED:
+        return network_ping(host)
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/voice/status")
+async def voice_status():
+    if MODULES_LOADED and voice_engine:
+        return {"available": voice_engine.available(), "voices": voice_engine.list_voices()}
+    return {"available": False, "voices": []}
+
+
+@app.post("/api/voice/speak")
+async def voice_speak(request: Request):
+    if not (MODULES_LOADED and voice_engine and voice_engine.available()):
+        return JSONResponse({"success": False, "error": "Local voice engine not available"}, status_code=503)
+    body = await request.json()
+    text = body.get("text", "")
+    voice_name = body.get("voice", "")
+    rate = body.get("rate", -1)
+    try:
+        path = voice_engine.synthesize(text, voice_name=voice_name, rate=rate)
+        return FileResponse(str(path), media_type="audio/wav")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
+
+# Firewall Routes
+@app.post("/api/firewall/block")
+async def firewall_block(request: Request):
+    body = await request.json()
+    ip = body.get("ip", "")
+    if not ip:
+        raise HTTPException(status_code=400, detail="IP address required")
+    if MODULES_LOADED and dpi_firewall:
+        try:
+            ok = dpi_firewall.block_ip(ip)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid IP address")
+        return {"success": ok, "blocked_ip": ip}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/firewall/unblock")
+async def firewall_unblock(request: Request):
+    body = await request.json()
+    ip = body.get("ip", "")
+    if not ip:
+        raise HTTPException(status_code=400, detail="IP address required")
+    if MODULES_LOADED and dpi_firewall:
+        try:
+            ok = dpi_firewall.unblock_ip(ip)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid IP address")
+        return {"success": ok, "unblocked_ip": ip}
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.get("/api/firewall/connections")
+async def firewall_connections():
+    if MODULES_LOADED and dpi_firewall:
+        return {"connections": dpi_firewall.get_active_connections()}
+    try:
+        conns = psutil.net_connections(kind='inet')
+        return {"connections": [
+            {"local": f"{c.laddr.ip}:{c.laddr.port}" if c.laddr else "",
+             "remote": f"{c.raddr.ip}:{c.raddr.port}" if c.raddr else "",
+             "status": c.status, "pid": c.pid}
+            for c in conns[:30]
+        ]}
+    except Exception:
+        return {"connections": []}
+
+
+# ─── WebSocket Telemetry Stream ────────────────────────────────────────────────
+
+@app.websocket("/ws/telemetry")
+async def ws_telemetry(websocket: WebSocket):
+    await websocket.accept()
+    connected_clients.append(websocket)
+    print(f"[JARWIS-LINK] WebSocket client connected ({len(connected_clients)} total)")
+    try:
+        while True:
+            telemetry = get_system_telemetry()
+            # Also add firewall connections
+            if MODULES_LOADED and dpi_firewall:
+                telemetry["connections"] = dpi_firewall.get_active_connections()[:15]
+            await websocket.send_text(json.dumps(telemetry))
+            await asyncio.sleep(3)
+    except WebSocketDisconnect:
+        if websocket in connected_clients:
+            connected_clients.remove(websocket)
+        print(f"[JARWIS-LINK] WebSocket client disconnected ({len(connected_clients)} total)")
+    except Exception as e:
+        print(f"[JARWIS-LINK] WebSocket error: {e}")
+        if websocket in connected_clients:
+            connected_clients.remove(websocket)
+
+
+# ─── Single server entry (main.py thread + CLI) ───────────────────────────────
+def _ensure_stdio():
+    devnull = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = devnull
+    if sys.stdout is None:
+        sys.stdout = devnull
+
+
+def _debug_log(hypothesis_id, location, message, data=None):
+    # #region agent log
+    try:
+        log_dir = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+        payload = {
+            "sessionId": "2a695b",
+            "hypothesisId": hypothesis_id,
+            "location": location,
+            "message": message,
+            "data": data or {},
+            "timestamp": int(time.time() * 1000),
+            "runId": "run1",
+        }
+        for path in (
+            os.path.join(log_dir, "debug-2a695b.log"),
+            os.path.normpath(os.path.join(log_dir, "..", "..", "debug-2a695b.log")),
+        ):
+            try:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                    break
+            except OSError:
+                continue
+    except Exception:
+        pass
+    # #endregion
+
+
+def run_server(host: str = LINK_HOST, port: int = LINK_PORT) -> None:
+    """Tek sunucu başlatıcı — exe, thread ve CLI aynı yolu kullanır."""
+    global LINK_HOST, LINK_PORT, RUNTIME_HOST, RUNTIME_PORT
+    LINK_HOST = host
+    LINK_PORT = port
+    RUNTIME_HOST = host
+    RUNTIME_PORT = port
+    _debug_log("H2", "main_link.py:run_server", "enter", {"host": host, "port": port, "frozen": getattr(sys, "frozen", False)})
+    if getattr(sys, "frozen", False):
+        _ensure_stdio()
+    try:
+        uvicorn.run(app, host=host, port=port, log_level="error", log_config=None)
+    except Exception as e:
+        _debug_log("H2", "main_link.py:run_server", "uvicorn_exit", {"error": str(e)})
+        raise
+
+
+if __name__ == "__main__":
+    run_server()
