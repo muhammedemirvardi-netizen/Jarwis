@@ -7,7 +7,7 @@
 // ─── State ────────────────────────────────────────────────────────────────────
 const State = {
   provider: 'gemini',
-  model: 'gemini-3.0-flash',
+  model: 'gemini-3-flash-preview',
   customModel: '',
   apiKey: '',
   apiBaseUrl: '',
@@ -220,7 +220,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 // ─── Config ───────────────────────────────────────────────────────────────────
 function loadConfig() {
   State.provider     = ls('jrw_provider')     || 'gemini';
-  State.model        = ls('jrw_model')        || 'gemini-3.0-flash';
+  State.model        = normalizeStoredModel(ls('jrw_model') || 'gemini-3-flash-preview');
   State.customModel  = ls('jrw_custom_model') || '';
   State.apiKey       = ls('jrw_apikey')       || '';
   State.apiBaseUrl   = ls('jrw_apibase')      || '';
@@ -363,7 +363,7 @@ function onProviderChange(preferredModel) {
   const modelSel = $('cfg-model');
   modelSel.innerHTML = '';
   const models = {
-    gemini:     [['gemini-3.0-flash','Gemini 3.0 Flash'],['gemini-3.1-pro','Gemini 3.1 Pro'],['gemini-3.5-flash','Gemini 3.5 Flash'],['gemini-2.0-flash','Gemini 2.0 Flash'],['gemini-1.5-pro','Gemini 1.5 Pro'],['gemini-1.5-flash','Gemini 1.5 Flash']],
+    gemini:     [['gemini-3.5-flash','Gemini 3.5 Flash'],['gemini-3.1-pro-preview','Gemini 3.1 Pro Preview'],['gemini-3-flash-preview','Gemini 3 Flash Preview'],['gemini-2.5-flash','Gemini 2.5 Flash'],['gemini-2.5-pro','Gemini 2.5 Pro'],['gemini-2.0-flash','Gemini 2.0 Flash']],
     openai:     [['gpt-4o','GPT-4o'],['gpt-4o-mini','GPT-4o Mini'],['gpt-4-turbo','GPT-4 Turbo']],
     anthropic:  [['claude-opus-4-5','Claude Opus 4.5'],['claude-sonnet-4-5','Claude Sonnet 4.5'],['claude-haiku-3-5','Claude Haiku 3.5']],
     groq:       [['llama-3.3-70b-versatile','Llama 3.3 70B'],['llama-3.1-8b-instant','Llama 3.1 8B Instant'],['gemma2-9b-it','Gemma 2 9B']],
@@ -385,8 +385,10 @@ function onProviderChange(preferredModel) {
     o.value = v; o.textContent = l;
     modelSel.appendChild(o);
   });
-  const wanted = preferredModel || State.model;
+  const wanted = normalizeStoredModel(preferredModel || State.model);
   if ([...modelSel.options].some(o => o.value === wanted)) modelSel.value = wanted;
+  State.model = modelSel.value;
+  lsSet('jrw_model', State.model);
   if ($('cfg-api-base')) $('cfg-api-base').placeholder = providerPlaceholder(p);
 }
 
@@ -410,7 +412,8 @@ function showConfigFeedback(msg, type) {
 }
 
 function updateModelBadge() {
-  $('model-badge').textContent = activeModel() || 'JARWIS AI';
+  const selected = $('cfg-model')?.selectedOptions?.[0]?.textContent?.trim();
+  $('model-badge').textContent = selected || activeModel() || 'JARWIS AI';
 }
 
 function activeModel() {
@@ -418,6 +421,16 @@ function activeModel() {
   if (State.provider === 'custom' && custom) return custom;
   if (custom && /^[A-Za-z0-9._:/@-]+$/.test(custom)) return custom;
   return State.model || $('cfg-model')?.value || '';
+}
+
+function normalizeStoredModel(model) {
+  const aliases = {
+    'gemini-3.0-flash': 'gemini-3-flash-preview',
+    'gemini-3-flash': 'gemini-3-flash-preview',
+    'gemini-3.1-pro': 'gemini-3.1-pro-preview',
+    'gemini-3-pro': 'gemini-3.1-pro-preview',
+  };
+  return aliases[String(model || '').trim()] || model;
 }
 
 function normalizeModelName(value) {
@@ -434,8 +447,9 @@ function migrateCustomModelToSelect() {
   if (!custom || !modelSel) return;
 
   const aliases = {
-    'gemini 3 0 flash': 'gemini-3.0-flash',
-    'gemini 3 1 pro': 'gemini-3.1-pro',
+    'gemini 3 0 flash': 'gemini-3-flash-preview',
+    'gemini 3 flash': 'gemini-3-flash-preview',
+    'gemini 3 1 pro': 'gemini-3.1-pro-preview',
     'gemini 3 5 flash': 'gemini-3.5-flash'
   };
   const normalized = normalizeModelName(custom);
@@ -672,7 +686,7 @@ async function processMessage(text) {
 
 // ─── API Streaming ────────────────────────────────────────────────────────────
 function resolveGeminiModel(model) {
-  return model;
+  return normalizeStoredModel(model);
 }
 
 async function streamGemini(text, system, bubble) {
