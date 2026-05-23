@@ -8,9 +8,11 @@ import os
 import json
 import asyncio
 import html
+import re
 import time
 import secrets
 import urllib.parse
+import urllib.request
 
 try:
     from version import APP_NAME, APP_VERSION, API_VERSION, version_payload
@@ -92,6 +94,7 @@ LINK_PORT = 8888
 RUNTIME_HOST = LINK_HOST
 RUNTIME_PORT = LINK_PORT
 STARTUP_TOKEN = secrets.token_hex(16)
+YOUTUBE_RESOLVE_CACHE: dict[str, tuple[float, str]] = {}
 
 # Determine base directory (PyInstaller or normal)
 if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
@@ -107,12 +110,12 @@ if MODULES_LOADED:
     wifi_opt = WifiOptimizer()
     leak_prev = LeakPreventer()
     dpi_firewall = DPIFirewall()
-    automation_engine = AutomationEngine()
+    scheduled_actions = ScheduledActionManager()
+    automation_engine = AutomationEngine(scheduled_actions)
     service_optimizer = ServiceOptimizer()
     game_optimizer = GameOptimizer(automation_engine, service_optimizer)
     performance_turbo = PerformanceTurboManager(ram_manager, temp_cleaner, service_optimizer, game_optimizer)
     system_guardian = SystemGuardian(service_optimizer, temp_cleaner)
-    scheduled_actions = ScheduledActionManager()
     voice_engine = JarwisVoiceEngine()
 else:
     ram_manager = temp_cleaner = bw_prior = wifi_opt = leak_prev = dpi_firewall = None
@@ -326,6 +329,27 @@ async def serve_media(filename: str):
 async def youtube_lite(query: str = ""):
     q = urllib.parse.unquote_plus(query or "").strip()
     safe_q = html.escape(q or "JARWIS music")
+    video_id = resolve_youtube_video_id(q)
+    if video_id:
+        embed_url = f"https://www.youtube-nocookie.com/embed/{video_id}?autoplay=1&playsinline=1&controls=1&modestbranding=1&rel=0&vq=tiny&enablejsapi=1"
+        player_html = f"""
+  <iframe id="player" src="{html.escape(embed_url)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+  <script>
+    setTimeout(function(){{
+      try {{
+        var f = document.getElementById('player');
+        f.contentWindow.postMessage(JSON.stringify({{event:'command',func:'setPlaybackQuality',args:['tiny']}}), '*');
+        f.contentWindow.postMessage(JSON.stringify({{event:'command',func:'playVideo',args:[]}}), '*');
+      }} catch (_err) {{}}
+    }}, 1200);
+  </script>"""
+    else:
+        search = html.escape(f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(q or 'JARWIS music')}")
+        player_html = f"""
+  <div class="fallback">
+    <strong>Video otomatik çözülemedi.</strong>
+    <a href="{search}" target="_blank">YouTube aramasını aç</a>
+  </div>"""
     return HTMLResponse(f"""<!doctype html>
 <html lang="tr">
 <head>
@@ -335,47 +359,45 @@ async def youtube_lite(query: str = ""):
   <style>
     html,body{{height:100%;margin:0;background:#020617;color:#e2e8f0;font-family:system-ui,sans-serif}}
     #player{{position:fixed;inset:0;width:100%;height:100%;border:0}}
+    .fallback{{display:grid;place-content:center;height:100%;gap:14px;text-align:center}}
+    .fallback a{{color:#22d3ee}}
     .bar{{position:fixed;left:12px;bottom:12px;right:12px;padding:10px 12px;border:1px solid rgba(6,182,212,.25);border-radius:10px;background:rgba(2,6,23,.72);backdrop-filter:blur(14px);font-size:13px}}
     .bar strong{{color:#22d3ee}}
   </style>
 </head>
 <body>
-  <div id="player"></div>
-  <div class="bar"><strong>JARWIS Lite:</strong> {safe_q} için düşük bant genişliği modu isteniyor. YouTube kaliteyi cihaz/ağ durumuna göre değiştirebilir.</div>
-  <script src="https://www.youtube.com/iframe_api"></script>
-  <script>
-    let player;
-    function onYouTubeIframeAPIReady(){{
-      player = new YT.Player('player', {{
-        width: '100%',
-        height: '100%',
-        playerVars: {{
-          listType: 'search',
-          list: {json.dumps(q or "JARWIS music")},
-          autoplay: 1,
-          playsinline: 1,
-          controls: 1,
-          modestbranding: 1,
-          vq: 'tiny'
-        }},
-        events: {{
-          onReady: function(e){{
-            try {{
-              e.target.setPlaybackQuality('tiny');
-              e.target.playVideo();
-            }} catch (_err) {{}}
-          }},
-          onPlaybackQualityChange: function(e){{
-            if (e.data !== 'tiny' && e.data !== 'small') {{
-              setTimeout(function(){{ try {{ player.setPlaybackQuality('tiny'); }} catch (_err) {{}} }}, 500);
-            }}
-          }}
-        }}
-      }});
-    }}
-  </script>
+  {player_html}
+  <div class="bar"><strong>JARWIS Lite:</strong> {safe_q} için ilk video açılıyor. Kalite düşük bant genişliği için tiny/144p isteniyor.</div>
 </body>
 </html>""")
+
+
+def resolve_youtube_video_id(query: str) -> str:
+    q = (query or "").strip()
+    if not q:
+        return ""
+    key = q.lower()
+    cached = YOUTUBE_RESOLVE_CACHE.get(key)
+    if cached and time.time() - cached[0] < 3600:
+        return cached[1]
+    url = "https://www.youtube.com/results?sp=EgIQAQ%253D%253D&search_query=" + urllib.parse.quote_plus(q)
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.6,en;q=0.5",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            text = resp.read(1_500_000).decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
+    for video_id in re.findall(r'"videoId":"([a-zA-Z0-9_-]{11})"', text):
+        if video_id:
+            YOUTUBE_RESOLVE_CACHE[key] = (time.time(), video_id)
+            return video_id
+    return ""
 
 
 @app.get("/api/system/status")

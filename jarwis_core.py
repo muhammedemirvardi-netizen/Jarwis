@@ -564,7 +564,8 @@ class DPIFirewall:
 
 
 class AutomationEngine:
-    def __init__(self) -> None:
+    def __init__(self, scheduler: Any | None = None) -> None:
+        self.scheduler = scheduler
         self.path = data_dir() / "automations.json"
         payload = load_json(self.path, {"profiles": DEFAULT_AUTOMATION_PROFILES, "rules": []})
         self.profiles: list[dict[str, Any]] = payload.get("profiles", DEFAULT_AUTOMATION_PROFILES)
@@ -666,16 +667,37 @@ class AutomationEngine:
                 provider = str(action.get("provider") or "youtube").strip()
                 low_bandwidth = bool(action.get("low_bandwidth", False))
                 base_url = str(action.get("base_url") or "").strip()
+                background = bool(action.get("background", True))
                 if not query:
                     raise ValueError("open_music requires query")
                 url = build_music_url(provider, query, low_bandwidth, base_url)
-                webbrowser.open(url)
+                open_result = open_url_background(url) if background else {"success": webbrowser.open(url), "mode": "foreground", "url": url}
                 result.update({
                     "provider": provider,
                     "query": query,
                     "low_bandwidth": low_bandwidth,
+                    "background": background,
                     "url": url,
+                    "open_result": open_result,
                 })
+            elif kind == "schedule_action":
+                if not self.scheduler:
+                    raise RuntimeError("scheduler is not available")
+                task = self.scheduler.schedule(
+                    action=str(action.get("action") or "notify"),
+                    delay_sec=float(action.get("delay_sec") or 0),
+                    run_at=action.get("run_at"),
+                    params=action.get("params") or {},
+                )
+                result["task"] = task
+            elif kind == "set_alarm":
+                if not self.scheduler:
+                    raise RuntimeError("scheduler is not available")
+                minutes = float(action.get("minutes") or 0)
+                delay_sec = float(action.get("delay_sec") or minutes * 60)
+                message = str(action.get("message") or "Alarm süresi doldu kanka.")
+                task = self.scheduler.schedule("notify", delay_sec=delay_sec, params={"message": message})
+                result["task"] = task
             elif kind == "launch_lossless_scaling":
                 webbrowser.open("steam://run/993090")
                 result["message"] = "Lossless Scaling launch requested through Steam"
@@ -712,7 +734,9 @@ class AutomationEngine:
                 result["power"] = set_power_plan("SCHEME_BALANCED")
                 result["message"] = "balanced mode requested"
             elif kind == "notify":
-                result["message"] = action.get("message", kind)
+                message = str(action.get("message") or kind)
+                result["message"] = message
+                result["notification"] = deliver_notification(message)
             else:
                 result["success"] = False
                 result["error"] = f"unsupported action: {kind}"
@@ -1318,8 +1342,33 @@ def execute_scheduled_action(action: str, params: dict[str, Any]) -> dict[str, A
             allow_dangerous=bool(params.get("allow_dangerous", False)),
         )
     if action == "notify":
-        return {"success": True, "message": str(params.get("message") or "Hatırlatma")}
+        message = str(params.get("message") or "Hatırlatma")
+        return {"success": True, "message": message, "notification": deliver_notification(message)}
     raise ValueError("unsupported scheduled action")
+
+
+def deliver_notification(message: str) -> dict[str, Any]:
+    message = str(message or "").strip()
+    if not message:
+        return {"success": False, "reason": "empty_message"}
+    if not IS_WINDOWS:
+        return {"success": True, "message": message, "mode": "event_only"}
+    try:
+        import pythoncom
+        import win32com.client
+
+        def _speak() -> None:
+            pythoncom.CoInitialize()
+            try:
+                speaker = win32com.client.Dispatch("SAPI.SpVoice")
+                speaker.Speak(message, 1)
+            finally:
+                pythoncom.CoUninitialize()
+
+        threading.Thread(target=_speak, daemon=True, name="jarwis-notify-voice").start()
+        return {"success": True, "mode": "sapi_voice"}
+    except Exception as exc:
+        return {"success": False, "mode": "event_only", "error": type(exc).__name__}
 
 
 def shutdown_windows(restart: bool = False) -> dict[str, Any]:
@@ -1979,10 +2028,60 @@ def build_music_url(provider: str, query: str, low_bandwidth: bool = False, base
         return f"https://open.spotify.com/search/{q}"
     if provider == "youtube_music":
         return f"https://music.youtube.com/search?q={q}"
-    if low_bandwidth:
-        base = (base_url or "http://127.0.0.1:8888").rstrip("/")
-        return f"{base}/music/youtube-lite?query={q}"
-    return f"https://www.youtube.com/results?search_query={q}&hl=tr&gl=TR"
+    base = (base_url or "http://127.0.0.1:8888").rstrip("/")
+    return f"{base}/music/youtube-lite?query={q}&low=1" if low_bandwidth else f"{base}/music/youtube-lite?query={q}"
+
+
+def browser_candidates() -> list[Path]:
+    if not IS_WINDOWS:
+        return []
+    roots = [
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("ProgramFiles", ""),
+        os.environ.get("LocalAppData", ""),
+    ]
+    rels = [
+        r"Microsoft\Edge\Application\msedge.exe",
+        r"Google\Chrome\Application\chrome.exe",
+        r"BraveSoftware\Brave-Browser\Application\brave.exe",
+    ]
+    candidates = []
+    for root in roots:
+        if not root:
+            continue
+        for rel in rels:
+            path = Path(root) / rel
+            if path.exists():
+                candidates.append(path)
+    return candidates
+
+
+def open_url_background(url: str) -> dict[str, Any]:
+    if not (url.startswith("http://") or url.startswith("https://")):
+        webbrowser.open(url)
+        return {"success": True, "mode": "foreground-fallback", "url": url}
+    if IS_WINDOWS:
+        for browser in browser_candidates():
+            try:
+                subprocess.Popen(
+                    [
+                        str(browser),
+                        "--new-window",
+                        f"--app={url}",
+                        "--window-size=360,120",
+                        "--window-position=-32000,-32000",
+                        "--autoplay-policy=no-user-gesture-required",
+                        "--disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies",
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+                return {"success": True, "mode": "background-browser", "browser": browser.name, "url": url}
+            except Exception:
+                continue
+    webbrowser.open(url)
+    return {"success": True, "mode": "foreground-fallback", "url": url}
 
 
 def slugify(text: Any) -> str:

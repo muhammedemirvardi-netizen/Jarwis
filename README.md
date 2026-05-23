@@ -16,6 +16,10 @@ Current checkpoint: `v7.0.1 Foundation`
   voice playback.
 - Process automations can watch any `.exe` such as VS Code, Photoshop, Roblox,
   Valorant, or a custom process name and run the selected actions on start/stop.
+- Music automations can resolve the first YouTube video into the local Lite
+  player and try to launch it in a small background browser window.
+- Automations can schedule follow-up actions such as alarms/reminders after a
+  chosen delay.
 - Guardian mode starts with the local core, learns app/process usage patterns,
   refreshes safe performance optimizations, throttles safe CPU hogs, and reports
   battery-health advice.

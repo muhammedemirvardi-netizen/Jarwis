@@ -51,9 +51,11 @@ Uygulama acilinca muzik icin on_start icinde open_music kullanabilirsin:
 - provider: "youtube" | "youtube_music" | "spotify"
 - query: sarki/sanatci/playlist metni
 - low_bandwidth: YouTube icin true ise JARWIS YouTube Lite dusuk kalite modunu acar
+- background: true ise küçük/minimize tarayıcı player ile odağı çalmadan açmayı dener
+Gecikmeli otomasyon icin on_start icinde schedule_action veya set_alarm kullanabilirsin.
 Ornek:
 \`\`\`json
-{"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"VS Code Focus","process_names":["Code.exe"],"on_start":[{"type":"open_music","provider":"spotify","query":"focus playlist"},{"type":"open_url","url":"https://github.com"}],"on_stop":[]}}}}
+{"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"Valorant Muzik Alarm","process_names":["VALORANT-Win64-Shipping.exe"],"on_start":[{"type":"open_music","provider":"youtube","query":"Şebnem Ferah Sigara","low_bandwidth":true,"background":true},{"type":"set_alarm","minutes":45,"message":"45 dakika doldu kanka."}],"on_stop":[]}}}}
 \`\`\`
 Ornek zamanlama:
 \`\`\`json
@@ -454,6 +456,8 @@ async function createProcessAutomation() {
     .map(v => v.trim())
     .filter(Boolean);
   const query = ($('auto-music-query')?.value || '').trim();
+  const alarmMinutes = Number(($('auto-alarm-minutes')?.value || '').trim() || 0);
+  const alarmMessage = ($('auto-alarm-message')?.value || '').trim();
   const openUrl = ($('auto-open-url')?.value || '').trim();
   const notify = ($('auto-notify')?.value || '').trim();
   const provider = $('auto-music-provider')?.value || 'youtube';
@@ -470,7 +474,15 @@ async function createProcessAutomation() {
       provider,
       query,
       low_bandwidth: lowBandwidth,
+      background: true,
       base_url: linkBase(),
+    });
+  }
+  if (alarmMinutes > 0) {
+    actions.push({
+      type: 'set_alarm',
+      minutes: alarmMinutes,
+      message: alarmMessage || `${alarmMinutes} dakika doldu kanka.`,
     });
   }
   if (openUrl) actions.push({ type: 'open_url', url: openUrl });
@@ -480,7 +492,7 @@ async function createProcessAutomation() {
     return;
   }
   if (!actions.length) {
-    showConfigFeedback('⚠️ En az bir aksiyon seç: performans modu, Frame Gen, müzik, URL veya bildirim.', 'error');
+    showConfigFeedback('⚠️ En az bir aksiyon seç: performans modu, Frame Gen, müzik, alarm, URL veya bildirim.', 'error');
     return;
   }
 
