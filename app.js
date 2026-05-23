@@ -15,6 +15,8 @@ const State = {
   linkUrl: '',
   linkOnline: false,
   firstRunDone: true,
+  voiceStatus: null,
+  voiceWarningShown: false,
   generating: false,
   voiceActive: false,
   messages: [],
@@ -41,9 +43,13 @@ Sistem aksiyonu gerektiğinde yanıtının SONUNA şu formatta JSON ekle:
   }
 }
 \`\`\`
-Otomasyon kurarken params.profile kullan. Ornek:
+Otomasyon kurarken params.profile kullan. Oyun acilinca muzik icin on_start icinde open_music kullanabilirsin:
+- provider: "youtube" | "youtube_music" | "spotify"
+- query: sarki/sanatci/playlist metni
+- low_bandwidth: YouTube icin true ise JARWIS YouTube Lite dusuk kalite modunu acar
+Ornek:
 \`\`\`json
-{"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"Roblox muzik","process_names":["RobloxPlayerBeta.exe"],"on_start":[{"type":"optimize_game_mode"},{"type":"launch_lossless_scaling"},{"type":"open_url","url":"https://www.youtube.com/results?search_query=Sebnem+Ferah+Sigara"}]}}}}
+{"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"Valorant Sebnem Ferah","process_names":["VALORANT-Win64-Shipping.exe","RiotClientServices.exe"],"on_start":[{"type":"optimize_game_mode"},{"type":"open_music","provider":"youtube","query":"Sebnem Ferah Sigara","low_bandwidth":true,"base_url":"http://127.0.0.1:8888"}],"on_stop":[{"type":"restore_balanced"}]}}}}
 \`\`\``;
 
 // ─── Globe video ─────────────────────────────────────────────────────────────
@@ -205,6 +211,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   await waitForLink();
   await syncFirstRunState();
+  await syncVoiceState();
   connectTelemetry();
   setStatus('idle', 'Hazır');
 
@@ -300,6 +307,14 @@ async function completeFirstRunIfNeeded() {
   } catch {}
 }
 
+async function syncVoiceState() {
+  if (!State.linkOnline) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/voice/status`, { timeout: 3500 });
+    if (resp.ok) State.voiceStatus = await resp.json();
+  } catch {}
+}
+
 async function installSmartAutomations() {
   const rules = [
     {
@@ -342,6 +357,65 @@ async function installSmartAutomations() {
     } catch {}
   }
   showConfigFeedback(`✅ ${ok}/${rules.length} akıllı otomasyon kuruldu.`, ok ? 'ok' : 'error');
+}
+
+const GAME_PROCESSES = {
+  'Valorant': ['VALORANT-Win64-Shipping.exe', 'RiotClientServices.exe'],
+  'League of Legends': ['League of Legends.exe', 'LeagueClientUx.exe'],
+  'Roblox': ['RobloxPlayerBeta.exe', 'RobloxPlayerLauncher.exe'],
+  'Counter-Strike 2': ['cs2.exe'],
+  'Fortnite': ['FortniteClient-Win64-Shipping.exe'],
+  'Minecraft': ['Minecraft.Windows.exe', 'javaw.exe'],
+};
+
+async function createGameAutomation() {
+  const game = $('auto-game')?.value || 'Valorant';
+  const query = ($('auto-music-query')?.value || '').trim();
+  const provider = $('auto-music-provider')?.value || 'youtube';
+  const optimize = !!$('auto-optimize')?.checked;
+  const framegen = !!$('auto-framegen')?.checked;
+  const lowBandwidth = provider === 'youtube' && !!$('auto-youtube-lite')?.checked;
+  const actions = [];
+  if (optimize) actions.push({ type: 'optimize_game_mode' });
+  if (framegen) actions.push({ type: 'launch_lossless_scaling' });
+  if (query) {
+    actions.push({
+      type: 'open_music',
+      provider,
+      query,
+      low_bandwidth: lowBandwidth,
+      base_url: linkBase(),
+    });
+  }
+  if (!actions.length) {
+    showConfigFeedback('⚠️ En az bir aksiyon seç: performans modu, Frame Gen veya müzik.', 'error');
+    return;
+  }
+
+  const profile = {
+    id: `ui-${game.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+    name: `${game} otomasyonu${query ? ` - ${query}` : ''}`,
+    enabled: true,
+    process_names: GAME_PROCESSES[game] || [game],
+    on_start: actions,
+    on_stop: optimize ? [{ type: 'restore_balanced' }] : [],
+  };
+
+  try {
+    const resp = await fetch(linkBase() + '/api/automation/profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(profile)
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.success === false) {
+      throw new Error(data.detail || data.error || 'Otomasyon kaydedilemedi');
+    }
+    showConfigFeedback(`✅ ${game} otomasyonu kuruldu. Oyun açılınca çalışacak.`, 'ok');
+    showToast('✅', `${game} otomasyonu hazır`);
+  } catch (err) {
+    showConfigFeedback(`⚠️ Otomasyon kurulamadı: ${err.message}`, 'error');
+  }
 }
 
 async function enableWindowsStartup() {
@@ -926,7 +1000,8 @@ function toggleVoice() {
 
 async function speak(text) {
   if (!text || !window.speechSynthesis) return;
-  if (State.linkOnline) {
+  if (State.linkOnline && !State.voiceStatus) await syncVoiceState();
+  if (State.linkOnline && State.voiceStatus?.turkish_available) {
     try {
       const resp = await fetchWithTimeout(`${linkBase()}/api/voice/speak`, {
         method: 'POST',
@@ -951,10 +1026,17 @@ async function speak(text) {
 
 function fallbackSpeak(text) {
   if (!text || !window.speechSynthesis) return;
+  const voice = pickJarwisVoice();
+  if (!voice) {
+    if (!State.voiceWarningShown) {
+      State.voiceWarningShown = true;
+      showToast('🔊', 'Türkçe Windows sesi bulunamadı. Türkçe Dil ve Konuşma paketini kur.');
+    }
+    return;
+  }
   const utt = new SpeechSynthesisUtterance(text);
   utt.lang = 'tr-TR'; utt.rate = 1.03; utt.pitch = 0.92;
-  const voice = pickJarwisVoice();
-  if (voice) utt.voice = voice;
+  utt.voice = voice;
   speechSynthesis.cancel();
   speechSynthesis.speak(utt);
   setGlobeStageState('speaking');
@@ -967,13 +1049,13 @@ function pickJarwisVoice() {
   const scored = voices.map(v => {
     const text = `${v.name} ${v.lang}`.toLowerCase();
     let score = 0;
-    if (text.includes('tr')) score += 5;
-    if (text.includes('turk') || text.includes('türk')) score += 5;
+    if (v.lang?.toLowerCase?.().startsWith('tr')) score += 12;
+    if (text.includes('turk') || text.includes('türk') || text.includes('turkish')) score += 8;
+    if (text.includes('tolga') || text.includes('ahmet') || text.includes('emel')) score += 4;
     if (text.includes('natural') || text.includes('neural')) score += 3;
-    if (text.includes('microsoft') || text.includes('google')) score += 1;
     return { voice: v, score };
   }).sort((a, b) => b.score - a.score);
-  return scored[0]?.score > 0 ? scored[0].voice : null;
+  return scored[0]?.score >= 8 ? scored[0].voice : null;
 }
 
 // ─── Screen Capture ───────────────────────────────────────────────────────────

@@ -979,6 +979,41 @@ html, body {
 
 .btn-load-prompt:hover { background: rgba(6, 182, 212, 0.15); }
 
+.automation-builder {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: rgba(6, 182, 212, 0.04);
+}
+
+.automation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.toggle-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.toggle-line input {
+  accent-color: var(--cyan);
+}
+
 .btn-save {
   padding: 13px;
   border: none;

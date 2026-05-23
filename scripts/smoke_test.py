@@ -65,6 +65,11 @@ def check_api() -> None:
         fail(f"Could not import API app: {exc}")
 
     client = TestClient(main_link.app)
+    lite = client.get("/music/youtube-lite?query=Jarwis")
+    if lite.status_code != 200:
+        fail(f"/music/youtube-lite returned HTTP {lite.status_code}")
+    ok("/music/youtube-lite -> 200")
+
     for path in (
         "/api/health",
         "/api/version",

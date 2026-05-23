@@ -20,6 +20,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 from pathlib import Path
 from typing import Any
@@ -104,6 +105,8 @@ DEFAULT_AUTOMATION_PROFILES = [
         "on_stop": [{"type": "restore_balanced"}],
     },
 ]
+
+MUSIC_PROVIDERS = {"youtube", "youtube_music", "spotify"}
 
 
 def data_dir() -> Path:
@@ -573,6 +576,21 @@ class AutomationEngine:
                     raise ValueError("open_url requires http(s) url")
                 webbrowser.open(url)
                 result["url"] = url
+            elif kind == "open_music":
+                query = str(action.get("query") or "").strip()
+                provider = str(action.get("provider") or "youtube").strip()
+                low_bandwidth = bool(action.get("low_bandwidth", False))
+                base_url = str(action.get("base_url") or "").strip()
+                if not query:
+                    raise ValueError("open_music requires query")
+                url = build_music_url(provider, query, low_bandwidth, base_url)
+                webbrowser.open(url)
+                result.update({
+                    "provider": provider,
+                    "query": query,
+                    "low_bandwidth": low_bandwidth,
+                    "url": url,
+                })
             elif kind == "launch_lossless_scaling":
                 webbrowser.open("steam://run/993090")
                 result["message"] = "Lossless Scaling launch requested through Steam"
@@ -1381,6 +1399,21 @@ def normalize_actions(actions: Any) -> list[dict[str, Any]]:
         if isinstance(action, dict) and action.get("type"):
             normalized.append(action)
     return normalized
+
+
+def build_music_url(provider: str, query: str, low_bandwidth: bool = False, base_url: str = "") -> str:
+    provider = (provider or "youtube").strip().lower()
+    if provider not in MUSIC_PROVIDERS:
+        provider = "youtube"
+    q = urllib.parse.quote_plus(query.strip())
+    if provider == "spotify":
+        return f"https://open.spotify.com/search/{q}"
+    if provider == "youtube_music":
+        return f"https://music.youtube.com/search?q={q}"
+    if low_bandwidth:
+        base = (base_url or "http://127.0.0.1:8888").rstrip("/")
+        return f"{base}/music/youtube-lite?query={q}"
+    return f"https://www.youtube.com/results?search_query={q}&hl=tr&gl=TR"
 
 
 def slugify(text: Any) -> str:

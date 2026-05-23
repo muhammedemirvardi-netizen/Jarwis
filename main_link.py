@@ -7,8 +7,10 @@ import sys
 import os
 import json
 import asyncio
+import html
 import time
 import secrets
+import urllib.parse
 
 try:
     from version import APP_NAME, APP_VERSION, API_VERSION, version_payload
@@ -37,7 +39,7 @@ try:
     from contextlib import asynccontextmanager
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import JSONResponse, FileResponse
+    from fastapi.responses import JSONResponse, FileResponse, HTMLResponse
     import uvicorn
 except ImportError:
     raise RuntimeError("FastAPI/Uvicorn dependencies are missing. Run GUNCELLE.bat once.")
@@ -304,6 +306,62 @@ async def serve_media(filename: str):
     }
     media_type = media_types.get(ext, "application/octet-stream")
     return _safe_file_response(filename, media_type)
+
+
+@app.get("/music/youtube-lite")
+async def youtube_lite(query: str = ""):
+    q = urllib.parse.unquote_plus(query or "").strip()
+    safe_q = html.escape(q or "JARWIS music")
+    return HTMLResponse(f"""<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>JARWIS YouTube Lite</title>
+  <style>
+    html,body{{height:100%;margin:0;background:#020617;color:#e2e8f0;font-family:system-ui,sans-serif}}
+    #player{{position:fixed;inset:0;width:100%;height:100%;border:0}}
+    .bar{{position:fixed;left:12px;bottom:12px;right:12px;padding:10px 12px;border:1px solid rgba(6,182,212,.25);border-radius:10px;background:rgba(2,6,23,.72);backdrop-filter:blur(14px);font-size:13px}}
+    .bar strong{{color:#22d3ee}}
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <div class="bar"><strong>JARWIS Lite:</strong> {safe_q} için düşük bant genişliği modu isteniyor. YouTube kaliteyi cihaz/ağ durumuna göre değiştirebilir.</div>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    let player;
+    function onYouTubeIframeAPIReady(){{
+      player = new YT.Player('player', {{
+        width: '100%',
+        height: '100%',
+        playerVars: {{
+          listType: 'search',
+          list: {json.dumps(q or "JARWIS music")},
+          autoplay: 1,
+          playsinline: 1,
+          controls: 1,
+          modestbranding: 1,
+          vq: 'tiny'
+        }},
+        events: {{
+          onReady: function(e){{
+            try {{
+              e.target.setPlaybackQuality('tiny');
+              e.target.playVideo();
+            }} catch (_err) {{}}
+          }},
+          onPlaybackQualityChange: function(e){{
+            if (e.data !== 'tiny' && e.data !== 'small') {{
+              setTimeout(function(){{ try {{ player.setPlaybackQuality('tiny'); }} catch (_err) {{}} }}, 500);
+            }}
+          }}
+        }}
+      }});
+    }}
+  </script>
+</body>
+</html>""")
 
 
 @app.get("/api/system/status")
@@ -650,7 +708,13 @@ async def api_network_ping(host: str = "1.1.1.1"):
 @app.get("/api/voice/status")
 async def voice_status():
     if MODULES_LOADED and voice_engine:
-        return {"available": voice_engine.available(), "voices": voice_engine.list_voices()}
+        voices = voice_engine.list_voices()
+        return {
+            "available": voice_engine.available(),
+            "turkish_available": any(v.get("turkish") for v in voices),
+            "preferred_voice": voice_engine.preferred_voice_name(),
+            "voices": voices,
+        }
     return {"available": False, "voices": []}
 
 
@@ -667,6 +731,8 @@ async def voice_speak(request: Request):
         return FileResponse(str(path), media_type="audio/wav")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        return JSONResponse({"success": False, "error": str(e)}, status_code=422)
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
 

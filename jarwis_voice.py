@@ -22,6 +22,8 @@ from jarwis_core import data_dir
 
 
 IS_WINDOWS = sys.platform == "win32"
+TURKISH_LANG_CODES = {"41f", "041f"}
+TURKISH_HINTS = ("turkish", "türk", "turk", "tolga", "ahmet", "emel")
 
 
 class JarwisVoiceEngine:
@@ -52,13 +54,30 @@ class JarwisVoiceEngine:
             rows = []
             for i in range(voices.Count):
                 voice = voices.Item(i)
-                rows.append({"index": i, "name": voice.GetDescription()})
+                desc = voice.GetDescription()
+                lang = voice_attribute(voice, "Language")
+                rows.append({
+                    "index": i,
+                    "name": desc,
+                    "language": lang,
+                    "turkish": is_turkish_voice(desc, lang),
+                })
                 del voice
             del voices
             del speaker
             return rows
         finally:
             pythoncom.CoUninitialize()
+
+    def turkish_available(self) -> bool:
+        return any(v.get("turkish") for v in self.list_voices())
+
+    def preferred_voice_name(self) -> str:
+        voices = self.list_voices()
+        for voice in voices:
+            if voice.get("turkish"):
+                return str(voice.get("name") or "")
+        return ""
 
     def synthesize(self, text: str, voice_name: str = "", rate: int = -1) -> Path:
         if not self.available():
@@ -90,6 +109,8 @@ class JarwisVoiceEngine:
         try:
             speaker = win32com.client.Dispatch("SAPI.SpVoice")
             selected = select_voice(speaker, voice_name)
+            if selected is None:
+                raise RuntimeError("Turkish Windows voice is not installed")
             if selected is not None:
                 speaker.Voice = selected
             speaker.Rate = max(min(int(rate), 4), -4)
@@ -116,12 +137,14 @@ def select_voice(speaker: Any, preferred: str = "") -> Any:
     for i in range(voices.Count):
         voice = voices.Item(i)
         desc = voice.GetDescription()
+        lang = voice_attribute(voice, "Language")
+        if not is_turkish_voice(desc, lang):
+            continue
         text = desc.lower()
         score = 0
         if preferred_l and preferred_l in text:
             score += 30
-        if "tr" in text or "turkish" in text or "türk" in text or "turk" in text:
-            score += 12
+        score += 12
         if "tolga" in text or "ahmet" in text or "male" in text:
             score += 8
         if "natural" in text or "neural" in text:
@@ -132,6 +155,19 @@ def select_voice(speaker: Any, preferred: str = "") -> Any:
             best = voice
             best_score = score
     return best
+
+
+def voice_attribute(voice: Any, name: str) -> str:
+    try:
+        return str(voice.GetAttribute(name) or "")
+    except Exception:
+        return ""
+
+
+def is_turkish_voice(description: str, language: str = "") -> bool:
+    text = f"{description} {language}".lower()
+    lang = language.lower().replace("0x", "").strip()
+    return lang in TURKISH_LANG_CODES or any(hint in text for hint in TURKISH_HINTS)
 
 
 def normalize_text(text: str) -> str:

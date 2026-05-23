@@ -249,6 +249,39 @@
 
     <div class="config-group">
       <label class="config-label">Sistem Otomasyonları</label>
+      <div class="automation-builder">
+        <select id="auto-game" class="config-select">
+          <option value="Valorant">Valorant</option>
+          <option value="League of Legends">League of Legends</option>
+          <option value="Roblox">Roblox</option>
+          <option value="Counter-Strike 2">Counter-Strike 2</option>
+          <option value="Fortnite">Fortnite</option>
+          <option value="Minecraft">Minecraft</option>
+        </select>
+        <input id="auto-music-query" class="config-input" type="text" placeholder="Şarkı, sanatçı veya playlist" autocomplete="off" />
+        <div class="automation-row">
+          <select id="auto-music-provider" class="config-select">
+            <option value="youtube">YouTube</option>
+            <option value="youtube_music">YouTube Music</option>
+            <option value="spotify">Spotify</option>
+          </select>
+          <label class="toggle-line">
+            <input id="auto-youtube-lite" type="checkbox" checked />
+            <span>YouTube Lite</span>
+          </label>
+        </div>
+        <div class="automation-row">
+          <label class="toggle-line">
+            <input id="auto-optimize" type="checkbox" checked />
+            <span>Performans modu</span>
+          </label>
+          <label class="toggle-line">
+            <input id="auto-framegen" type="checkbox" />
+            <span>Frame Gen</span>
+          </label>
+        </div>
+        <button type="button" class="btn-load-prompt" onclick="createGameAutomation()">Oyun otomasyonu kur</button>
+      </div>
       <button type="button" class="btn-load-prompt" onclick="installSmartAutomations()">Akıllı otomasyonları kur</button>
       <button type="button" class="btn-load-prompt" onclick="enableWindowsStartup()">Windows ile başlat</button>
       <button type="button" class="btn-load-prompt" onclick="localAction('performance','turbo_on',{level:'aggressive'})">FPS Turbo'yu şimdi çalıştır</button>
