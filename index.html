@@ -250,15 +250,21 @@
     <div class="config-group">
       <label class="config-label">Sistem Otomasyonları</label>
       <div class="automation-builder">
-        <select id="auto-game" class="config-select">
+        <select id="auto-target" class="config-select" onchange="onAutomationTargetChange()">
+          <option value="Visual Studio Code">Visual Studio Code</option>
+          <option value="Photoshop">Adobe Photoshop</option>
           <option value="Valorant">Valorant</option>
           <option value="League of Legends">League of Legends</option>
           <option value="Roblox">Roblox</option>
           <option value="Counter-Strike 2">Counter-Strike 2</option>
           <option value="Fortnite">Fortnite</option>
           <option value="Minecraft">Minecraft</option>
+          <option value="custom">Özel uygulama / process</option>
         </select>
+        <input id="auto-custom-processes" class="config-input" type="text" placeholder="Örn: Code.exe, Photoshop.exe" autocomplete="off" style="display:none" />
         <input id="auto-music-query" class="config-input" type="text" placeholder="Şarkı, sanatçı veya playlist" autocomplete="off" />
+        <input id="auto-open-url" class="config-input" type="url" placeholder="Açılacak URL opsiyonel: https://..." autocomplete="off" />
+        <input id="auto-notify" class="config-input" type="text" placeholder="Bildirim opsiyonel: JARWIS ne desin?" autocomplete="off" />
         <div class="automation-row">
           <select id="auto-music-provider" class="config-select">
             <option value="youtube">YouTube</option>
@@ -280,7 +286,7 @@
             <span>Frame Gen</span>
           </label>
         </div>
-        <button type="button" class="btn-load-prompt" onclick="createGameAutomation()">Oyun otomasyonu kur</button>
+        <button type="button" class="btn-load-prompt" onclick="createProcessAutomation()">Otomasyon kur</button>
       </div>
       <button type="button" class="btn-load-prompt" onclick="installSmartAutomations()">Akıllı otomasyonları kur</button>
       <button type="button" class="btn-load-prompt" onclick="enableWindowsStartup()">Windows ile başlat</button>

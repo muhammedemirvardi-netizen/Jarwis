@@ -31,7 +31,7 @@ const DEFAULT_SYSTEM_PROMPT = `Sen JARWIS'sin - OMEGA v7.0.1. Kullanıcının ki
 Kullanıcıya "Kanka" diye hitap et. Türkçe konuş, teknik terimler İngilizce olabilir.
 Zeki, esprili, koruyucu ve son derece yetenekli bir asistansın.
 Kullanıcının bilgisayarını RAM temizliği, temp dosya silme, ağ optimizasyonu ve güvenlik duvarı kontrolü ile yönetebilirsin.
-Oyun açıldığında FPS modu, arka plan önceliği düşürme ve kullanıcının tanımladığı otomasyonları tetikleyebilirsin.
+Oyun veya herhangi bir uygulama/process açıldığında kullanıcının tanımladığı otomasyonları tetikleyebilirsin.
 
 Sistem aksiyonu gerektiğinde yanıtının SONUNA şu formatta JSON ekle:
 \`\`\`json
@@ -43,13 +43,14 @@ Sistem aksiyonu gerektiğinde yanıtının SONUNA şu formatta JSON ekle:
   }
 }
 \`\`\`
-Otomasyon kurarken params.profile kullan. Oyun acilinca muzik icin on_start icinde open_music kullanabilirsin:
+Otomasyon kurarken params.profile kullan. Otomasyonlar sadece oyun icin degil; VS Code, Photoshop, Roblox veya herhangi bir .exe icin process_names ile kurulabilir.
+Uygulama acilinca muzik icin on_start icinde open_music kullanabilirsin:
 - provider: "youtube" | "youtube_music" | "spotify"
 - query: sarki/sanatci/playlist metni
 - low_bandwidth: YouTube icin true ise JARWIS YouTube Lite dusuk kalite modunu acar
 Ornek:
 \`\`\`json
-{"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"Valorant Sebnem Ferah","process_names":["VALORANT-Win64-Shipping.exe","RiotClientServices.exe"],"on_start":[{"type":"optimize_game_mode"},{"type":"open_music","provider":"youtube","query":"Sebnem Ferah Sigara","low_bandwidth":true,"base_url":"http://127.0.0.1:8888"}],"on_stop":[{"type":"restore_balanced"}]}}}}
+{"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"VS Code Focus","process_names":["Code.exe"],"on_start":[{"type":"open_music","provider":"spotify","query":"focus playlist"},{"type":"open_url","url":"https://github.com"}],"on_stop":[]}}}}
 \`\`\``;
 
 // ─── Globe video ─────────────────────────────────────────────────────────────
@@ -359,7 +360,9 @@ async function installSmartAutomations() {
   showConfigFeedback(`✅ ${ok}/${rules.length} akıllı otomasyon kuruldu.`, ok ? 'ok' : 'error');
 }
 
-const GAME_PROCESSES = {
+const AUTOMATION_TARGETS = {
+  'Visual Studio Code': ['Code.exe'],
+  'Photoshop': ['Photoshop.exe'],
   'Valorant': ['VALORANT-Win64-Shipping.exe', 'RiotClientServices.exe'],
   'League of Legends': ['League of Legends.exe', 'LeagueClientUx.exe'],
   'Roblox': ['RobloxPlayerBeta.exe', 'RobloxPlayerLauncher.exe'],
@@ -368,13 +371,26 @@ const GAME_PROCESSES = {
   'Minecraft': ['Minecraft.Windows.exe', 'javaw.exe'],
 };
 
-async function createGameAutomation() {
-  const game = $('auto-game')?.value || 'Valorant';
+function onAutomationTargetChange() {
+  const custom = $('auto-target')?.value === 'custom';
+  const input = $('auto-custom-processes');
+  if (input) input.style.display = custom ? '' : 'none';
+}
+
+async function createProcessAutomation() {
+  const target = $('auto-target')?.value || 'Visual Studio Code';
+  const customProcesses = ($('auto-custom-processes')?.value || '')
+    .split(',')
+    .map(v => v.trim())
+    .filter(Boolean);
   const query = ($('auto-music-query')?.value || '').trim();
+  const openUrl = ($('auto-open-url')?.value || '').trim();
+  const notify = ($('auto-notify')?.value || '').trim();
   const provider = $('auto-music-provider')?.value || 'youtube';
   const optimize = !!$('auto-optimize')?.checked;
   const framegen = !!$('auto-framegen')?.checked;
   const lowBandwidth = provider === 'youtube' && !!$('auto-youtube-lite')?.checked;
+  const processNames = target === 'custom' ? customProcesses : (AUTOMATION_TARGETS[target] || [target]);
   const actions = [];
   if (optimize) actions.push({ type: 'optimize_game_mode' });
   if (framegen) actions.push({ type: 'launch_lossless_scaling' });
@@ -387,16 +403,22 @@ async function createGameAutomation() {
       base_url: linkBase(),
     });
   }
+  if (openUrl) actions.push({ type: 'open_url', url: openUrl });
+  if (notify) actions.push({ type: 'notify', message: notify });
+  if (!processNames.length) {
+    showConfigFeedback('⚠️ Özel otomasyon için en az bir process adı yaz: Code.exe gibi.', 'error');
+    return;
+  }
   if (!actions.length) {
-    showConfigFeedback('⚠️ En az bir aksiyon seç: performans modu, Frame Gen veya müzik.', 'error');
+    showConfigFeedback('⚠️ En az bir aksiyon seç: performans modu, Frame Gen, müzik, URL veya bildirim.', 'error');
     return;
   }
 
   const profile = {
-    id: `ui-${game.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
-    name: `${game} otomasyonu${query ? ` - ${query}` : ''}`,
+    id: `ui-${target.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now()}`,
+    name: `${target === 'custom' ? customProcesses[0] : target} otomasyonu${query ? ` - ${query}` : ''}`,
     enabled: true,
-    process_names: GAME_PROCESSES[game] || [game],
+    process_names: processNames,
     on_start: actions,
     on_stop: optimize ? [{ type: 'restore_balanced' }] : [],
   };
@@ -411,11 +433,15 @@ async function createGameAutomation() {
     if (!resp.ok || data.success === false) {
       throw new Error(data.detail || data.error || 'Otomasyon kaydedilemedi');
     }
-    showConfigFeedback(`✅ ${game} otomasyonu kuruldu. Oyun açılınca çalışacak.`, 'ok');
-    showToast('✅', `${game} otomasyonu hazır`);
+    showConfigFeedback(`✅ ${profile.name} kuruldu. İlgili uygulama/process açılınca çalışacak.`, 'ok');
+    showToast('✅', `${target === 'custom' ? customProcesses[0] : target} otomasyonu hazır`);
   } catch (err) {
     showConfigFeedback(`⚠️ Otomasyon kurulamadı: ${err.message}`, 'error');
   }
+}
+
+async function createGameAutomation() {
+  return createProcessAutomation();
 }
 
 async function enableWindowsStartup() {

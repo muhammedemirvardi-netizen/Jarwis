@@ -989,6 +989,11 @@ html, body {
   background: rgba(6, 182, 212, 0.04);
 }
 
+.automation-builder .config-input,
+.automation-builder .config-select {
+  min-height: 40px;
+}
+
 .automation-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
