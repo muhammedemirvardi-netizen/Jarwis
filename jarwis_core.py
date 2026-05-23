@@ -78,6 +78,7 @@ SAFE_SERVICE_TRIM_ON_GAME = {
 
 ULTIMATE_PERFORMANCE_GUID = "e9a42b02-d5df-448d-aa00-03f14749eb61"
 PERFORMANCE_STATE_FILE = "performance_state.json"
+PROCESS_SCAN_INTERVAL_SEC = 2
 
 DEFAULT_AUTOMATION_PROFILES = [
     {
@@ -513,8 +514,8 @@ class AutomationEngine:
             "name": name,
             "enabled": bool(profile.get("enabled", True)),
             "process_names": [str(p) for p in process_names],
-            "on_start": normalize_actions(profile.get("on_start", [{"type": "optimize_game_mode"}])),
-            "on_stop": normalize_actions(profile.get("on_stop", [{"type": "restore_balanced"}])),
+            "on_start": normalize_actions(profile.get("on_start", [])),
+            "on_stop": normalize_actions(profile.get("on_stop", [])),
         }
 
         self.profiles = [p for p in self.profiles if p.get("id") != profile_id]
@@ -616,7 +617,11 @@ class AutomationEngine:
                 service = str(action.get("service") or "")
                 result["service_result"] = service_control(service, "start")
             elif kind == "optimize_game_mode":
+                boosted = []
+                for process_name in profile.get("process_names", []):
+                    boosted.extend(set_named_process_priority(str(process_name), "high"))
                 result["background_lowered"] = set_background_priorities()
+                result["processes_boosted"] = boosted
                 result["power"] = set_ultimate_performance(None)
                 result["message"] = "safe FPS optimization applied"
             elif kind == "restore_balanced":
@@ -658,14 +663,14 @@ class GameOptimizer:
         self.service_optimizer = service_optimizer
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
-        self.active_games: dict[str, dict[str, Any]] = {}
+        self.active_processes: dict[str, dict[str, Any]] = {}
         self.last_optimization: dict[str, Any] = {}
         self._previous_power_scheme: str | None = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-game-monitor")
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-process-monitor")
         self._thread.start()
 
     def stop(self) -> None:
@@ -679,7 +684,7 @@ class GameOptimizer:
                 self.automation.evaluate_rules(context)
             except Exception:
                 pass
-            self._stop.wait(4)
+            self._stop.wait(PROCESS_SCAN_INTERVAL_SEC)
 
     def scan_once(self) -> dict[str, Any]:
         found: dict[str, dict[str, Any]] = {}
@@ -695,21 +700,19 @@ class GameOptimizer:
                     "profile": profile,
                 }
 
-        previous = set(self.active_games)
+        previous = set(self.active_processes)
         current = set(found)
 
         for key in current - previous:
             info = found[key]
-            self.apply_game_mode(info)
             self.automation.run_actions(info["profile"], "on_start")
 
         for key in previous - current:
-            old = self.active_games.get(key)
+            old = self.active_processes.get(key)
             if old:
-                self.restore_balanced()
                 self.automation.run_actions(old["profile"], "on_stop")
 
-        self.active_games = found
+        self.active_processes = found
         return self.status()
 
     def apply_game_mode(self, game_info: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -718,7 +721,7 @@ class GameOptimizer:
         if game_info:
             target_names = [game_info["name"]]
         else:
-            target_names = [g["name"] for g in self.active_games.values()]
+            target_names = [g["name"] for g in self.active_processes.values()]
 
         for proc in psutil.process_iter(["pid", "name"]):
             name = proc.info.get("name") or ""
@@ -753,12 +756,22 @@ class GameOptimizer:
             return {"success": False, "error": type(exc).__name__}
 
     def status(self) -> dict[str, Any]:
+        processes = [
+            {
+                "pid": info.get("pid"),
+                "name": info.get("name"),
+                "profile": info["profile"].get("name"),
+                "is_game": is_default_game_process(str(info.get("name") or "")),
+            }
+            for info in self.active_processes.values()
+        ]
         return {
-            "active": bool(self.active_games),
-            "active_games": [
-                {"pid": info.get("pid"), "name": info.get("name"), "profile": info["profile"].get("name")}
-                for info in self.active_games.values()
-            ],
+            "active": bool(processes),
+            "game_active": any(item["is_game"] for item in processes),
+            "monitor": "process",
+            "poll_interval_sec": PROCESS_SCAN_INTERVAL_SEC,
+            "active_processes": processes,
+            "active_games": [item for item in processes if item["is_game"]],
             "last_optimization": self.last_optimization,
             "automation_events": self.automation.last_events[:5],
         }
@@ -1244,13 +1257,18 @@ def set_autostart(enabled: bool, command: str = "") -> dict[str, Any]:
 
 def build_automation_context(game_status: dict[str, Any] | None = None) -> dict[str, Any]:
     mem = psutil.virtual_memory()
+    status = game_status or {}
     active_processes = {p.info.get("name", "").lower() for p in psutil.process_iter(["name"]) if p.info.get("name")}
     return {
         "ram_percent": mem.percent,
         "cpu_percent": psutil.cpu_percent(interval=None),
-        "game": game_status or {},
+        "game": {
+            "active": bool(status.get("game_active")),
+            "active_games": status.get("active_games", []),
+        },
+        "automation": status,
         "active_processes": active_processes,
-        "turbo_active": bool((game_status or {}).get("last_optimization")),
+        "turbo_active": bool(status.get("last_optimization")),
     }
 
 
@@ -1268,6 +1286,8 @@ def condition_matches(condition: dict[str, Any], context: dict[str, Any]) -> boo
         return float(context.get("cpu_percent", 0)) >= float(condition.get("percent", 90))
     if kind == "game_active":
         return bool(context.get("game", {}).get("active"))
+    if kind == "automation_active":
+        return bool(context.get("automation", {}).get("active"))
     return False
 
 
@@ -1374,6 +1394,11 @@ def set_ultimate_performance(owner: Any | None = None) -> dict[str, Any]:
         attempts.append({"scheme": "duplicate_ultimate", "error": type(exc).__name__})
 
     return {"success": False, "previous_scheme": previous, "attempts": attempts}
+
+
+def is_default_game_process(process_name: str) -> bool:
+    lowered = process_name.lower()
+    return any(lowered == name.lower() for names in DEFAULT_GAMES.values() for name in names)
 
 
 def profile_from_defaults(process_name: str) -> dict[str, Any] | None:

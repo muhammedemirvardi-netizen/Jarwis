@@ -515,7 +515,7 @@ async def get_public_ip():
 async def game_status():
     if MODULES_LOADED and game_optimizer:
         return game_optimizer.status()
-    return {"active": False, "active_games": []}
+    return {"active": False, "active_processes": [], "active_games": [], "monitor": "process"}
 
 
 @app.post("/api/game/optimize")
@@ -586,6 +586,25 @@ async def automation_rules():
     if MODULES_LOADED and automation_engine:
         return {"rules": automation_engine.list_rules()}
     return {"rules": []}
+
+
+@app.get("/api/automation/status")
+async def automation_status():
+    if MODULES_LOADED and automation_engine and game_optimizer:
+        status = game_optimizer.status()
+        status.update({
+            "profiles": len(automation_engine.list_profiles()),
+            "rules": len(automation_engine.list_rules()),
+        })
+        return status
+    return {
+        "active": False,
+        "active_processes": [],
+        "active_games": [],
+        "profiles": 0,
+        "rules": 0,
+        "monitor": "process",
+    }
 
 
 @app.post("/api/automation/rule")

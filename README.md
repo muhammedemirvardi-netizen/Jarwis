@@ -14,6 +14,8 @@ Current checkpoint: `v7.0.1 Foundation`
   voice endpoints are wired.
 - WebHUD supports provider/model selection, chat, telemetry, local actions, and
   voice playback.
+- Process automations can watch any `.exe` such as VS Code, Photoshop, Roblox,
+  Valorant, or a custom process name and run the selected actions on start/stop.
 - PyInstaller build exists under `dist/JarwisOmega/JarwisOmega.exe` when built.
 
 ## Quick Start
@@ -46,6 +48,25 @@ python scripts/smoke_test.py
 
 Use this after code changes or a build to verify the important local pieces are
 still alive.
+
+## Repository Size
+
+`build/`, `dist/`, Python caches, logs, and voice cache files are generated
+artifacts and are ignored by Git. They can make the local folder look huge
+because PyInstaller bundles Qt/PyQt WebEngine DLLs into `dist/`.
+
+Clean generated artifacts before pushing to GitHub:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\cleanup_artifacts.ps1
+```
+
+Recreate the packaged app later with:
+
+```powershell
+build_exe.bat
+GUNCELLE.bat
+```
 
 ## Safety Rules
 

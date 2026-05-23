@@ -638,12 +638,12 @@ function updateTelemetryUI(d) {
   setText('tel-temp-val',    (d.temp_mb||0).toFixed(1) + ' MB');
   setText('tel-conn-val',    d.active_conns || '—');
   setText('tel-blocked-val', d.blocked_ips  || '0');
-  const games = d.game?.active_games || [];
-  setText('tel-game-val', games.length ? games[0].name : '—');
+  const activeProcesses = d.game?.active_processes || d.game?.active_games || [];
+  setText('tel-game-val', activeProcesses.length ? activeProcesses[0].name : '—');
   setText('tel-turbo-val', d.performance?.active ? 'AKTIF' : '—');
-  if (games.length && !State.generating) {
-    setStatus('active', 'Oyun modu');
-    setGlobeStatus(`${games[0].name} algılandı`, false);
+  if (activeProcesses.length && !State.generating) {
+    setStatus('active', 'Otomasyon');
+    setGlobeStatus(`${activeProcesses[0].name} algılandı`, false);
   } else if (!State.generating) {
     setStatus('idle', 'Hazır');
     setGlobeStatus('', false);

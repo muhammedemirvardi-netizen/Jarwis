@@ -79,6 +79,7 @@ def check_api() -> None:
         "/api/ram/status",
         "/api/temp/status",
         "/api/game/status",
+        "/api/automation/status",
         "/api/voice/status",
     ):
         response = client.get(path)
