@@ -9,6 +9,8 @@ $RootWithSep = if ($RootPath.EndsWith([IO.Path]::DirectorySeparatorChar)) { $Roo
 $Targets = @(
     "build",
     "dist",
+    "build_ready",
+    "dist_ready",
     "build_fixed",
     "dist_fixed",
     "__pycache__",

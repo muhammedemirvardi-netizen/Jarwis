@@ -43,9 +43,18 @@ def check_assets() -> None:
 
 
 def check_build_assets(required: bool) -> None:
-    build_root = ROOT / "dist_fixed" / "JarwisOmega"
-    if not build_root.exists():
-        build_root = ROOT / "dist" / "JarwisOmega"
+    build_root = next(
+        (
+            candidate
+            for candidate in (
+                ROOT / "dist_ready" / "JarwisOmega",
+                ROOT / "dist_fixed" / "JarwisOmega",
+                ROOT / "dist" / "JarwisOmega",
+            )
+            if candidate.exists()
+        ),
+        ROOT / "dist_ready" / "JarwisOmega",
+    )
     exe = build_root / "JarwisOmega.exe"
     internal = build_root / "_internal"
     if not exe.exists() or not internal.exists():
@@ -83,6 +92,7 @@ def check_api() -> None:
     for path in (
         "/api/health",
         "/api/version",
+        "/api/capabilities",
         "/api/settings",
         "/api/system/status",
         "/api/system/action-log",

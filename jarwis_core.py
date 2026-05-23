@@ -571,6 +571,7 @@ class AutomationEngine:
         self.profiles: list[dict[str, Any]] = payload.get("profiles", DEFAULT_AUTOMATION_PROFILES)
         self.rules: list[dict[str, Any]] = payload.get("rules", [])
         self.last_events: list[dict[str, Any]] = []
+        self.media_sessions: dict[str, list[int]] = {}
         self._last_rule_runs: dict[str, float] = {}
         self._save()
 
@@ -582,6 +583,24 @@ class AutomationEngine:
 
     def list_rules(self) -> list[dict[str, Any]]:
         return self.rules
+
+    def delete_profile(self, profile_id: str) -> dict[str, Any]:
+        before = len(self.profiles)
+        self.profiles = [p for p in self.profiles if str(p.get("id")) != str(profile_id)]
+        removed = before - len(self.profiles)
+        self._save()
+        self.stop_media_session(str(profile_id))
+        return {"success": bool(removed), "removed": removed, "id": profile_id}
+
+    def set_profile_enabled(self, profile_id: str, enabled: bool) -> dict[str, Any]:
+        for profile in self.profiles:
+            if str(profile.get("id")) == str(profile_id):
+                profile["enabled"] = bool(enabled)
+                self._save()
+                if not enabled:
+                    self.stop_media_session(str(profile_id))
+                return {"success": True, "profile": profile}
+        return {"success": False, "error": "profile_not_found", "id": profile_id}
 
     def add_or_update_profile(self, profile: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(profile, dict):
@@ -602,6 +621,9 @@ class AutomationEngine:
             "on_start": normalize_actions(profile.get("on_start", [])),
             "on_stop": normalize_actions(profile.get("on_stop", [])),
         }
+        if any(action.get("type") == "open_music" and action.get("stop_on_exit", True) for action in normalized["on_start"]):
+            if not any(action.get("type") == "stop_music" for action in normalized["on_stop"]):
+                normalized["on_stop"].append({"type": "stop_music"})
 
         self.profiles = [p for p in self.profiles if p.get("id") != profile_id]
         self.profiles.append(normalized)
@@ -646,6 +668,27 @@ class AutomationEngine:
         self.last_events = (results + self.last_events)[:20]
         return results
 
+    def register_media_session(self, profile: dict[str, Any], open_result: dict[str, Any]) -> None:
+        pid = int(open_result.get("pid") or 0)
+        if not pid:
+            return
+        key = str(profile.get("id") or profile.get("name") or "media")
+        self.media_sessions.setdefault(key, [])
+        if pid not in self.media_sessions[key]:
+            self.media_sessions[key].append(pid)
+
+    def stop_media_session(self, profile_id: str) -> dict[str, Any]:
+        pids = self.media_sessions.pop(str(profile_id), [])
+        stopped = []
+        for pid in pids:
+            try:
+                proc = psutil.Process(int(pid))
+                proc.terminate()
+                stopped.append({"pid": pid, "terminated": True})
+            except Exception as exc:
+                stopped.append({"pid": pid, "error": type(exc).__name__})
+        return {"success": True, "stopped": stopped}
+
     def execute_action(self, action: dict[str, Any], profile: dict[str, Any], event: str) -> dict[str, Any]:
         kind = action.get("type")
         result = {
@@ -672,14 +715,20 @@ class AutomationEngine:
                     raise ValueError("open_music requires query")
                 url = build_music_url(provider, query, low_bandwidth, base_url)
                 open_result = open_url_background(url) if background else {"success": webbrowser.open(url), "mode": "foreground", "url": url}
+                if action.get("stop_on_exit", True):
+                    self.register_media_session(profile, open_result)
                 result.update({
                     "provider": provider,
                     "query": query,
                     "low_bandwidth": low_bandwidth,
                     "background": background,
+                    "stop_on_exit": bool(action.get("stop_on_exit", True)),
                     "url": url,
                     "open_result": open_result,
                 })
+            elif kind == "stop_music":
+                key = str(profile.get("id") or profile.get("name") or "media")
+                result["media"] = self.stop_media_session(key)
             elif kind == "schedule_action":
                 if not self.scheduler:
                     raise RuntimeError("scheduler is not available")
@@ -1248,7 +1297,7 @@ class ScheduledActionManager:
 
     def schedule(self, action: str, delay_sec: float = 0, run_at: float | None = None, params: dict[str, Any] | None = None) -> dict[str, Any]:
         action = str(action or "").strip()
-        if action not in {"shutdown", "restart", "lock", "sleep", "open_url", "run_shell", "notify", "cancel_shutdown"}:
+        if action not in {"shutdown", "restart", "lock", "sleep", "open_url", "open_music", "run_shell", "notify", "cancel_shutdown"}:
             raise ValueError("unsupported scheduled action")
         run_time = float(run_at) if run_at else time.time() + max(float(delay_sec or 0), 0)
         task = {
@@ -1332,8 +1381,21 @@ def execute_scheduled_action(action: str, params: dict[str, Any]) -> dict[str, A
         url = str(params.get("url") or "")
         if not (url.startswith("http://") or url.startswith("https://")):
             raise ValueError("open_url requires http(s) url")
-        webbrowser.open(url)
-        return {"success": True, "url": url}
+        background = bool(params.get("background", False))
+        opened = open_url_background(url) if background else {"success": webbrowser.open(url), "mode": "foreground", "url": url}
+        return {"success": True, "url": url, "open_result": opened}
+    if action == "open_music":
+        query = str(params.get("query") or "").strip()
+        if not query:
+            raise ValueError("open_music requires query")
+        url = build_music_url(
+            str(params.get("provider") or "youtube"),
+            query,
+            bool(params.get("low_bandwidth", True)),
+            str(params.get("base_url") or ""),
+        )
+        opened = open_url_background(url) if bool(params.get("background", True)) else {"success": webbrowser.open(url), "mode": "foreground", "url": url}
+        return {"success": True, "url": url, "query": query, "open_result": opened}
     if action == "run_shell":
         return run_shell_command(
             str(params.get("command") or ""),
@@ -2063,7 +2125,7 @@ def open_url_background(url: str) -> dict[str, Any]:
     if IS_WINDOWS:
         for browser in browser_candidates():
             try:
-                subprocess.Popen(
+                proc = subprocess.Popen(
                     [
                         str(browser),
                         "--new-window",
@@ -2077,7 +2139,7 @@ def open_url_background(url: str) -> dict[str, Any]:
                     stderr=subprocess.DEVNULL,
                     creationflags=CREATE_NO_WINDOW,
                 )
-                return {"success": True, "mode": "background-browser", "browser": browser.name, "url": url}
+                return {"success": True, "mode": "background-browser", "browser": browser.name, "pid": proc.pid, "url": url}
             except Exception:
                 continue
     webbrowser.open(url)
@@ -2096,4 +2158,48 @@ def runtime_summary() -> dict[str, Any]:
         "platform": platform.platform(),
         "data_dir": str(data_dir()),
         "windows": IS_WINDOWS,
+    }
+
+
+def automation_capabilities() -> dict[str, Any]:
+    return {
+        "profile_triggers": [
+            "process_start",
+            "process_stop",
+        ],
+        "rule_triggers": [
+            "process_running",
+            "process_not_running",
+            "ram_above",
+            "cpu_above",
+            "game_active",
+            "automation_active",
+        ],
+        "actions": [
+            {"type": "open_music", "params": ["provider", "query", "low_bandwidth", "background", "stop_on_exit"]},
+            {"type": "stop_music", "params": []},
+            {"type": "set_alarm", "params": ["minutes", "delay_sec", "message"]},
+            {"type": "schedule_action", "params": ["action", "delay_sec", "run_at", "params"]},
+            {"type": "open_url", "params": ["url"]},
+            {"type": "run_program", "params": ["path"]},
+            {"type": "set_process_priority", "params": ["name", "level"]},
+            {"type": "kill_process", "params": ["name"]},
+            {"type": "stop_service", "params": ["service"]},
+            {"type": "start_service", "params": ["service"]},
+            {"type": "optimize_game_mode", "params": []},
+            {"type": "restore_balanced", "params": []},
+            {"type": "launch_lossless_scaling", "params": []},
+            {"type": "notify", "params": ["message"]},
+        ],
+        "scheduled_actions": [
+            "shutdown",
+            "restart",
+            "lock",
+            "sleep",
+            "open_url",
+            "open_music",
+            "run_shell",
+            "notify",
+            "cancel_shutdown",
+        ],
     }

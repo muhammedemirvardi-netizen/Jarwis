@@ -31,7 +31,7 @@ Current checkpoint: `v7.0.1 Foundation`
   it recognizes "Jarvis" while the app is running in the tray.
 - Safe scheduled actions and confirmed CMD/PowerShell commands are exposed
   through the local API for assistant-driven workflows.
-- PyInstaller build exists under `dist/JarwisOmega/JarwisOmega.exe` when built.
+- PyInstaller build exists under `dist_ready/JarwisOmega/JarwisOmega.exe` when built.
 
 ## Quick Start
 
@@ -81,9 +81,10 @@ keeps the policy ready for vendor-specific integrations later.
 
 ## Repository Size
 
-`build/`, `dist/`, Python caches, logs, and voice cache files are generated
+`build*/`, `dist*/`, Python caches, logs, and voice cache files are generated
 artifacts and are ignored by Git. They can make the local folder look huge
-because PyInstaller bundles Qt/PyQt WebEngine DLLs into `dist/`.
+because PyInstaller bundles Qt/PyQt WebEngine DLLs into the packaged `dist_*`
+folders.
 
 Clean generated artifacts before pushing to GitHub:
 

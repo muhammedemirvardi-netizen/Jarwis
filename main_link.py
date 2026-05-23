@@ -62,6 +62,7 @@ try:
         TempCleaner,
         WifiOptimizer,
         active_power_scheme_guid,
+        automation_capabilities,
         data_dir,
         disk_snapshot,
         is_admin,
@@ -431,6 +432,13 @@ async def version_info():
     return payload
 
 
+@app.get("/api/capabilities")
+async def capabilities_info():
+    if MODULES_LOADED:
+        return automation_capabilities()
+    return {"actions": [], "rule_triggers": [], "scheduled_actions": []}
+
+
 @app.get("/api/settings")
 async def api_settings():
     if not SETTINGS_LOADED:
@@ -615,6 +623,21 @@ async def automation_profile(request: Request):
         return {"success": True, "profile": profile}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/automation/profile/{profile_id}")
+async def automation_profile_delete(profile_id: str):
+    if not (MODULES_LOADED and automation_engine):
+        return {"success": False, "error": "Module not loaded"}
+    return automation_engine.delete_profile(profile_id)
+
+
+@app.post("/api/automation/profile/{profile_id}/enabled")
+async def automation_profile_enabled(profile_id: str, request: Request):
+    if not (MODULES_LOADED and automation_engine):
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    return automation_engine.set_profile_enabled(profile_id, bool(body.get("enabled", True)))
 
 
 @app.get("/api/automation/rules")

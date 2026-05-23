@@ -223,6 +223,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   await syncStoredConfig();
   await syncFirstRunState();
   await syncVoiceState();
+  await loadAutomationProfiles();
   connectTelemetry();
   setStatus('idle', 'Hazır');
 
@@ -517,6 +518,7 @@ async function createProcessAutomation() {
     }
     showConfigFeedback(`✅ ${profile.name} kuruldu. İlgili uygulama/process açılınca çalışacak.`, 'ok');
     showToast('✅', `${target === 'custom' ? customProcesses[0] : target} otomasyonu hazır`);
+    await loadAutomationProfiles();
   } catch (err) {
     showConfigFeedback(`⚠️ Otomasyon kurulamadı: ${err.message}`, 'error');
   }
@@ -537,6 +539,63 @@ async function enableWindowsStartup() {
     showConfigFeedback(data.success ? '✅ Windows başlangıcı aktif.' : '⚠️ Başlangıç ayarlanamadı.', data.success ? 'ok' : 'error');
   } catch {
     showConfigFeedback('⚠️ Yerel sistem bağlantısı yok.', 'error');
+  }
+}
+
+async function loadAutomationProfiles() {
+  if (!State.linkOnline) return;
+  const list = $('automation-profile-list');
+  if (!list) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/automation/profiles`, { timeout: 3500 });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const profiles = (data.profiles || []).slice().reverse().slice(0, 8);
+    if (!profiles.length) {
+      list.innerHTML = '';
+      return;
+    }
+    list.innerHTML = profiles.map(p => {
+      const id = encodeURIComponent(String(p.id || ''));
+      return `
+      <div class="automation-profile-item">
+        <div class="automation-profile-main">
+          <div class="automation-profile-name">${esc(p.name || p.id || 'Otomasyon')}</div>
+          <div class="automation-profile-process">${esc((p.process_names || []).join(', '))}</div>
+        </div>
+        <button class="automation-mini-btn" type="button" title="${p.enabled === false ? 'Aktif et' : 'Pasif et'}" onclick="toggleAutomationProfile('${id}', ${p.enabled === false})">${p.enabled === false ? 'Aç' : 'Dur'}</button>
+        <button class="automation-mini-btn" type="button" title="Sil" onclick="deleteAutomationProfile('${id}')">Sil</button>
+      </div>
+    `; }).join('');
+  } catch {}
+}
+
+async function toggleAutomationProfile(profileId, enabled) {
+  profileId = decodeURIComponent(profileId);
+  try {
+    const resp = await fetch(`${linkBase()}/api/automation/profile/${encodeURIComponent(profileId)}/enabled`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    });
+    const data = await resp.json();
+    showToast(data.success ? '✅' : '⚠️', data.success ? 'Otomasyon güncellendi' : 'Otomasyon güncellenemedi');
+    await loadAutomationProfiles();
+  } catch {
+    showToast('⚠️', 'Otomasyon güncellenemedi');
+  }
+}
+
+async function deleteAutomationProfile(profileId) {
+  profileId = decodeURIComponent(profileId);
+  if (!window.confirm('Bu otomasyon silinsin mi?')) return;
+  try {
+    const resp = await fetch(`${linkBase()}/api/automation/profile/${encodeURIComponent(profileId)}`, { method: 'DELETE' });
+    const data = await resp.json();
+    showToast(data.success ? '✅' : '⚠️', data.success ? 'Otomasyon silindi' : 'Otomasyon bulunamadı');
+    await loadAutomationProfiles();
+  } catch {
+    showToast('⚠️', 'Otomasyon silinemedi');
   }
 }
 

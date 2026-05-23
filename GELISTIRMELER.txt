@@ -33,7 +33,7 @@ JARWIS OMEGA su anda su ana katmanlardan olusuyor:
   provider secimi, komut ayristirma ve sesli yanit akisini yonetir.
 
 - Paketleme:
-  JarwisOmega.spec PyInstaller ile dist/JarwisOmega/JarwisOmega.exe uretir.
+  JarwisOmega.spec PyInstaller ile dist_ready/JarwisOmega/JarwisOmega.exe uretir.
 
 
 2. KRITIK URUN HEDEFI
@@ -589,4 +589,3 @@ JARWIS OMEGA'nin "hazir urun" sayilmasi icin:
 - Riskli islemler onaysiz calismamali.
 - Her aksiyon loglanmali.
 - Build tek komutla alinabilmeli.
-

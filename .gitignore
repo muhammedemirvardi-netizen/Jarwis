@@ -25,6 +25,9 @@ data/blocked_ips.json
 data/automations.json
 data/settings.json
 data/secrets.json
+data/guardian_state.json
+data/performance_state.json
+data/scheduled_tasks.json
 data/action_log.json
 data/action_log.jsonl
 data/voice_cache/
