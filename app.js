@@ -24,25 +24,28 @@ const State = {
   abortController: null,
   telemetryWs: null,
   telemetrySeq: 0,
+  guardianEventTs: 0,
 };
 
 // ─── Default System Prompt ────────────────────────────────────────────────────
 const DEFAULT_SYSTEM_PROMPT = `Sen JARWIS'sin - OMEGA v7.0.1. Kullanıcının kişisel yapay zeka asistanısın.
 Kullanıcıya "Kanka" diye hitap et. Türkçe konuş, teknik terimler İngilizce olabilir.
 Zeki, esprili, koruyucu ve son derece yetenekli bir asistansın.
-Kullanıcının bilgisayarını RAM temizliği, temp dosya silme, ağ optimizasyonu ve güvenlik duvarı kontrolü ile yönetebilirsin.
+Kullanıcının bilgisayarını RAM temizliği, temp dosya silme, ağ optimizasyonu, güvenlik duvarı kontrolü ve Guardian sürekli optimizasyon modu ile yönetebilirsin.
 Oyun veya herhangi bir uygulama/process açıldığında kullanıcının tanımladığı otomasyonları tetikleyebilirsin.
+Guardian açılıştan itibaren process alışkanlıklarını öğrenir, güç planını performansa alır ve güvenli arka plan servislerini kısar.
 
 Sistem aksiyonu gerektiğinde yanıtının SONUNA şu formatta JSON ekle:
 \`\`\`json
 {
   "jarwis_command": {
-    "module": "ram|temp|network|firewall|game|automation|performance|system",
-    "action": "force_clean|clean_standby|clean_all|apply_qos|remove_qos|enable_killswitch|disable_killswitch|block_ip|unblock_ip|optimize_now|restore_balanced|launch_framegen|turbo_on|turbo_off|add_profile|add_rule|set_priority|kill_process|service_control|set_power|autostart",
+    "module": "ram|temp|network|firewall|game|automation|performance|system|guardian",
+    "action": "force_clean|clean_standby|clean_all|apply_qos|remove_qos|enable_killswitch|disable_killswitch|block_ip|unblock_ip|optimize_now|restore_balanced|launch_framegen|turbo_on|turbo_off|add_profile|add_rule|set_priority|kill_process|service_control|set_power|autostart|schedule|run_shell|apply_now|policy",
     "params": {}
   }
 }
 \`\`\`
+CMD/PowerShell gerekiyorsa system.run_shell kullan; kapatma, yeniden başlatma, kilitleme, alarm/hatırlatma gibi gecikmeli işler için system.schedule kullan.
 Otomasyon kurarken params.profile kullan. Otomasyonlar sadece oyun icin degil; VS Code, Photoshop, Roblox veya herhangi bir .exe icin process_names ile kurulabilir.
 Uygulama acilinca muzik icin on_start icinde open_music kullanabilirsin:
 - provider: "youtube" | "youtube_music" | "spotify"
@@ -51,6 +54,10 @@ Uygulama acilinca muzik icin on_start icinde open_music kullanabilirsin:
 Ornek:
 \`\`\`json
 {"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"VS Code Focus","process_names":["Code.exe"],"on_start":[{"type":"open_music","provider":"spotify","query":"focus playlist"},{"type":"open_url","url":"https://github.com"}],"on_stop":[]}}}}
+\`\`\`
+Ornek zamanlama:
+\`\`\`json
+{"jarwis_command":{"module":"system","action":"schedule","params":{"action":"shutdown","delay_sec":600}}}
 \`\`\``;
 
 // ─── Globe video ─────────────────────────────────────────────────────────────
@@ -648,6 +655,13 @@ function updateTelemetryUI(d) {
     setStatus('idle', 'Hazır');
     setGlobeStatus('', false);
   }
+  const guardianEvent = d.guardian?.events?.[0];
+  if (guardianEvent?.timestamp && guardianEvent.timestamp > State.guardianEventTs) {
+    State.guardianEventTs = guardianEvent.timestamp;
+    if (guardianEvent.type === 'battery_health_advice') {
+      showToast('🔋', guardianEvent.message || 'Pil sağlığı uyarısı');
+    }
+  }
 }
 
 function setBar(id, pct, color) {
@@ -918,6 +932,10 @@ const COMMANDS = {
   'system.service_control':       { endpoint: '/api/system/service', risk: 'high', label: 'Windows servisi değiştir' },
   'system.set_power':             { endpoint: '/api/system/power', risk: 'medium', label: 'Güç planı değiştir' },
   'system.autostart':             { endpoint: '/api/system/autostart', risk: 'high', label: 'Windows başlangıcı değiştir' },
+  'system.schedule':              { endpoint: '/api/system/schedule', risk: 'high', label: 'Zamanlanmış sistem aksiyonu' },
+  'system.run_shell':             { endpoint: '/api/system/shell', risk: 'critical', label: 'CMD/PowerShell komutu çalıştır' },
+  'guardian.apply_now':           { endpoint: '/api/guardian/apply', risk: 'medium', label: 'Guardian optimizasyonu' },
+  'guardian.policy':              { endpoint: '/api/guardian/policy', risk: 'medium', label: 'Guardian politikası' },
 };
 
 function extractCommand(text) {

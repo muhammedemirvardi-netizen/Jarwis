@@ -76,6 +76,8 @@ def check_api() -> None:
         "/api/settings",
         "/api/system/status",
         "/api/system/action-log",
+        "/api/guardian/status",
+        "/api/system/schedule",
         "/api/ram/status",
         "/api/temp/status",
         "/api/game/status",

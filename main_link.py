@@ -54,7 +54,9 @@ try:
         LeakPreventer,
         PerformanceTurboManager,
         RAMManager,
+        ScheduledActionManager,
         ServiceOptimizer,
+        SystemGuardian,
         TempCleaner,
         WifiOptimizer,
         active_power_scheme_guid,
@@ -67,6 +69,7 @@ try:
         list_services,
         network_ping,
         runtime_summary,
+        run_shell_command,
         service_control,
         set_autostart,
         set_named_process_priority,
@@ -108,10 +111,13 @@ if MODULES_LOADED:
     service_optimizer = ServiceOptimizer()
     game_optimizer = GameOptimizer(automation_engine, service_optimizer)
     performance_turbo = PerformanceTurboManager(ram_manager, temp_cleaner, service_optimizer, game_optimizer)
+    system_guardian = SystemGuardian(service_optimizer, temp_cleaner)
+    scheduled_actions = ScheduledActionManager()
     voice_engine = JarwisVoiceEngine()
 else:
     ram_manager = temp_cleaner = bw_prior = wifi_opt = leak_prev = dpi_firewall = None
-    automation_engine = service_optimizer = game_optimizer = performance_turbo = voice_engine = None
+    automation_engine = service_optimizer = game_optimizer = performance_turbo = None
+    system_guardian = scheduled_actions = voice_engine = None
 
 try:
     from settings_store import load_settings, mark_first_run_done, update_settings
@@ -127,8 +133,15 @@ async def _lifespan(application: FastAPI):
         ram_manager.start()
         dpi_firewall.start()
         game_optimizer.start()
+        system_guardian.start()
+        scheduled_actions.start()
     print(f"[JARWIS] Local core online http://{RUNTIME_HOST}:{RUNTIME_PORT} token={STARTUP_TOKEN[:8]}...")
-    yield
+    try:
+        yield
+    finally:
+        if MODULES_LOADED:
+            system_guardian.stop()
+            scheduled_actions.stop()
 
 
 # ─── App Init ─────────────────────────────────────────────────────────────────
@@ -239,6 +252,7 @@ def get_system_telemetry() -> dict:
             "net_recv_mb": round(net_io.bytes_recv / (1024**2), 1),
             "game": game_optimizer.status() if MODULES_LOADED and game_optimizer else {},
             "performance": performance_turbo.status() if MODULES_LOADED and performance_turbo else {},
+            "guardian": system_guardian.status() if MODULES_LOADED and system_guardian else {},
             "power_scheme": active_power_scheme_guid() if MODULES_LOADED else None,
             "admin": is_admin() if MODULES_LOADED else False,
             "top_processes": top_processes() if MODULES_LOADED else [],
@@ -702,6 +716,28 @@ async def api_set_power(request: Request):
     return set_power_plan(body.get("scheme", "SCHEME_BALANCED"))
 
 
+@app.get("/api/guardian/status")
+async def api_guardian_status():
+    if MODULES_LOADED and system_guardian:
+        return system_guardian.status()
+    return {"active": False, "error": "Module not loaded"}
+
+
+@app.post("/api/guardian/apply")
+async def api_guardian_apply():
+    if MODULES_LOADED and system_guardian:
+        return system_guardian.apply_now(reason="manual")
+    return {"success": False, "error": "Module not loaded"}
+
+
+@app.post("/api/guardian/policy")
+async def api_guardian_policy(request: Request):
+    if not (MODULES_LOADED and system_guardian):
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    return system_guardian.apply_policy(body)
+
+
 @app.get("/api/system/disk")
 async def api_disk():
     if MODULES_LOADED:
@@ -715,6 +751,46 @@ async def api_autostart(request: Request):
         return {"success": False, "error": "Module not loaded"}
     body = await request.json()
     return set_autostart(bool(body.get("enabled", True)), body.get("command", ""))
+
+
+@app.get("/api/system/schedule")
+async def api_schedule_status():
+    if MODULES_LOADED and scheduled_actions:
+        return scheduled_actions.status()
+    return {"active": False, "pending": [], "history": []}
+
+
+@app.post("/api/system/schedule")
+async def api_schedule_action(request: Request):
+    if not (MODULES_LOADED and scheduled_actions):
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    try:
+        task = scheduled_actions.schedule(
+            action=body.get("action", ""),
+            delay_sec=body.get("delay_sec", 0),
+            run_at=body.get("run_at"),
+            params=body.get("params") or {},
+        )
+        return {"success": True, "task": task}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/system/shell")
+async def api_system_shell(request: Request):
+    if not MODULES_LOADED:
+        return {"success": False, "error": "Module not loaded"}
+    body = await request.json()
+    try:
+        return run_shell_command(
+            body.get("command", ""),
+            shell=body.get("shell", "powershell"),
+            timeout=int(body.get("timeout", 30)),
+            allow_dangerous=bool(body.get("allow_dangerous", False)),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.get("/api/network/ping")

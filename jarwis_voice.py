@@ -23,7 +23,7 @@ from jarwis_core import data_dir
 
 IS_WINDOWS = sys.platform == "win32"
 TURKISH_LANG_CODES = {"41f", "041f"}
-TURKISH_HINTS = ("turkish", "türk", "turk", "tolga", "ahmet", "emel")
+TURKISH_HINTS = ("turkish", "türk", "turk", "tolga", "ahmet", "emel", "seda", "tr-tr")
 
 
 class JarwisVoiceEngine:
@@ -88,7 +88,7 @@ class JarwisVoiceEngine:
             raise ValueError("text is required")
         clean = clean[:1400]
 
-        key = hashlib.sha1(f"{clean}|{voice_name}|{rate}|v2".encode("utf-8")).hexdigest()
+        key = hashlib.sha1(f"{clean}|{voice_name}|{rate}|v3".encode("utf-8")).hexdigest()
         raw_path = self.cache_dir / f"{key}.raw.wav"
         out_path = self.cache_dir / f"{key}.jarwis.wav"
         if out_path.exists():
@@ -145,8 +145,8 @@ def select_voice(speaker: Any, preferred: str = "") -> Any:
         if preferred_l and preferred_l in text:
             score += 30
         score += 12
-        if "tolga" in text or "ahmet" in text or "male" in text:
-            score += 8
+        if "tolga" in text or "ahmet" in text or "seda" in text or "emel" in text:
+            score += 6
         if "natural" in text or "neural" in text:
             score += 4
         if "microsoft" in text:
@@ -190,19 +190,19 @@ def apply_jarwis_effect(input_path: Path, output_path: Path) -> None:
     samples.frombytes(frames)
     channels = max(params.nchannels, 1)
     rate = params.framerate
-    delay_1 = int(rate * 0.082) * channels
-    delay_2 = int(rate * 0.163) * channels
-    delay_3 = int(rate * 0.241) * channels
+    delay_1 = int(rate * 0.052) * channels
+    delay_2 = int(rate * 0.118) * channels
+    delay_3 = int(rate * 0.181) * channels
     out = array("h", [0]) * len(samples)
 
     for i, sample in enumerate(samples):
-        val = sample * 0.86
+        val = sample * 0.94
         if i >= delay_1:
-            val += samples[i - delay_1] * 0.28
+            val += samples[i - delay_1] * 0.12
         if i >= delay_2:
-            val += samples[i - delay_2] * 0.15
+            val += samples[i - delay_2] * 0.06
         if i >= delay_3:
-            val += samples[i - delay_3] * 0.07
+            val += samples[i - delay_3] * 0.03
         out[i] = clamp_16(val)
 
     with wave.open(str(output_path), "wb") as dst:

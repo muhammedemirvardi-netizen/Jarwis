@@ -12,6 +12,8 @@ import urllib.request
 import urllib.error
 import socket
 import json
+import ctypes
+from ctypes import wintypes
 
 try:
     from version import APP_NAME, APP_VERSION
@@ -24,6 +26,11 @@ _server_thread = None
 LINK_HOST = "127.0.0.1"
 LINK_PORT = 8888
 LOCAL_URL = f"http://{LINK_HOST}:{LINK_PORT}/"
+HOTKEY_ID = 0x4A57
+WM_HOTKEY = 0x0312
+MOD_CONTROL = 0x0002
+MOD_SHIFT = 0x0004
+VK_J = 0x4A
 
 
 def _log_dir():
@@ -147,6 +154,75 @@ def stop_server():
     pass  # daemon thread; process exit stops uvicorn
 
 
+def start_global_hotkey(callback):
+    if sys.platform != "win32":
+        return None
+
+    def _loop():
+        user32 = ctypes.windll.user32
+        registered = user32.RegisterHotKey(None, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_J)
+        if not registered:
+            _debug_log("H7", "main.py:start_global_hotkey", "register_failed", {})
+            return
+        _debug_log("H7", "main.py:start_global_hotkey", "registered", {"hotkey": "Ctrl+Shift+J"})
+        msg = wintypes.MSG()
+        try:
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) != 0:
+                if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
+                    callback()
+        finally:
+            user32.UnregisterHotKey(None, HOTKEY_ID)
+
+    thread = threading.Thread(target=_loop, daemon=True, name="jarwis-hotkey")
+    thread.start()
+    return thread
+
+
+def start_wake_word_listener(callback):
+    if sys.platform != "win32":
+        return None
+
+    def _loop():
+        try:
+            import pythoncom
+            import win32com.client
+        except Exception as exc:
+            _debug_log("H8", "main.py:start_wake_word_listener", "pywin32_missing", {"error": type(exc).__name__})
+            return
+
+        pythoncom.CoInitialize()
+        try:
+            class WakeEvents:
+                @staticmethod
+                def _wake():
+                    callback()
+
+                def OnRecognition(self, StreamNumber, StreamPosition, RecognitionType, Result):
+                    try:
+                        text = str(Result.PhraseInfo.GetText() or "").lower()
+                    except Exception:
+                        text = ""
+                    if any(word in text for word in ("jarvis", "jarwis", "carvis", "cervis")):
+                        WakeEvents._wake()
+
+            context = win32com.client.DispatchWithEvents("SAPI.SpSharedRecoContext", WakeEvents)
+            grammar = context.CreateGrammar()
+            grammar.DictationLoad()
+            grammar.DictationSetState(1)
+            _debug_log("H8", "main.py:start_wake_word_listener", "listening", {"wake_words": ["jarvis", "jarwis"]})
+            while True:
+                pythoncom.PumpWaitingMessages()
+                time.sleep(0.1)
+        except Exception as exc:
+            _debug_log("H8", "main.py:start_wake_word_listener", "failed", {"error": type(exc).__name__})
+        finally:
+            pythoncom.CoUninitialize()
+
+    thread = threading.Thread(target=_loop, daemon=True, name="jarwis-wake-word")
+    thread.start()
+    return thread
+
+
 atexit.register(stop_server)
 
 
@@ -168,17 +244,23 @@ def main():
         err_log = os.path.join(_log_dir(), "uvicorn_error.log")
         print(f"[JARWIS] Local-Link hazır değil. Log: {err_log}")
 
-    from PyQt6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
-    from PyQt6.QtCore import QUrl, QTimer
+    from PyQt6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget, QSystemTrayIcon, QMenu, QStyle
+    from PyQt6.QtCore import QUrl, QTimer, pyqtSignal
+    from PyQt6.QtGui import QAction
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings
 
     class JarwisApp(QMainWindow):
+        reveal_requested = pyqtSignal()
+
         def __init__(self):
             super().__init__()
             self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
             self.resize(1280, 800)
             self.setStyleSheet("background-color: #020617;")
+            self._allow_quit = False
+            self._tray_notice_shown = False
+            self.reveal_requested.connect(self.reveal)
 
             central = QWidget()
             self.setCentralWidget(central)
@@ -195,13 +277,63 @@ def main():
             self.browser = QWebEngineView()
             layout.addWidget(self.browser)
             self.browser.setUrl(QUrl(LOCAL_URL))
+            self._setup_tray()
+
+        def _setup_tray(self):
+            self.tray = None
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                return
+            icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+            menu = QMenu(self)
+            show_action = QAction("JARWIS'i Göster", self)
+            quit_action = QAction("Çıkış", self)
+            show_action.triggered.connect(self.reveal)
+            quit_action.triggered.connect(self.quit_from_tray)
+            menu.addAction(show_action)
+            menu.addSeparator()
+            menu.addAction(quit_action)
+            self.tray = QSystemTrayIcon(icon, self)
+            self.tray.setToolTip(f"{APP_NAME} v{APP_VERSION} - Ctrl+Shift+J")
+            self.tray.setContextMenu(menu)
+            self.tray.activated.connect(lambda reason: self.reveal() if reason == QSystemTrayIcon.ActivationReason.DoubleClick else None)
+            self.tray.show()
+
+        def reveal(self):
+            if self.isMinimized():
+                self.showNormal()
+            else:
+                self.show()
+            self.raise_()
+            self.activateWindow()
+
+        def quit_from_tray(self):
+            self._allow_quit = True
+            QApplication.quit()
+
+        def closeEvent(self, event):
+            if self._allow_quit or not getattr(self, "tray", None):
+                event.accept()
+                return
+            event.ignore()
+            self.hide()
+            if not self._tray_notice_shown and self.tray:
+                self._tray_notice_shown = True
+                self.tray.showMessage(
+                    APP_NAME,
+                    "JARWIS arka planda çalışıyor. Ctrl+Shift+J ile geri çağırabilirsin.",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    3500,
+                )
 
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(APP_VERSION)
+    app.setQuitOnLastWindowClosed(False)
 
     window = JarwisApp()
     window.show()
+    start_global_hotkey(window.reveal_requested.emit)
+    start_wake_word_listener(window.reveal_requested.emit)
 
     if not wait_for_server(timeout=5):
         QTimer.singleShot(2000, lambda: window.browser.setUrl(QUrl(LOCAL_URL)))

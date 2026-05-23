@@ -79,6 +79,60 @@ SAFE_SERVICE_TRIM_ON_GAME = {
 ULTIMATE_PERFORMANCE_GUID = "e9a42b02-d5df-448d-aa00-03f14749eb61"
 PERFORMANCE_STATE_FILE = "performance_state.json"
 PROCESS_SCAN_INTERVAL_SEC = 2
+GUARDIAN_STATE_FILE = "guardian_state.json"
+GUARDIAN_SCAN_INTERVAL_SEC = 15
+GUARDIAN_OPTIMIZE_INTERVAL_SEC = 300
+GUARDIAN_USAGE_LIMIT = 160
+SCHEDULED_TASKS_FILE = "scheduled_tasks.json"
+
+GUARDIAN_POLICY_DEFAULTS = {
+    "enabled": True,
+    "always_performance": True,
+    "trim_safe_services": True,
+    "lower_background_processes": True,
+    "learn_usage_patterns": True,
+    "battery_health_guard": True,
+    "battery_limit_percent": 80,
+}
+
+PROCESS_LEARNING_NOISE = {
+    "system",
+    "registry",
+    "idle",
+    "smss.exe",
+    "csrss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "lsass.exe",
+    "svchost.exe",
+    "fontdrvhost.exe",
+    "dwm.exe",
+    "conhost.exe",
+    "wudfhost.exe",
+    "dllhost.exe",
+    "audiodg.exe",
+    "spoolsv.exe",
+}
+
+SHELL_DENY_HINTS = (
+    "format ",
+    "diskpart",
+    "bcdedit",
+    "bootrec",
+    "mbr2gpt",
+    "reg delete",
+    "sc delete",
+    "net user",
+    "takeown ",
+    "icacls ",
+    "cipher /w",
+    "remove-item",
+    "rm -rf",
+    "del /s",
+    "rd /s",
+    "rmdir /s",
+)
 
 DEFAULT_AUTOMATION_PROFILES = [
     {
@@ -861,6 +915,397 @@ class PerformanceTurboManager:
         self.state["last_restore"] = result
         save_json(self.state_path, self.state)
         return result
+
+
+class SystemGuardian:
+    """Always-on conservative optimizer and usage learner."""
+
+    def __init__(self, service_optimizer: ServiceOptimizer, temp_cleaner: TempCleaner | None = None) -> None:
+        self.service_optimizer = service_optimizer
+        self.temp_cleaner = temp_cleaner
+        self.state_path = data_dir() / GUARDIAN_STATE_FILE
+        payload = load_json(self.state_path, {})
+        policy = dict(GUARDIAN_POLICY_DEFAULTS)
+        policy.update(payload.get("policy", {}))
+        self.state: dict[str, Any] = {
+            "policy": policy,
+            "usage": payload.get("usage", {}),
+            "events": payload.get("events", [])[:30],
+            "last_optimization": payload.get("last_optimization", {}),
+            "battery": payload.get("battery"),
+            "started_at": payload.get("started_at") or time.time(),
+            "last_scan": payload.get("last_scan"),
+        }
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._known_pids: set[int] = set()
+        self._last_save = 0.0
+        self._last_battery_alert = 0.0
+        self._optimized_this_session = False
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-guardian")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                self.scan_once()
+            except Exception as exc:
+                self._event("guardian_error", f"Guardian hata verdi: {type(exc).__name__}", {"error": str(exc)})
+            self._stop.wait(GUARDIAN_SCAN_INTERVAL_SEC)
+
+    def apply_policy(self, patch: dict[str, Any]) -> dict[str, Any]:
+        policy = self.state["policy"]
+        for key in GUARDIAN_POLICY_DEFAULTS:
+            if key not in patch:
+                continue
+            if key == "battery_limit_percent":
+                policy[key] = max(50, min(100, int(patch[key])))
+            else:
+                policy[key] = bool(patch[key])
+        self._save(force=True)
+        return self.status()
+
+    def scan_once(self) -> dict[str, Any]:
+        policy = self.state["policy"]
+        now_ts = time.time()
+        if policy.get("learn_usage_patterns", True):
+            self._learn_usage(now_ts)
+
+        self.state["battery"] = self._battery_health_status(now_ts)
+
+        last_opt = float((self.state.get("last_optimization") or {}).get("timestamp") or 0)
+        if policy.get("enabled", True) and (not self._optimized_this_session or now_ts - last_opt >= GUARDIAN_OPTIMIZE_INTERVAL_SEC):
+            self.apply_now(reason="scheduled")
+
+        self.state["last_scan"] = now_ts
+        self._save()
+        return self.status()
+
+    def apply_now(self, reason: str = "manual") -> dict[str, Any]:
+        policy = self.state["policy"]
+        steps: list[dict[str, Any]] = []
+
+        if policy.get("always_performance", True):
+            steps.append({"name": "power", "result": set_ultimate_performance(self)})
+        if policy.get("lower_background_processes", True):
+            steps.append({"name": "background_priority", "result": set_background_priorities()})
+        if policy.get("trim_safe_services", True):
+            steps.append({"name": "safe_services", "result": self.service_optimizer.trim_safe_services()})
+
+        result = {
+            "success": True,
+            "reason": reason,
+            "steps": steps,
+            "timestamp": time.time(),
+        }
+        self._optimized_this_session = True
+        self.state["last_optimization"] = result
+        self._event("guardian_optimization", "Sistem performans modu tazelendi.", {"reason": reason})
+        self._save(force=True)
+        return result
+
+    def _learn_usage(self, now_ts: float) -> None:
+        usage: dict[str, Any] = self.state.setdefault("usage", {})
+        active_pids: set[int] = set()
+        hour = f"{time.localtime(now_ts).tm_hour:02d}"
+
+        for proc in psutil.process_iter(["pid", "name", "exe"]):
+            pid = int(proc.info.get("pid") or 0)
+            name = str(proc.info.get("name") or "").strip()
+            if not pid or not should_learn_process(name):
+                continue
+            active_pids.add(pid)
+            key = name.lower()
+            row = usage.setdefault(
+                key,
+                {
+                    "name": name,
+                    "first_seen": now_ts,
+                    "last_seen": now_ts,
+                    "launch_count": 0,
+                    "hours": {},
+                },
+            )
+            row["name"] = name
+            row["last_seen"] = now_ts
+            row["last_pid"] = pid
+            if pid not in self._known_pids:
+                row["launch_count"] = int(row.get("launch_count") or 0) + 1
+                hours = row.setdefault("hours", {})
+                hours[hour] = int(hours.get(hour) or 0) + 1
+
+        self._known_pids = active_pids
+        if len(usage) > GUARDIAN_USAGE_LIMIT:
+            keep = sorted(usage.items(), key=lambda item: item[1].get("last_seen", 0), reverse=True)[:GUARDIAN_USAGE_LIMIT]
+            self.state["usage"] = dict(keep)
+
+    def _battery_health_status(self, now_ts: float) -> dict[str, Any] | None:
+        battery = battery_snapshot()
+        if not battery:
+            return None
+        limit = int(self.state["policy"].get("battery_limit_percent", 80))
+        battery.update({
+            "health_guard": bool(self.state["policy"].get("battery_health_guard", True)),
+            "limit_percent": limit,
+            "charge_control_supported": False,
+            "charge_control_reason": "Windows tek başına her laptopta şarjı fiziksel kesemez; üretici BIOS/Vantage/MyASUS/Dell Power Manager desteği gerekir.",
+        })
+        if (
+            battery["health_guard"]
+            and battery.get("plugged")
+            and float(battery.get("percent") or 0) >= limit
+            and now_ts - self._last_battery_alert > 900
+        ):
+            self._last_battery_alert = now_ts
+            self._event(
+                "battery_health_advice",
+                f"Pil %{limit} üstünde ve şarj takılı. Pil sağlığı için üretici limit modu açılmalı veya adaptör çıkarılmalı.",
+                {"battery": battery},
+            )
+        return battery
+
+    def _event(self, event_type: str, message: str, payload: dict[str, Any] | None = None) -> None:
+        event = {
+            "type": event_type,
+            "message": message,
+            "payload": payload or {},
+            "timestamp": time.time(),
+        }
+        self.state["events"] = [event] + self.state.get("events", [])[:29]
+
+    def _save(self, force: bool = False) -> None:
+        now_ts = time.time()
+        if not force and now_ts - self._last_save < 60:
+            return
+        self._last_save = now_ts
+        save_json(self.state_path, self.state)
+
+    def status(self) -> dict[str, Any]:
+        usage = sorted(
+            self.state.get("usage", {}).values(),
+            key=lambda row: (row.get("launch_count", 0), row.get("last_seen", 0)),
+            reverse=True,
+        )[:12]
+        return {
+            "active": bool(self.state["policy"].get("enabled", True)),
+            "monitor": "guardian",
+            "scan_interval_sec": GUARDIAN_SCAN_INTERVAL_SEC,
+            "optimize_interval_sec": GUARDIAN_OPTIMIZE_INTERVAL_SEC,
+            "policy": self.state.get("policy", {}),
+            "last_optimization": self.state.get("last_optimization", {}),
+            "battery": self.state.get("battery"),
+            "usage_top": usage,
+            "events": self.state.get("events", [])[:10],
+            "started_at": self.state.get("started_at"),
+            "last_scan": self.state.get("last_scan"),
+        }
+
+
+class ScheduledActionManager:
+    def __init__(self) -> None:
+        self.path = data_dir() / SCHEDULED_TASKS_FILE
+        payload = load_json(self.path, {"tasks": [], "events": []})
+        self.tasks: list[dict[str, Any]] = payload.get("tasks", [])
+        self.events: list[dict[str, Any]] = payload.get("events", [])[:30]
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-scheduler")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def schedule(self, action: str, delay_sec: float = 0, run_at: float | None = None, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        action = str(action or "").strip()
+        if action not in {"shutdown", "restart", "lock", "sleep", "open_url", "run_shell", "notify", "cancel_shutdown"}:
+            raise ValueError("unsupported scheduled action")
+        run_time = float(run_at) if run_at else time.time() + max(float(delay_sec or 0), 0)
+        task = {
+            "id": f"task-{int(time.time() * 1000)}",
+            "action": action,
+            "params": params or {},
+            "run_at": run_time,
+            "status": "pending",
+            "created_at": time.time(),
+        }
+        with self._lock:
+            self.tasks.append(task)
+            self._save()
+        return task
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "active": True,
+                "pending": [t for t in self.tasks if t.get("status") == "pending"],
+                "history": [t for t in self.tasks if t.get("status") != "pending"][-20:],
+                "events": self.events[:10],
+            }
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            due: list[dict[str, Any]] = []
+            now_ts = time.time()
+            with self._lock:
+                for task in self.tasks:
+                    if task.get("status") == "pending" and float(task.get("run_at") or 0) <= now_ts:
+                        task["status"] = "running"
+                        due.append(task)
+                if due:
+                    self._save()
+            for task in due:
+                self._run_task(task)
+            self._stop.wait(1)
+
+    def _run_task(self, task: dict[str, Any]) -> None:
+        try:
+            result = execute_scheduled_action(task.get("action", ""), task.get("params") or {})
+            task["status"] = "done" if result.get("success", True) else "failed"
+            task["result"] = result
+        except Exception as exc:
+            task["status"] = "failed"
+            task["result"] = {"success": False, "error": str(exc)}
+        task["finished_at"] = time.time()
+        self.events = [{
+            "type": "scheduled_action",
+            "task_id": task.get("id"),
+            "action": task.get("action"),
+            "status": task.get("status"),
+            "timestamp": time.time(),
+        }] + self.events[:29]
+        with self._lock:
+            self._save()
+
+    def _save(self) -> None:
+        self.tasks = self.tasks[-80:]
+        save_json(self.path, {"tasks": self.tasks, "events": self.events[:30]})
+
+
+def should_learn_process(name: str) -> bool:
+    lowered = (name or "").strip().lower()
+    return bool(lowered and lowered not in PROCESS_LEARNING_NOISE and lowered.endswith(".exe"))
+
+
+def execute_scheduled_action(action: str, params: dict[str, Any]) -> dict[str, Any]:
+    if action == "shutdown":
+        return shutdown_windows(restart=False)
+    if action == "restart":
+        return shutdown_windows(restart=True)
+    if action == "cancel_shutdown":
+        return cancel_shutdown()
+    if action == "lock":
+        return lock_workstation()
+    if action == "sleep":
+        return sleep_windows()
+    if action == "open_url":
+        url = str(params.get("url") or "")
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise ValueError("open_url requires http(s) url")
+        webbrowser.open(url)
+        return {"success": True, "url": url}
+    if action == "run_shell":
+        return run_shell_command(
+            str(params.get("command") or ""),
+            shell=str(params.get("shell") or "powershell"),
+            timeout=int(params.get("timeout") or 30),
+            allow_dangerous=bool(params.get("allow_dangerous", False)),
+        )
+    if action == "notify":
+        return {"success": True, "message": str(params.get("message") or "Hatırlatma")}
+    raise ValueError("unsupported scheduled action")
+
+
+def shutdown_windows(restart: bool = False) -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    args = ["shutdown", "/r" if restart else "/s", "/t", "0"]
+    result = run_quiet(args, timeout=8)
+    return {"success": result.returncode == 0, "code": result.returncode, "stderr": result.stderr[-500:]}
+
+
+def cancel_shutdown() -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    result = run_quiet(["shutdown", "/a"], timeout=8)
+    return {"success": result.returncode == 0, "code": result.returncode, "stderr": result.stderr[-500:]}
+
+
+def lock_workstation() -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    try:
+        ctypes.windll.user32.LockWorkStation()
+        return {"success": True}
+    except Exception as exc:
+        return {"success": False, "error": type(exc).__name__}
+
+
+def sleep_windows() -> dict[str, Any]:
+    if not IS_WINDOWS:
+        return {"success": False, "reason": "windows_only"}
+    result = run_quiet(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], timeout=8)
+    return {"success": result.returncode == 0, "code": result.returncode, "stderr": result.stderr[-500:]}
+
+
+def shell_command_is_dangerous(command: str) -> bool:
+    lowered = f" {command.lower()} "
+    return any(hint in lowered for hint in SHELL_DENY_HINTS)
+
+
+def run_shell_command(command: str, shell: str = "powershell", timeout: int = 30, allow_dangerous: bool = False) -> dict[str, Any]:
+    command = str(command or "").strip()
+    if not command:
+        raise ValueError("command is required")
+    if len(command) > 3000:
+        raise ValueError("command is too long")
+    if shell_command_is_dangerous(command) and not allow_dangerous:
+        return {
+            "success": False,
+            "blocked": True,
+            "reason": "dangerous_command_requires_explicit_allow",
+        }
+
+    shell = (shell or "powershell").strip().lower()
+    if shell in {"cmd", "cmd.exe"}:
+        args = ["cmd", "/d", "/s", "/c", command]
+        shell_name = "cmd"
+    else:
+        args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command]
+        shell_name = "powershell"
+
+    started = time.time()
+    try:
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=max(1, min(int(timeout or 30), 120)),
+            creationflags=CREATE_NO_WINDOW,
+        )
+        return {
+            "success": result.returncode == 0,
+            "shell": shell_name,
+            "code": result.returncode,
+            "stdout": result.stdout[-4000:],
+            "stderr": result.stderr[-4000:],
+            "duration_ms": round((time.time() - started) * 1000, 1),
+        }
+    except subprocess.TimeoutExpired:
+        return {"success": False, "shell": shell_name, "error": "timeout"}
 
 
 def is_admin() -> bool:
