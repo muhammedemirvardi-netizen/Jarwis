@@ -17,7 +17,10 @@ Current checkpoint: `v7.0.1 Foundation`
 - Process automations can watch any `.exe` such as VS Code, Photoshop, Roblox,
   Valorant, or a custom process name and run the selected actions on start/stop.
 - Guardian mode starts with the local core, learns app/process usage patterns,
-  refreshes safe performance optimizations, and reports battery-health advice.
+  refreshes safe performance optimizations, throttles safe CPU hogs, and reports
+  battery-health advice.
+- AI provider/model/API settings are saved by the local core instead of relying
+  only on WebView localStorage.
 - The desktop shell stays alive in the tray and can be brought back with
   `Ctrl+Shift+J`.
 - A best-effort local Windows SAPI wake listener can reveal the interface when
@@ -65,7 +68,8 @@ and Windows SAPI wake recognition can also reveal it when "Jarvis" is heard on
 systems where local speech recognition is available.
 Guardian mode keeps running in the background and uses only conservative
 Windows-level actions: power plan refresh, safe service trimming, background
-process priority lowering, usage learning, and battery-health advisory events.
+process priority lowering, safe CPU hog handling, usage learning, and
+battery-health advisory events.
 
 Generic 80% charge cut-off is not forced because Windows cannot safely control
 every laptop charger without vendor support. JARWIS reports the condition and

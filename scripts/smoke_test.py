@@ -52,6 +52,13 @@ def check_build_assets(required: bool) -> None:
         return
 
     check_file(exe, "JarwisOmega.exe")
+    missing = [name for name in ("index.html", "index.css", "app.js", "hologram_globe.webm") if not (internal / name).exists()]
+    if missing:
+        message = f"PyInstaller build output is incomplete; missing: {', '.join(missing)}"
+        if required:
+            fail(message)
+        print(f"[WARN] {message}")
+        return
     for name in ("index.html", "index.css", "app.js", "hologram_globe.webm"):
         check_file(internal / name, f"build asset {name}")
 

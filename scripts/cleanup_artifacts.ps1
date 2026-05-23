@@ -36,9 +36,17 @@ foreach ($Target in $Targets) {
         continue
     }
 
-    Remove-Item -LiteralPath $Resolved -Recurse -Force -ErrorAction SilentlyContinue
-    Write-Host "[OK] removed $Resolved"
-    $Removed++
+    try {
+        Remove-Item -LiteralPath $Resolved -Recurse -Force -ErrorAction Stop
+        if (Test-Path -LiteralPath $Resolved) {
+            Write-Warning "[SKIP] still exists after removal attempt: $Resolved"
+            continue
+        }
+        Write-Host "[OK] removed $Resolved"
+        $Removed++
+    } catch {
+        Write-Warning "[SKIP] could not remove $Resolved - $($_.Exception.Message)"
+    }
 }
 
 Write-Host "Cleanup complete. Removed targets: $Removed"

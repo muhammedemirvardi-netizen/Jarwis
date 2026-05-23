@@ -218,6 +218,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   loadGlobeVideo();
 
   await waitForLink();
+  await syncStoredConfig();
   await syncFirstRunState();
   await syncVoiceState();
   connectTelemetry();
@@ -278,12 +279,74 @@ async function saveConfig() {
   lsSet('jrw_linkurl',   State.linkUrl);
 
   showConfigFeedback('✅ Kaydedildi. Sistem bağlantısı kontrol ediliyor...', 'ok');
+  await persistConfigToLink();
   updateModelBadge();
   connectTelemetry();
   globeLoadAttempts = 0;
   loadGlobeVideo();
   await completeFirstRunIfNeeded();
   testConnection();
+}
+
+async function syncStoredConfig() {
+  if (!State.linkOnline) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/settings`, { timeout: 3500 });
+    if (!resp.ok) return;
+    const settings = await resp.json();
+    applyStoredSettings(settings);
+  } catch {}
+}
+
+function applyStoredSettings(settings) {
+  const ai = settings?.ai || {};
+  if (ai.provider) State.provider = ai.provider;
+  if (ai.model) State.model = normalizeStoredModel(ai.model);
+  if (typeof ai.custom_model === 'string') State.customModel = ai.custom_model;
+  if (typeof ai.api_key === 'string' && ai.api_key) State.apiKey = ai.api_key;
+  if (typeof ai.api_base_url === 'string') State.apiBaseUrl = ai.api_base_url;
+  if (typeof ai.system_prompt === 'string' && ai.system_prompt.trim()) State.systemPrompt = ai.system_prompt;
+  State.firstRunDone = settings?.first_run_done !== false;
+
+  lsSet('jrw_provider',  State.provider);
+  lsSet('jrw_model',     State.model);
+  lsSet('jrw_custom_model', State.customModel);
+  if (State.apiKey) lsSet('jrw_apikey', State.apiKey);
+  lsSet('jrw_apibase',   State.apiBaseUrl);
+  lsSet('jrw_sysprompt', State.systemPrompt);
+
+  $('cfg-provider').value      = State.provider;
+  onProviderChange(State.model);
+  migrateCustomModelToSelect();
+  $('cfg-custom-model').value  = State.customModel;
+  $('cfg-api-key').value       = State.apiKey;
+  $('cfg-api-base').value      = State.apiBaseUrl;
+  $('cfg-system-prompt').value = State.systemPrompt;
+  updateModelBadge();
+}
+
+async function persistConfigToLink() {
+  if (!State.linkOnline) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ai: {
+          provider: State.provider,
+          model: State.model,
+          custom_model: State.customModel,
+          api_key: State.apiKey,
+          api_base_url: State.apiBaseUrl,
+          system_prompt: State.systemPrompt,
+        },
+      }),
+      timeout: 3500,
+    });
+    if (!resp.ok) throw new Error('settings save failed');
+  } catch {
+    showConfigFeedback('⚠️ Ayar yerel tarayıcıya yazıldı ama kalıcı sistem dosyasına kaydedilemedi.', 'error');
+  }
 }
 
 function loadDefaultPrompt() {

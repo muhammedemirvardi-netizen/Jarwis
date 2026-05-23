@@ -90,6 +90,10 @@ GUARDIAN_POLICY_DEFAULTS = {
     "always_performance": True,
     "trim_safe_services": True,
     "lower_background_processes": True,
+    "cpu_guard": True,
+    "cpu_guard_threshold": 35,
+    "cpu_hog_min_percent": 8,
+    "close_safe_cpu_hogs": True,
     "learn_usage_patterns": True,
     "battery_health_guard": True,
     "battery_limit_percent": 80,
@@ -133,6 +137,32 @@ SHELL_DENY_HINTS = (
     "rd /s",
     "rmdir /s",
 )
+
+SAFE_CPU_CLOSE_TARGETS = {
+    "Widgets.exe",
+    "PhoneExperienceHost.exe",
+    "YourPhone.exe",
+    "Copilot.exe",
+    "Microsoft.Photos.exe",
+    "GameBar.exe",
+    "GameBarFTServer.exe",
+}
+
+CPU_GUARD_PROTECTED_NAMES = {
+    "System",
+    "Registry",
+    "Idle",
+    "csrss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "lsass.exe",
+    "dwm.exe",
+    "explorer.exe",
+    "JarwisOmega.exe",
+    "python.exe",
+    "pythonw.exe",
+}
 
 DEFAULT_AUTOMATION_PROFILES = [
     {
@@ -965,8 +995,10 @@ class SystemGuardian:
         for key in GUARDIAN_POLICY_DEFAULTS:
             if key not in patch:
                 continue
-            if key == "battery_limit_percent":
-                policy[key] = max(50, min(100, int(patch[key])))
+            if key in {"battery_limit_percent", "cpu_guard_threshold"}:
+                policy[key] = max(10, min(100, int(patch[key])))
+            elif key == "cpu_hog_min_percent":
+                policy[key] = max(1, min(95, int(patch[key])))
             else:
                 policy[key] = bool(patch[key])
         self._save(force=True)
@@ -977,6 +1009,9 @@ class SystemGuardian:
         now_ts = time.time()
         if policy.get("learn_usage_patterns", True):
             self._learn_usage(now_ts)
+
+        if policy.get("cpu_guard", True):
+            self.state["last_cpu_guard"] = self._run_cpu_guard()
 
         self.state["battery"] = self._battery_health_status(now_ts)
 
@@ -998,6 +1033,8 @@ class SystemGuardian:
             steps.append({"name": "background_priority", "result": set_background_priorities()})
         if policy.get("trim_safe_services", True):
             steps.append({"name": "safe_services", "result": self.service_optimizer.trim_safe_services()})
+        if policy.get("cpu_guard", True):
+            steps.append({"name": "cpu_guard", "result": self._run_cpu_guard()})
 
         result = {
             "success": True,
@@ -1009,6 +1046,63 @@ class SystemGuardian:
         self.state["last_optimization"] = result
         self._event("guardian_optimization", "Sistem performans modu tazelendi.", {"reason": reason})
         self._save(force=True)
+        return result
+
+    def _run_cpu_guard(self) -> dict[str, Any]:
+        policy = self.state["policy"]
+        threshold = float(policy.get("cpu_guard_threshold", 35))
+        min_hog = float(policy.get("cpu_hog_min_percent", 8))
+        system_cpu = psutil.cpu_percent(interval=0.15)
+        result: dict[str, Any] = {
+            "success": True,
+            "system_cpu": round(system_cpu, 1),
+            "threshold": threshold,
+            "min_hog_percent": min_hog,
+            "throttled": [],
+            "closed": [],
+            "top_hogs": [],
+            "timestamp": time.time(),
+        }
+        if system_cpu < threshold:
+            return result
+
+        samples = sample_process_cpu(min_hog=min_hog, limit=12)
+        result["top_hogs"] = [
+            {"pid": item["pid"], "name": item["name"], "cpu": item["cpu"]}
+            for item in samples
+        ]
+
+        background_names = {name.lower() for name in BACKGROUND_PRIORITY_TARGETS}
+        close_names = {name.lower() for name in SAFE_CPU_CLOSE_TARGETS}
+        protected = {name.lower() for name in CPU_GUARD_PROTECTED_NAMES}
+        current_pid = os.getpid()
+
+        for item in samples:
+            proc = item.get("process")
+            name = str(item.get("name") or "")
+            lowered = name.lower()
+            pid = int(item.get("pid") or 0)
+            if not proc or not pid or pid == current_pid or lowered in protected:
+                continue
+            if lowered in background_names:
+                try:
+                    set_process_priority(proc, "below")
+                    result["throttled"].append({"pid": pid, "name": name, "cpu": item.get("cpu")})
+                except Exception:
+                    pass
+            if policy.get("close_safe_cpu_hogs", True) and lowered in close_names:
+                try:
+                    proc.terminate()
+                    result["closed"].append({"pid": pid, "name": name, "cpu": item.get("cpu")})
+                except Exception:
+                    pass
+
+        if result["throttled"] or result["closed"]:
+            self._event(
+                "cpu_guard",
+                "CPU yiyen güvenli arka plan işlemleri kısıldı.",
+                {"throttled": result["throttled"], "closed": result["closed"], "system_cpu": result["system_cpu"]},
+            )
         return result
 
     def _learn_usage(self, now_ts: float) -> None:
@@ -1100,6 +1194,7 @@ class SystemGuardian:
             "optimize_interval_sec": GUARDIAN_OPTIMIZE_INTERVAL_SEC,
             "policy": self.state.get("policy", {}),
             "last_optimization": self.state.get("last_optimization", {}),
+            "last_cpu_guard": self.state.get("last_cpu_guard", {}),
             "battery": self.state.get("battery"),
             "usage_top": usage,
             "events": self.state.get("events", [])[:10],
@@ -1455,46 +1550,50 @@ def estimate_fps_gain(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def top_processes(limit: int = 6) -> list[dict[str, Any]]:
+def sample_process_cpu(min_hog: float = 0.0, limit: int = 120, sample_interval: float = 0.18) -> list[dict[str, Any]]:
+    candidates = []
+    for proc in psutil.process_iter(["pid", "name", "exe", "username", "memory_percent", "status"]):
+        try:
+            proc.cpu_percent(interval=None)
+            candidates.append(proc)
+        except Exception:
+            continue
+    time.sleep(max(0.05, min(sample_interval, 0.5)))
+
     rows = []
-    for proc in psutil.process_iter(["pid", "name", "memory_percent"]):
+    for proc in candidates:
         try:
             cpu = proc.cpu_percent(interval=None)
             mem = proc.info.get("memory_percent") or 0.0
-            if cpu > 0.1 or mem > 1:
-                rows.append(
-                    {
-                        "pid": proc.info.get("pid"),
-                        "name": proc.info.get("name") or "",
-                        "cpu": round(cpu, 1),
-                        "mem_percent": round(mem, 1),
-                    }
-                )
+            if cpu < min_hog and mem <= 1:
+                continue
+            rows.append({
+                "pid": proc.info.get("pid"),
+                "name": proc.info.get("name") or "",
+                "exe": proc.info.get("exe") or "",
+                "user": proc.info.get("username") or "",
+                "status": proc.info.get("status") or "",
+                "cpu": round(cpu, 1),
+                "mem_percent": round(mem, 2),
+                "process": proc,
+            })
         except Exception:
             continue
+
     rows.sort(key=lambda p: (p["cpu"], p["mem_percent"]), reverse=True)
     return rows[:limit]
+
+
+def strip_process_handles(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{key: value for key, value in row.items() if key != "process"} for row in rows]
+
+
+def top_processes(limit: int = 6) -> list[dict[str, Any]]:
+    return strip_process_handles(sample_process_cpu(min_hog=0.1, limit=limit))
 
 
 def list_processes(limit: int = 120) -> list[dict[str, Any]]:
-    rows = []
-    for proc in psutil.process_iter(["pid", "name", "exe", "username", "memory_percent", "status"]):
-        try:
-            rows.append(
-                {
-                    "pid": proc.info.get("pid"),
-                    "name": proc.info.get("name") or "",
-                    "exe": proc.info.get("exe") or "",
-                    "user": proc.info.get("username") or "",
-                    "status": proc.info.get("status") or "",
-                    "cpu": round(proc.cpu_percent(interval=None), 1),
-                    "mem_percent": round(proc.info.get("memory_percent") or 0.0, 2),
-                }
-            )
-        except Exception:
-            continue
-    rows.sort(key=lambda p: (p["cpu"], p["mem_percent"]), reverse=True)
-    return rows[:limit]
+    return strip_process_handles(sample_process_cpu(min_hog=0.0, limit=limit))
 
 
 def set_named_process_priority(name: str, level: str) -> list[dict[str, Any]]:

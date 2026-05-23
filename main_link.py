@@ -413,7 +413,7 @@ async def version_info():
 async def api_settings():
     if not SETTINGS_LOADED:
         return {"first_run_done": True, "error": "Settings store unavailable"}
-    return load_settings()
+    return load_settings(include_secrets=True)
 
 
 @app.post("/api/settings")

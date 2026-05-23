@@ -39,6 +39,17 @@ def _log_dir():
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _app_data_dir():
+    try:
+        from jarwis_core import data_dir
+
+        return str(data_dir())
+    except Exception:
+        path = os.path.join(_log_dir(), "data")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+
 def _debug_log(hypothesis_id, location, message, data=None, run_id="run1"):
     # #region agent log
     try:
@@ -268,6 +279,16 @@ def main():
             layout.setContentsMargins(0, 0, 0, 0)
 
             profile = QWebEngineProfile.defaultProfile()
+            profile_dir = os.path.join(_app_data_dir(), "web_profile")
+            cache_dir = os.path.join(_app_data_dir(), "web_cache")
+            os.makedirs(profile_dir, exist_ok=True)
+            os.makedirs(cache_dir, exist_ok=True)
+            try:
+                profile.setPersistentStoragePath(profile_dir)
+                profile.setCachePath(cache_dir)
+                profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+            except Exception:
+                pass
             settings = profile.settings()
             settings.setAttribute(QWebEngineSettings.WebAttribute.WebGLEnabled, True)
             settings.setAttribute(
