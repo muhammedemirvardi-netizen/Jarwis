@@ -18,6 +18,8 @@ debug-*.log
 
 build/
 dist/
+build_*/
+dist_*/
 
 data/blocked_ips.json
 data/automations.json

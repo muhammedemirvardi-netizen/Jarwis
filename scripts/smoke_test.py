@@ -43,8 +43,11 @@ def check_assets() -> None:
 
 
 def check_build_assets(required: bool) -> None:
-    exe = ROOT / "dist" / "JarwisOmega" / "JarwisOmega.exe"
-    internal = ROOT / "dist" / "JarwisOmega" / "_internal"
+    build_root = ROOT / "dist_fixed" / "JarwisOmega"
+    if not build_root.exists():
+        build_root = ROOT / "dist" / "JarwisOmega"
+    exe = build_root / "JarwisOmega.exe"
+    internal = build_root / "_internal"
     if not exe.exists() or not internal.exists():
         if required:
             fail("PyInstaller build output is missing")
