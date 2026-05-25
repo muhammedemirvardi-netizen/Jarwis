@@ -20,11 +20,18 @@ build/
 dist/
 build_*/
 dist_*/
+release/
+build_installer.sed
+build_installer_payload/
+models/
 
 data/blocked_ips.json
 data/automations.json
 data/settings.json
 data/secrets.json
+data/chat_history.json
+data/capability_hub.json
+data/stt_settings.json
 data/guardian_state.json
 data/performance_state.json
 data/scheduled_tasks.json

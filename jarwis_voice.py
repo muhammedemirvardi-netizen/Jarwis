@@ -13,6 +13,8 @@ import os
 import re
 import shutil
 import sys
+import threading
+import time
 import wave
 from array import array
 from pathlib import Path
@@ -30,6 +32,7 @@ class JarwisVoiceEngine:
     def __init__(self) -> None:
         self.cache_dir = data_dir() / "voice_cache"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._recognition_lock = threading.Lock()
 
     def available(self) -> bool:
         if not IS_WINDOWS:
@@ -77,7 +80,70 @@ class JarwisVoiceEngine:
         for voice in voices:
             if voice.get("turkish"):
                 return str(voice.get("name") or "")
-        return ""
+        return str((voices[0] if voices else {}).get("name") or "")
+
+    def recognition_available(self) -> bool:
+        return self.available()
+
+    def listen_once(self, timeout: float = 8.0) -> dict[str, Any]:
+        if not self.recognition_available():
+            return {"success": False, "text": "", "error": "Windows SAPI / pywin32 is not available"}
+        try:
+            import pythoncom
+            import win32com.client
+        except Exception:
+            return {"success": False, "text": "", "error": "Windows SAPI / pywin32 is not available"}
+
+        result: dict[str, Any] = {"success": False, "text": "", "error": ""}
+        done = threading.Event()
+        try:
+            timeout = float(timeout or 8.0)
+        except (TypeError, ValueError):
+            timeout = 8.0
+        timeout = max(2.0, min(timeout, 15.0))
+        if not self._recognition_lock.acquire(blocking=False):
+            return {"success": False, "text": "", "error": "Mikrofon zaten dinlemede"}
+
+        grammar = None
+        context = None
+
+        pythoncom.CoInitialize()
+        try:
+            class ListenEvents:
+                def OnRecognition(self, StreamNumber, StreamPosition, RecognitionType, Result):
+                    try:
+                        text = str(Result.PhraseInfo.GetText() or "").strip()
+                    except Exception:
+                        text = ""
+                    if text:
+                        result.update({"success": True, "text": text, "error": "", "engine": "windows_sapi"})
+                        done.set()
+
+            context = win32com.client.DispatchWithEvents("SAPI.SpSharedRecoContext", ListenEvents)
+            grammar = context.CreateGrammar()
+            grammar.DictationLoad()
+            grammar.DictationSetState(1)
+
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline and not done.is_set():
+                pythoncom.PumpWaitingMessages()
+                time.sleep(0.03)
+
+            if not result["text"]:
+                result["error"] = "Ses algılanmadı"
+            return result
+        except Exception as exc:
+            return {"success": False, "text": "", "error": str(exc) or type(exc).__name__}
+        finally:
+            try:
+                if grammar is not None:
+                    grammar.DictationSetState(0)
+            except Exception:
+                pass
+            del grammar
+            del context
+            pythoncom.CoUninitialize()
+            self._recognition_lock.release()
 
     def synthesize(self, text: str, voice_name: str = "", rate: int = -1) -> Path:
         if not self.available():
@@ -88,7 +154,7 @@ class JarwisVoiceEngine:
             raise ValueError("text is required")
         clean = clean[:1400]
 
-        key = hashlib.sha1(f"{clean}|{voice_name}|{rate}|v3".encode("utf-8")).hexdigest()
+        key = hashlib.sha1(f"{clean}|{voice_name}|{rate}|v4".encode("utf-8")).hexdigest()
         raw_path = self.cache_dir / f"{key}.raw.wav"
         out_path = self.cache_dir / f"{key}.jarwis.wav"
         if out_path.exists():
@@ -110,7 +176,7 @@ class JarwisVoiceEngine:
             speaker = win32com.client.Dispatch("SAPI.SpVoice")
             selected = select_voice(speaker, voice_name)
             if selected is None:
-                raise RuntimeError("Turkish Windows voice is not installed")
+                raise RuntimeError("No Windows SAPI voice is installed")
             if selected is not None:
                 speaker.Voice = selected
             speaker.Rate = max(min(int(rate), 4), -4)
@@ -138,19 +204,20 @@ def select_voice(speaker: Any, preferred: str = "") -> Any:
         voice = voices.Item(i)
         desc = voice.GetDescription()
         lang = voice_attribute(voice, "Language")
-        if not is_turkish_voice(desc, lang):
-            continue
         text = desc.lower()
         score = 0
+        if is_turkish_voice(desc, lang):
+            score += 100
         if preferred_l and preferred_l in text:
             score += 30
-        score += 12
         if "tolga" in text or "ahmet" in text or "seda" in text or "emel" in text:
             score += 6
         if "natural" in text or "neural" in text:
             score += 4
         if "microsoft" in text:
             score += 2
+        if best is None:
+            score += 1
         if score > best_score:
             best = voice
             best_score = score

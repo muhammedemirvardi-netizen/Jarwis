@@ -13,6 +13,7 @@ import time
 import secrets
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 try:
     from version import APP_NAME, APP_VERSION, API_VERSION, version_payload
@@ -129,6 +130,32 @@ try:
 except Exception as e:
     print(f"[JARWIS] Settings store not available: {e}")
     SETTINGS_LOADED = False
+
+try:
+    from chat_store import load_chat_history, save_chat_history
+    CHAT_HISTORY_LOADED = True
+except Exception as e:
+    print(f"[JARWIS] Chat history store not available: {e}")
+    CHAT_HISTORY_LOADED = False
+
+try:
+    from stt import STTService
+    stt_service = STTService()
+    STT_LOADED = True
+except Exception as e:
+    print(f"[JARWIS] STT service not available: {e}")
+    stt_service = None
+    STT_LOADED = False
+
+try:
+    from capability_hub import CapabilityHub
+
+    capability_hub = CapabilityHub(data_dir() if MODULES_LOADED else Path(BASE_DIR) / "data")
+    CAPABILITY_HUB_LOADED = True
+except Exception as e:
+    print(f"[JARWIS] Capability hub not available: {e}")
+    capability_hub = None
+    CAPABILITY_HUB_LOADED = False
 
 
 @asynccontextmanager
@@ -434,9 +461,248 @@ async def version_info():
 
 @app.get("/api/capabilities")
 async def capabilities_info():
+    hub = capability_hub.overview() if CAPABILITY_HUB_LOADED and capability_hub else {"categories": []}
     if MODULES_LOADED:
-        return automation_capabilities()
-    return {"actions": [], "rule_triggers": [], "scheduled_actions": []}
+        payload = automation_capabilities()
+        payload["hub"] = hub
+        return payload
+    return {"actions": [], "rule_triggers": [], "scheduled_actions": [], "hub": hub}
+
+
+def _capability_or_503() -> "CapabilityHub":
+    if not (CAPABILITY_HUB_LOADED and capability_hub):
+        raise HTTPException(status_code=503, detail="Capability hub not loaded")
+    return capability_hub
+
+
+@app.get("/api/capability/overview")
+async def capability_overview():
+    return _capability_or_503().overview()
+
+
+@app.get("/api/capability/self-test")
+async def capability_self_test(external: bool = False):
+    return _capability_or_503().self_test(include_external=external)
+
+
+@app.get("/api/profile")
+async def user_profile_get():
+    return _capability_or_503().get_profile()
+
+
+@app.post("/api/profile")
+async def user_profile_update(request: Request):
+    body = await request.json()
+    return _capability_or_503().update_profile(body)
+
+
+@app.get("/api/memory")
+async def memory_list(query: str = "", limit: int = 50):
+    return _capability_or_503().list_memory(query=query, limit=limit)
+
+
+@app.post("/api/memory")
+async def memory_add(request: Request):
+    body = await request.json()
+    try:
+        return _capability_or_503().add_memory(
+            str(body.get("content") or ""),
+            tags=body.get("tags") or [],
+            source=str(body.get("source") or "manual"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/habits/event")
+async def habit_event(request: Request):
+    body = await request.json()
+    try:
+        return _capability_or_503().record_habit(
+            str(body.get("name") or ""),
+            value=float(body.get("value") or 1),
+            unit=str(body.get("unit") or "count"),
+            note=str(body.get("note") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/briefing/daily")
+async def daily_briefing():
+    return _capability_or_503().daily_briefing()
+
+
+@app.get("/api/tasks")
+async def task_list(status: str = ""):
+    return _capability_or_503().list_tasks(status=status)
+
+
+@app.post("/api/tasks")
+async def task_create(request: Request):
+    body = await request.json()
+    try:
+        return _capability_or_503().create_task(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.patch("/api/tasks/{task_id}")
+async def task_update(task_id: str, request: Request):
+    body = await request.json()
+    return _capability_or_503().update_task(task_id, body)
+
+
+@app.get("/api/projects")
+async def project_list():
+    return _capability_or_503().list_projects()
+
+
+@app.post("/api/projects")
+async def project_create(request: Request):
+    body = await request.json()
+    try:
+        return _capability_or_503().create_project(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/productivity/meeting-summary")
+async def productivity_meeting_summary(request: Request):
+    body = await request.json()
+    try:
+        return _capability_or_503().summarize_meeting(str(body.get("transcript") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/productivity/email-draft")
+async def productivity_email_draft(request: Request):
+    return _capability_or_503().email_draft(await request.json())
+
+
+@app.post("/api/productivity/code-debug")
+async def productivity_code_debug(request: Request):
+    return _capability_or_503().code_debug(await request.json())
+
+
+@app.post("/api/productivity/file-analyze")
+async def productivity_file_analyze(request: Request):
+    body = await request.json()
+    try:
+        return _capability_or_503().analyze_file(str(body.get("path") or ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/realtime/weather")
+async def realtime_weather(location: str = "Istanbul"):
+    return _capability_or_503().weather(location)
+
+
+@app.get("/api/realtime/traffic")
+async def realtime_traffic(location: str = "Istanbul"):
+    return _capability_or_503().traffic(location)
+
+
+@app.get("/api/realtime/crypto")
+async def realtime_crypto(symbols: str = "bitcoin,ethereum", currency: str = "usd"):
+    return _capability_or_503().crypto_prices(symbols=symbols, currency=currency)
+
+
+@app.get("/api/realtime/stock")
+async def realtime_stock(symbol: str = "AAPL"):
+    return _capability_or_503().stock_quote(symbol)
+
+
+@app.get("/api/realtime/news")
+async def realtime_news(query: str = "", limit: int = 8):
+    return _capability_or_503().news(query=query, limit=limit)
+
+
+@app.get("/api/realtime/sports")
+async def realtime_sports(league: str = "nba"):
+    return _capability_or_503().sports(league)
+
+
+@app.get("/api/integrations/status")
+async def integrations_status():
+    return _capability_or_503().integration_status()
+
+
+@app.post("/api/integrations/config")
+async def integrations_config(request: Request):
+    return _capability_or_503().update_integrations(await request.json())
+
+
+@app.post("/api/integrations/webhook/test")
+async def integrations_webhook_test(request: Request):
+    body = await request.json()
+    try:
+        return _capability_or_503().webhook_test(str(body.get("url") or ""), payload=body.get("payload") or {})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/integrations/telegram/send")
+async def integrations_telegram_send(request: Request):
+    body = await request.json()
+    return _capability_or_503().telegram_send(
+        token=str(body.get("token") or ""),
+        chat_id=str(body.get("chat_id") or ""),
+        text=str(body.get("text") or ""),
+    )
+
+
+@app.post("/api/integrations/whatsapp/link")
+async def integrations_whatsapp_link(request: Request):
+    body = await request.json()
+    return _capability_or_503().whatsapp_link(phone=str(body.get("phone") or ""), text=str(body.get("text") or ""))
+
+
+@app.get("/api/wellness/summary")
+async def wellness_summary():
+    return _capability_or_503().wellness_summary()
+
+
+@app.post("/api/wellness/log/{kind}")
+async def wellness_log(kind: str, request: Request):
+    try:
+        return _capability_or_503().wellness_log(kind, await request.json())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/wellness/breathing")
+async def wellness_breathing(mode: str = "box"):
+    return _capability_or_503().breathing_plan(mode)
+
+
+@app.post("/api/speech/tone")
+async def speech_tone(request: Request):
+    body = await request.json()
+    return _capability_or_503().analyze_tone(str(body.get("text") or ""))
+
+
+@app.get("/api/media/recommend")
+async def media_recommend(kind: str = "music", mood: str = "focus"):
+    return _capability_or_503().media_recommend(kind, mood)
+
+
+@app.get("/api/media/game-strategy")
+async def media_game_strategy(game: str = "general", goal: str = "ranked"):
+    return _capability_or_503().game_strategy(game, goal)
+
+
+@app.post("/api/media/story")
+async def media_story(request: Request):
+    body = await request.json()
+    return _capability_or_503().story(str(body.get("prompt") or ""), str(body.get("genre") or "sci-fi"))
+
+
+@app.get("/api/media/trivia")
+async def media_trivia(category: str = "general", difficulty: str = "normal"):
+    return _capability_or_503().trivia(category, difficulty)
 
 
 @app.get("/api/settings")
@@ -461,6 +727,23 @@ async def api_settings_first_run_complete():
     if not SETTINGS_LOADED:
         return {"success": False, "error": "Settings store unavailable"}
     return {"success": True, "settings": mark_first_run_done()}
+
+
+@app.get("/api/chat/history")
+async def api_chat_history():
+    if not CHAT_HISTORY_LOADED:
+        return {"version": 1, "active_chat_id": "", "sessions": [], "error": "Chat history store unavailable"}
+    return load_chat_history()
+
+
+@app.post("/api/chat/history")
+async def api_chat_history_update(request: Request):
+    if not CHAT_HISTORY_LOADED:
+        return {"success": False, "error": "Chat history store unavailable"}
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Chat history payload must be an object")
+    return {"success": True, "history": save_chat_history(body)}
 
 
 # RAM Routes
@@ -851,11 +1134,12 @@ async def voice_status():
         voices = voice_engine.list_voices()
         return {
             "available": voice_engine.available(),
+            "recognition_available": voice_engine.recognition_available(),
             "turkish_available": any(v.get("turkish") for v in voices),
             "preferred_voice": voice_engine.preferred_voice_name(),
             "voices": voices,
         }
-    return {"available": False, "voices": []}
+    return {"available": False, "recognition_available": False, "voices": []}
 
 
 @app.post("/api/voice/speak")
@@ -875,6 +1159,157 @@ async def voice_speak(request: Request):
         return JSONResponse({"success": False, "error": str(e)}, status_code=422)
     except Exception as e:
         return JSONResponse({"success": False, "error": str(e)}, status_code=500)
+
+
+@app.post("/api/voice/listen")
+async def voice_listen(request: Request):
+    if not (MODULES_LOADED and voice_engine and voice_engine.recognition_available()):
+        return JSONResponse({"success": False, "text": "", "error": "Local microphone recognition not available"}, status_code=503)
+    body = await request.json()
+    timeout = body.get("timeout", 8)
+    try:
+        return await asyncio.to_thread(voice_engine.listen_once, timeout)
+    except Exception as e:
+        return JSONResponse({"success": False, "text": "", "error": str(e)}, status_code=500)
+
+
+def _stt_or_503():
+    if not (STT_LOADED and stt_service):
+        raise HTTPException(status_code=503, detail="STT service not available")
+    return stt_service
+
+
+@app.get("/api/stt/overview")
+async def stt_overview():
+    return _stt_or_503().overview()
+
+
+@app.get("/api/stt/hardware")
+async def stt_hardware():
+    return _stt_or_503().hardware.detect().to_dict()
+
+
+@app.get("/api/stt/recommendation")
+async def stt_recommendation(mode: str = "balanced"):
+    service = _stt_or_503()
+    hardware = service.hardware.detect()
+    return service.recommendations.recommend(hardware, mode)
+
+
+@app.get("/api/stt/catalog")
+async def stt_catalog(mode: str = "balanced"):
+    service = _stt_or_503()
+    return {"models": service.recommendations.catalog(service.hardware.detect(), mode)}
+
+
+@app.get("/api/stt/models")
+async def stt_models():
+    return {"models": _stt_or_503().models.list_models()}
+
+
+@app.delete("/api/stt/models/{model_id}")
+async def stt_model_delete(model_id: str):
+    return _stt_or_503().models.delete_model(model_id)
+
+
+@app.post("/api/stt/models/download")
+async def stt_model_download(request: Request):
+    body = await request.json()
+    model_id = str(body.get("model_id") or "").strip()
+    if not model_id:
+        engine = str(body.get("engine") or "").strip()
+        size = str(body.get("size") or "").strip()
+        model_id = f"{engine}:{size}"
+    try:
+        return {"success": True, "job": _stt_or_503().models.create_job(model_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/stt/downloads")
+async def stt_downloads():
+    return {"jobs": _stt_or_503().models.list_jobs()}
+
+
+@app.get("/api/stt/downloads/{job_id}")
+async def stt_download(job_id: str):
+    return _stt_or_503().models.get_job(job_id)
+
+
+@app.post("/api/stt/downloads/{job_id}/pause")
+async def stt_download_pause(job_id: str):
+    return {"success": True, "job": _stt_or_503().models.pause(job_id)}
+
+
+@app.post("/api/stt/downloads/{job_id}/resume")
+async def stt_download_resume(job_id: str):
+    return {"success": True, "job": _stt_or_503().models.resume(job_id)}
+
+
+@app.post("/api/stt/downloads/{job_id}/cancel")
+async def stt_download_cancel(job_id: str):
+    return {"success": True, "job": _stt_or_503().models.cancel(job_id)}
+
+
+@app.get("/api/stt/settings")
+async def stt_settings_get():
+    return _stt_or_503().settings.load().to_dict()
+
+
+@app.post("/api/stt/settings")
+async def stt_settings_update(request: Request):
+    body = await request.json()
+    return {"success": True, "settings": _stt_or_503().settings.save(body).to_dict()}
+
+
+@app.post("/api/stt/recommendation/apply")
+async def stt_recommendation_apply(request: Request):
+    body = await request.json()
+    service = _stt_or_503()
+    current = service.settings.load()
+    mode = str(body.get("mode") or current.transcription_mode)
+    rec = service.recommendations.recommend(service.hardware.detect(), mode)
+    settings = service.settings.save(
+        {
+            "selected_model": rec["model_id"],
+            "preferred_engine": rec["engine"],
+            "compute_device": rec["device"],
+            "transcription_mode": rec["performance_mode"],
+        }
+    )
+    return {"success": True, "settings": settings.to_dict(), "recommendation": rec}
+
+
+@app.post("/api/stt/runtime/load")
+async def stt_runtime_load():
+    service = _stt_or_503()
+    return {"success": True, "runtime": service.runtime.load(service.settings.load())}
+
+
+@app.post("/api/stt/runtime/unload")
+async def stt_runtime_unload():
+    return {"success": True, "runtime": _stt_or_503().runtime.unload()}
+
+
+@app.get("/api/stt/runtime/status")
+async def stt_runtime_status():
+    return _stt_or_503().runtime.status()
+
+
+@app.post("/api/stt/realtime/start")
+async def stt_realtime_start():
+    service = _stt_or_503()
+    return service.realtime.start(service.settings.load())
+
+
+@app.post("/api/stt/realtime/stop")
+async def stt_realtime_stop():
+    return _stt_or_503().realtime.stop()
+
+
+@app.get("/api/stt/realtime/status")
+async def stt_realtime_status():
+    return _stt_or_503().realtime.status.to_dict()
 
 
 # Firewall Routes
@@ -947,6 +1382,40 @@ async def ws_telemetry(websocket: WebSocket):
         print(f"[JARWIS-LINK] WebSocket error: {e}")
         if websocket in connected_clients:
             connected_clients.remove(websocket)
+
+
+@app.websocket("/ws/stt/realtime")
+async def ws_stt_realtime(websocket: WebSocket):
+    await websocket.accept()
+    if not (STT_LOADED and stt_service):
+        await websocket.send_json({"type": "error", "error": "STT service not available"})
+        await websocket.close()
+        return
+    queue = stt_service.realtime.add_client()
+    try:
+        while True:
+            receive_task = asyncio.create_task(websocket.receive_json())
+            send_task = asyncio.create_task(queue.get())
+            done, pending = await asyncio.wait({receive_task, send_task}, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            if receive_task in done:
+                message = receive_task.result()
+                command = str(message.get("command") or "").strip().lower()
+                if command == "start":
+                    result = stt_service.realtime.start(stt_service.settings.load())
+                    await websocket.send_json({"type": "command_result", "command": command, "result": result})
+                elif command == "stop":
+                    result = stt_service.realtime.stop()
+                    await websocket.send_json({"type": "command_result", "command": command, "result": result})
+                elif command == "status":
+                    await websocket.send_json({"type": "status", "status": stt_service.realtime.status.to_dict()})
+            if send_task in done:
+                await websocket.send_json(send_task.result())
+    except WebSocketDisconnect:
+        pass
+    finally:
+        stt_service.realtime.remove_client(queue)
 
 
 # ─── Single server entry (main.py thread + CLI) ───────────────────────────────

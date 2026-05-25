@@ -1,0 +1,11 @@
+{
+  "selected_model": "faster-whisper:small",
+  "preferred_engine": "faster-whisper",
+  "language": "tr",
+  "transcription_mode": "balanced",
+  "microphone_id": "",
+  "vad_sensitivity": 0.55,
+  "compute_device": "auto",
+  "cpu_threads": 0,
+  "whisper_cpp_binary": ""
+}

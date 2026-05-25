@@ -204,17 +204,41 @@ def start_wake_word_listener(callback):
         pythoncom.CoInitialize()
         try:
             class WakeEvents:
+                last_wake_at = 0.0
+                awaiting_command_until = 0.0
+
                 @staticmethod
-                def _wake():
-                    callback()
+                def _wake(phrase=""):
+                    callback(str(phrase or "").strip())
+
+                @staticmethod
+                def _extract_wake_phrase(text):
+                    lowered = text.lower()
+                    for word in ("jarvis", "jarwis", "carvis", "cervis"):
+                        idx = lowered.find(word)
+                        if idx >= 0:
+                            return text[idx + len(word):].strip(" \t\r\n,.;:!?-")
+                    return None
 
                 def OnRecognition(self, StreamNumber, StreamPosition, RecognitionType, Result):
                     try:
                         text = str(Result.PhraseInfo.GetText() or "").lower()
                     except Exception:
                         text = ""
-                    if any(word in text for word in ("jarvis", "jarwis", "carvis", "cervis")):
-                        WakeEvents._wake()
+                    if not text:
+                        return
+                    now = time.time()
+                    phrase = WakeEvents._extract_wake_phrase(text)
+                    if phrase is not None:
+                        if now - WakeEvents.last_wake_at < 1.5:
+                            return
+                        WakeEvents.last_wake_at = now
+                        WakeEvents.awaiting_command_until = now + 8.0 if not phrase else 0.0
+                        WakeEvents._wake(phrase)
+                        return
+                    if WakeEvents.awaiting_command_until and now <= WakeEvents.awaiting_command_until:
+                        WakeEvents.awaiting_command_until = 0.0
+                        WakeEvents._wake(text.strip(" \t\r\n,.;:!?-"))
 
             context = win32com.client.DispatchWithEvents("SAPI.SpSharedRecoContext", WakeEvents)
             grammar = context.CreateGrammar()
@@ -259,10 +283,11 @@ def main():
     from PyQt6.QtCore import QUrl, QTimer, pyqtSignal
     from PyQt6.QtGui import QAction
     from PyQt6.QtWebEngineWidgets import QWebEngineView
-    from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEngineSettings
+    from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 
     class JarwisApp(QMainWindow):
         reveal_requested = pyqtSignal()
+        wake_phrase_requested = pyqtSignal(str)
 
         def __init__(self):
             super().__init__()
@@ -272,6 +297,7 @@ def main():
             self._allow_quit = False
             self._tray_notice_shown = False
             self.reveal_requested.connect(self.reveal)
+            self.wake_phrase_requested.connect(self.handle_wake_phrase)
 
             central = QWidget()
             self.setCentralWidget(central)
@@ -296,9 +322,22 @@ def main():
             )
 
             self.browser = QWebEngineView()
+            self.browser.page().featurePermissionRequested.connect(self.handle_feature_permission)
             layout.addWidget(self.browser)
             self.browser.setUrl(QUrl(LOCAL_URL))
             self._setup_tray()
+
+        def handle_feature_permission(self, security_origin, feature):
+            audio_features = {
+                QWebEnginePage.Feature.MediaAudioCapture,
+                QWebEnginePage.Feature.MediaAudioVideoCapture,
+            }
+            if feature in audio_features:
+                self.browser.page().setFeaturePermission(
+                    security_origin,
+                    feature,
+                    QWebEnginePage.PermissionPolicy.PermissionGrantedByUser,
+                )
 
         def _setup_tray(self):
             self.tray = None
@@ -327,6 +366,12 @@ def main():
             self.raise_()
             self.activateWindow()
 
+        def handle_wake_phrase(self, phrase):
+            self.reveal()
+            payload = json.dumps(str(phrase or ""))
+            script = f"window.jarwisHandleWakePhrase && window.jarwisHandleWakePhrase({payload});"
+            QTimer.singleShot(250, lambda: self.browser.page().runJavaScript(script))
+
         def quit_from_tray(self):
             self._allow_quit = True
             QApplication.quit()
@@ -354,7 +399,7 @@ def main():
     window = JarwisApp()
     window.show()
     start_global_hotkey(window.reveal_requested.emit)
-    start_wake_word_listener(window.reveal_requested.emit)
+    start_wake_word_listener(window.wake_phrase_requested.emit)
 
     if not wait_for_server(timeout=5):
         QTimer.singleShot(2000, lambda: window.browser.setUrl(QUrl(LOCAL_URL)))

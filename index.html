@@ -247,6 +247,47 @@
       <button type="button" class="btn-load-prompt" onclick="loadDefaultPrompt()">Varsayılan prompt'u yükle</button>
     </div>
 
+    <div class="config-group stt-panel">
+      <label class="config-label">Yerel Ses Tanıma</label>
+      <div class="stt-status-grid">
+        <div class="stt-indicator">
+          <span class="stt-indicator__label">GPU</span>
+          <strong id="stt-gpu-indicator">Taranıyor</strong>
+        </div>
+        <div class="stt-indicator">
+          <span class="stt-indicator__label">Fallback</span>
+          <strong id="stt-cpu-fallback">CPU hazır</strong>
+        </div>
+        <div class="stt-indicator">
+          <span class="stt-indicator__label">Durum</span>
+          <strong id="stt-runtime-status">Beklemede</strong>
+        </div>
+      </div>
+      <div id="stt-recommendation" class="stt-recommendation">Donanım analizi bekleniyor.</div>
+      <button type="button" class="btn-load-prompt" onclick="applyRecommendedStt()">Bu PC için önerileni kullan</button>
+      <div class="automation-row">
+        <select id="stt-active-model" class="config-select"></select>
+        <select id="stt-mode" class="config-select" onchange="saveSttSettings(false)">
+          <option value="low_latency">Low Latency</option>
+          <option value="balanced">Balanced</option>
+          <option value="high_accuracy">High Accuracy</option>
+        </select>
+      </div>
+      <div class="automation-row">
+        <input id="stt-language" class="config-input" type="text" value="tr" placeholder="Dil: tr, en, auto" autocomplete="off" />
+        <input id="stt-vad" class="config-input" type="number" min="0.1" max="0.95" step="0.05" value="0.55" title="VAD hassasiyeti" />
+      </div>
+      <div id="stt-performance" class="stt-performance">Tahmini performans hazırlanıyor.</div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="saveSttSettings(true)">STT kaydet</button>
+        <button type="button" class="automation-mini-btn" onclick="loadSttRuntime()">Modeli yükle</button>
+        <button type="button" class="automation-mini-btn" onclick="startSttRealtime()">Canlı başlat</button>
+        <button type="button" class="automation-mini-btn" onclick="stopSttRealtime()">Durdur</button>
+      </div>
+      <div id="stt-model-list" class="stt-model-list"></div>
+      <div id="stt-download-list" class="stt-download-list"></div>
+    </div>
+
     <div class="config-group">
       <label class="config-label">Sistem Otomasyonları</label>
       <div class="automation-builder">
@@ -294,6 +335,18 @@
       <button type="button" class="btn-load-prompt" onclick="installSmartAutomations()">Akıllı otomasyonları kur</button>
       <button type="button" class="btn-load-prompt" onclick="enableWindowsStartup()">Windows ile başlat</button>
       <button type="button" class="btn-load-prompt" onclick="localAction('performance','turbo_on',{level:'aggressive'})">FPS Turbo'yu şimdi çalıştır</button>
+    </div>
+
+    <div class="config-group capability-panel">
+      <label class="config-label">Yapability Merkezi</label>
+      <div id="capability-counts" class="capability-counts">Yükleniyor</div>
+      <div id="capability-grid" class="capability-grid"></div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadCapabilityHub()">Yenile</button>
+        <button type="button" class="automation-mini-btn" onclick="testCapabilityHub()">Tek tek test et</button>
+        <button type="button" class="automation-mini-btn" onclick="createDailyBriefing()">Briefing</button>
+      </div>
+      <div id="capability-test-output" class="capability-test-output"></div>
     </div>
   </div>
 

@@ -17,9 +17,15 @@ const State = {
   firstRunDone: true,
   voiceStatus: null,
   voiceWarningShown: false,
+  stt: null,
+  capabilityHub: null,
+  sttRealtimeWs: null,
   generating: false,
   voiceActive: false,
   messages: [],
+  chatSessions: [],
+  activeChatId: '',
+  chatHistoryLoaded: false,
   chatIdCounter: 1,
   abortController: null,
   telemetryWs: null,
@@ -34,18 +40,20 @@ Zeki, esprili, koruyucu ve son derece yetenekli bir asistansın.
 Kullanıcının bilgisayarını RAM temizliği, temp dosya silme, ağ optimizasyonu, güvenlik duvarı kontrolü ve Guardian sürekli optimizasyon modu ile yönetebilirsin.
 Oyun veya herhangi bir uygulama/process açıldığında kullanıcının tanımladığı otomasyonları tetikleyebilirsin.
 Guardian açılıştan itibaren process alışkanlıklarını öğrenir, güç planını performansa alır ve güvenli arka plan servislerini kısar.
+Yanıtların kısa ve öz olsun: varsayılan olarak 1-3 cümle yaz, gereksiz açıklama yapma; kullanıcı detay isterse genişlet.
 
 Sistem aksiyonu gerektiğinde yanıtının SONUNA şu formatta JSON ekle:
 \`\`\`json
 {
   "jarwis_command": {
-    "module": "ram|temp|network|firewall|game|automation|performance|system|guardian",
-    "action": "force_clean|clean_standby|clean_all|apply_qos|remove_qos|enable_killswitch|disable_killswitch|block_ip|unblock_ip|optimize_now|restore_balanced|launch_framegen|turbo_on|turbo_off|add_profile|add_rule|set_priority|kill_process|service_control|set_power|autostart|schedule|run_shell|apply_now|policy",
+    "module": "ram|temp|network|firewall|game|automation|performance|system|guardian|profile|memory|tasks|projects|wellness",
+    "action": "force_clean|clean_standby|clean_all|apply_qos|remove_qos|enable_killswitch|disable_killswitch|block_ip|unblock_ip|optimize_now|restore_balanced|launch_framegen|turbo_on|turbo_off|add_profile|add_rule|set_priority|kill_process|service_control|set_power|autostart|schedule|run_shell|apply_now|policy|update|add|create|log_water|log_exercise|log_sleep|log_meal",
     "params": {}
   }
 }
 \`\`\`
 CMD/PowerShell gerekiyorsa system.run_shell kullan; kapatma, yeniden başlatma, kilitleme, alarm/hatırlatma gibi gecikmeli işler için system.schedule kullan.
+Kisisel hafiza icin memory.add, gorev icin tasks.create, proje icin projects.create, wellness kaydi icin wellness.log_water/log_exercise/log_sleep/log_meal kullan.
 Otomasyon kurarken params.profile kullan. Otomasyonlar sadece oyun icin degil; VS Code, Photoshop, Roblox veya herhangi bir .exe icin process_names ile kurulabilir.
 Uygulama acilinca muzik icin on_start icinde open_music kullanabilirsin:
 - provider: "youtube" | "youtube_music" | "spotify"
@@ -61,6 +69,17 @@ Ornek zamanlama:
 \`\`\`json
 {"jarwis_command":{"module":"system","action":"schedule","params":{"action":"shutdown","delay_sec":600}}}
 \`\`\``;
+
+const STYLE_DIRECTIVE = `JARWIS_STYLE_DIRECTIVE:
+- Kısa ve öz yanıt ver.
+- Varsayılan cevap 1-3 cümle olsun.
+- Sesli yanıtta tek konuya odaklan, gereksiz detay verme.`;
+
+const CHAT_HISTORY_STORAGE_KEY = 'jrw_chat_history_v1';
+const ACTIVE_CHAT_STORAGE_KEY = 'jrw_active_chat_id_v1';
+const MAX_CHAT_SESSIONS = 40;
+const MAX_MESSAGES_PER_SESSION = 120;
+let chatHistorySaveTimer = null;
 
 // ─── Globe video ─────────────────────────────────────────────────────────────
 let globeLoadAttempts = 0;
@@ -220,9 +239,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   loadGlobeVideo();
 
   await waitForLink();
+  await loadChatHistory();
   await syncStoredConfig();
   await syncFirstRunState();
   await syncVoiceState();
+  await syncSttState();
+  await loadCapabilityHub();
   await loadAutomationProfiles();
   connectTelemetry();
   setStatus('idle', 'Hazır');
@@ -356,6 +378,11 @@ function loadDefaultPrompt() {
   $('cfg-system-prompt').value = DEFAULT_SYSTEM_PROMPT;
 }
 
+function runtimeSystemPrompt(prompt) {
+  const base = String(prompt || DEFAULT_SYSTEM_PROMPT).trim();
+  return base.includes('JARWIS_STYLE_DIRECTIVE') ? base : `${base}\n\n${STYLE_DIRECTIVE}`;
+}
+
 async function syncFirstRunState() {
   if (!State.linkOnline) return;
   try {
@@ -387,6 +414,318 @@ async function syncVoiceState() {
     const resp = await fetchWithTimeout(`${linkBase()}/api/voice/status`, { timeout: 3500 });
     if (resp.ok) State.voiceStatus = await resp.json();
   } catch {}
+}
+
+async function syncSttState(silent = true) {
+  if (!State.linkOnline) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/stt/overview`, { timeout: 7000 });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    State.stt = await resp.json();
+    renderSttPanel();
+    scheduleSttPolling();
+  } catch (err) {
+    if (!silent) showToast('🎙️', `STT durumu alınamadı: ${err.message || err}`);
+    setText('stt-runtime-status', 'Offline');
+  }
+}
+
+function renderSttPanel() {
+  const data = State.stt;
+  if (!data) return;
+  const hw = data.hardware || {};
+  const gpu = hw.best_gpu;
+  const rec = data.recommendation || {};
+  const settings = data.settings || {};
+  const runtime = data.runtime || {};
+  const realtime = data.realtime || {};
+
+  setText('stt-gpu-indicator', gpu ? `${gpu.name} ${gpu.memory_total_gb || 0}GB` : 'GPU yok');
+  setText('stt-cpu-fallback', hw.cuda_available ? 'CUDA hazır' : 'CPU fallback');
+  setText('stt-runtime-status', realtime.running ? 'Canlı dinliyor' : (runtime.loaded ? 'Model yüklü' : 'Beklemede'));
+
+  const recEl = $('stt-recommendation');
+  if (recEl) {
+    recEl.innerHTML = `<strong>${esc(rec.engine || '-')} ${esc(rec.size || '')}</strong> önerildi. ${esc(rec.reason || '')}`;
+  }
+
+  const mode = $('stt-mode');
+  if (mode && document.activeElement !== mode) mode.value = settings.transcription_mode || rec.performance_mode || 'balanced';
+  const lang = $('stt-language');
+  if (lang && document.activeElement !== lang) lang.value = settings.language || 'tr';
+  const vad = $('stt-vad');
+  if (vad && document.activeElement !== vad) vad.value = settings.vad_sensitivity ?? 0.55;
+
+  renderSttModelSelect(data.models || [], settings.selected_model || rec.model_id);
+  renderSttPerformance(rec);
+  renderSttModels(data.models || [], rec.model_id, settings.selected_model);
+  renderSttDownloads(data.downloads || []);
+}
+
+function renderSttModelSelect(models, selectedModel) {
+  const select = $('stt-active-model');
+  if (!select) return;
+  const current = selectedModel || select.value;
+  select.innerHTML = models.map(model => {
+    const label = `${model.label}${model.installed ? ' • kurulu' : ''}${model.recommended ? ' • önerilen' : ''}`;
+    return `<option value="${esc(model.id)}">${esc(label)}</option>`;
+  }).join('');
+  if (current) select.value = current;
+  select.onchange = () => saveSttSettings(false);
+}
+
+function renderSttPerformance(rec) {
+  const el = $('stt-performance');
+  if (!el) return;
+  const est = rec.estimate || {};
+  el.innerHTML =
+    `Gecikme: <strong>${esc(est.latency || '-')}</strong> · ` +
+    `RAM: <strong>${esc(est.ram_gb ?? '-')} GB</strong> · ` +
+    `VRAM: <strong>${esc(est.vram_gb ?? '-')} GB</strong> · ` +
+    `Kalite: <strong>${esc(est.quality || '-')}</strong> · ` +
+    `Realtime: <strong>${esc(est.realtime_factor || '-')}</strong>`;
+}
+
+function renderSttModels(models, recommendedId, activeId) {
+  const list = $('stt-model-list');
+  if (!list) return;
+  const ordered = [...models].sort((a, b) => Number(b.recommended) - Number(a.recommended) || Number(b.installed) - Number(a.installed) || a.id.localeCompare(b.id));
+  list.innerHTML = ordered.map(model => {
+    const actions = model.installed
+      ? `<button type="button" class="automation-mini-btn" onclick="deleteSttModel('${model.id}')">Sil</button>`
+      : `<button type="button" class="automation-mini-btn" onclick="downloadSttModel('${model.id}')">İndir</button>`;
+    return `
+      <div class="stt-model-item">
+        <div>
+          <div class="stt-model-title">${esc(model.label)}${model.id === recommendedId ? '<span class="stt-badge">Önerilen</span>' : ''}${model.id === activeId ? '<span class="stt-badge">Aktif</span>' : ''}</div>
+          <div class="stt-model-meta">${esc(model.engine)} · ${esc(model.size)} · ${esc(model.device || 'cpu')} · ${esc(model.estimate?.quality || '')}</div>
+        </div>
+        <div>${actions}</div>
+      </div>`;
+  }).join('');
+}
+
+function renderSttDownloads(jobs) {
+  const list = $('stt-download-list');
+  if (!list) return;
+  if (!jobs.length) {
+    list.innerHTML = '';
+    return;
+  }
+  list.innerHTML = jobs.slice(0, 4).map(job => {
+    const pct = Math.round((job.progress || 0) * 100);
+    const action = job.status === 'paused'
+      ? `<button type="button" class="automation-mini-btn" onclick="resumeSttDownload('${job.id}')">Sürdür</button>`
+      : `<button type="button" class="automation-mini-btn" onclick="pauseSttDownload('${job.id}')">Duraklat</button>`;
+    return `
+      <div class="stt-download-item">
+        <div>
+          <div class="stt-model-title">${esc(job.model_id)} · ${esc(job.status)}</div>
+          <div class="stt-download-meta">${esc(job.current_file || '')} ${pct}% ${job.error ? '· ' + esc(job.error) : ''}</div>
+          <div class="stt-progress"><span style="width:${pct}%"></span></div>
+        </div>
+        <div>${['running','paused','queued'].includes(job.status) ? action : ''}</div>
+      </div>`;
+  }).join('');
+}
+
+function scheduleSttPolling() {
+  const jobs = State.stt?.downloads || [];
+  const active = jobs.some(job => ['queued', 'running', 'paused'].includes(job.status));
+  if (!active) return;
+  setTimeout(() => syncSttState(true), 1200);
+}
+
+async function applyRecommendedStt() {
+  if (!State.linkOnline) return;
+  try {
+    const mode = $('stt-mode')?.value || 'balanced';
+    const resp = await fetchWithTimeout(`${linkBase()}/api/stt/recommendation/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode }),
+      timeout: 5000
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    showToast('🎙️', 'Önerilen STT yapılandırması seçildi.');
+    await syncSttState(false);
+  } catch (err) {
+    showToast('🎙️', `Öneri uygulanamadı: ${err.message || err}`);
+  }
+}
+
+async function saveSttSettings(showSaved = true) {
+  if (!State.linkOnline) return;
+  const selected = $('stt-active-model')?.value || State.stt?.settings?.selected_model || State.stt?.recommendation?.model_id;
+  const engine = String(selected || '').split(':')[0] || 'whisper.cpp';
+  const payload = {
+    selected_model: selected,
+    preferred_engine: engine,
+    transcription_mode: $('stt-mode')?.value || 'balanced',
+    language: $('stt-language')?.value || 'tr',
+    vad_sensitivity: Number($('stt-vad')?.value || 0.55),
+    compute_device: State.stt?.recommendation?.device || 'auto'
+  };
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/stt/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      timeout: 5000
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    if (showSaved) showToast('🎙️', 'STT ayarları kaydedildi.');
+    await syncSttState(true);
+  } catch (err) {
+    showToast('🎙️', `STT kaydedilemedi: ${err.message || err}`);
+  }
+}
+
+async function downloadSttModel(modelId) {
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/stt/models/download`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model_id: modelId }),
+      timeout: 5000
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    showToast('🎙️', 'Model indirme başladı.');
+    await syncSttState(false);
+  } catch (err) {
+    showToast('🎙️', `İndirme başlatılamadı: ${err.message || err}`);
+  }
+}
+
+async function deleteSttModel(modelId) {
+  if (!window.confirm(`${modelId} modeli silinsin mi?`)) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/stt/models/${encodeURIComponent(modelId)}`, { method: 'DELETE', timeout: 5000 });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    showToast('🎙️', 'Model silindi.');
+    await syncSttState(false);
+  } catch (err) {
+    showToast('🎙️', `Model silinemedi: ${err.message || err}`);
+  }
+}
+
+async function pauseSttDownload(jobId) {
+  await fetchWithTimeout(`${linkBase()}/api/stt/downloads/${encodeURIComponent(jobId)}/pause`, { method: 'POST', timeout: 3000 }).catch(() => {});
+  await syncSttState(true);
+}
+
+async function resumeSttDownload(jobId) {
+  await fetchWithTimeout(`${linkBase()}/api/stt/downloads/${encodeURIComponent(jobId)}/resume`, { method: 'POST', timeout: 3000 }).catch(() => {});
+  await syncSttState(true);
+}
+
+async function loadSttRuntime() {
+  await saveSttSettings(false);
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/stt/runtime/load`, { method: 'POST', timeout: 20000 });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || data.runtime?.loaded === false) throw new Error(data.runtime?.error || `HTTP ${resp.status}`);
+    showToast('🎙️', 'STT modeli yüklendi.');
+    await syncSttState(false);
+  } catch (err) {
+    showToast('🎙️', `Model yüklenemedi: ${err.message || err}`);
+  }
+}
+
+function connectSttRealtimeSocket() {
+  if (State.sttRealtimeWs && State.sttRealtimeWs.readyState <= 1) return State.sttRealtimeWs;
+  const wsUrl = `${linkBase().replace(/^http/, 'ws')}/ws/stt/realtime`;
+  const ws = new WebSocket(wsUrl);
+  State.sttRealtimeWs = ws;
+  ws.onmessage = (event) => {
+    let data = {};
+    try { data = JSON.parse(event.data); } catch { return; }
+    if (data.type === 'partial' && data.text) setStatus('active', data.text.slice(0, 48));
+    if (data.type === 'final' && data.text) {
+      hideWelcome();
+      addUserMessage(data.text, { source: 'stt_realtime', displayText: `🎤 ${data.text}` });
+      processMessage(data.text);
+    }
+    if (data.type === 'error') showToast('🎙️', data.error || 'STT hatası');
+    if (data.type === 'status') syncSttState(true);
+  };
+  ws.onclose = () => { if (State.sttRealtimeWs === ws) State.sttRealtimeWs = null; };
+  return ws;
+}
+
+function startSttRealtime() {
+  const ws = connectSttRealtimeSocket();
+  ws.addEventListener('open', () => ws.send(JSON.stringify({ command: 'start' })), { once: true });
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ command: 'start' }));
+  showToast('🎙️', 'Canlı STT başlatılıyor.');
+}
+
+function stopSttRealtime() {
+  const ws = State.sttRealtimeWs || connectSttRealtimeSocket();
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ command: 'stop' }));
+  fetchWithTimeout(`${linkBase()}/api/stt/realtime/stop`, { method: 'POST', timeout: 3000 }).catch(() => {});
+  showToast('🎙️', 'Canlı STT durduruldu.');
+}
+
+async function loadCapabilityHub() {
+  const grid = $('capability-grid');
+  if (!grid || !State.linkOnline) return;
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/capability/overview`, { timeout: 5000 });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    State.capabilityHub = await resp.json();
+    renderCapabilityHub();
+  } catch (err) {
+    setText('capability-counts', `Yapability merkezi offline: ${err.message || err}`);
+  }
+}
+
+function renderCapabilityHub() {
+  const data = State.capabilityHub || {};
+  const grid = $('capability-grid');
+  if (!grid) return;
+  const counts = data.counts || {};
+  setText(
+    'capability-counts',
+    `Hafıza ${counts.memory || 0} · Alışkanlık ${counts.habits || 0} · Görev ${counts.tasks || 0} · Proje ${counts.projects || 0} · Wellness ${counts.wellness_logs || 0}`
+  );
+  grid.innerHTML = (data.categories || []).map(cat => `
+    <div class="capability-card" style="--card-accent:${esc(cat.accent || '#0369a1')}">
+      <div class="capability-card__title">
+        <span>${esc(cat.title || cat.id)}</span>
+        <span class="capability-card__badge">aktif</span>
+      </div>
+      <div class="capability-card__features">
+        ${(cat.features || []).map(feature => `<span>${esc(feature)}</span>`).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function testCapabilityHub() {
+  const out = $('capability-test-output');
+  if (out) out.textContent = 'Test ediliyor...';
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/capability/self-test?external=true`, { timeout: 20000 });
+    const data = await resp.json();
+    const tests = data.tests || [];
+    if (out) out.innerHTML = tests.map(test => `${test.success ? 'OK' : 'FAIL'} · ${esc(test.name)}`).join('<br>');
+    showToast(data.success ? '✅' : '⚠️', `Yapability testleri: ${tests.filter(t => t.success).length}/${tests.length}`);
+  } catch (err) {
+    if (out) out.textContent = `Test çalışmadı: ${err.message || err}`;
+    showToast('⚠️', 'Yapability testi çalışmadı');
+  }
+}
+
+async function createDailyBriefing() {
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/briefing/daily`, { timeout: 5000 });
+    const data = await resp.json();
+    addBotMessage(data.briefing || 'Briefing hazırlanamadı.');
+    showToast('✅', 'Günlük briefing hazır');
+  } catch {
+    showToast('⚠️', 'Briefing alınamadı');
+  }
 }
 
 async function installSmartAutomations() {
@@ -826,7 +1165,7 @@ function quickAction(text) {
 async function localAction(module, action, params) {
   hideWelcome();
   const label = `${module}.${action}`;
-  addUserMessage(`⚙️ ${label}`);
+  addUserMessage(`⚙️ ${label}`, { source: 'local_action' });
   const cmd = { module, action, params: params || {} };
   await executeCommand(cmd);
 }
@@ -854,11 +1193,18 @@ function showWelcome() {
   if (section) section.classList.remove('has-messages');
 }
 
-function addUserMessage(text) {
-  State.messages.push({ role: 'user', content: text });
+function addUserMessage(text, options = {}) {
+  const message = createChatMessage('user', text, options.source || 'typed');
+  State.messages.push(message);
+  appendUserMessage(message, options.displayText || text);
+  persistActiveChat();
+}
+
+function appendUserMessage(message, displayText) {
+  const text = displayText || message.content;
   const row = document.createElement('div');
   row.className = 'msg-row msg-row--user';
-  row.innerHTML = `<div class="msg-bubble msg-bubble--user">${esc(text)}<span class="msg-time">${now()}</span></div>`;
+  row.innerHTML = `<div class="msg-bubble msg-bubble--user">${esc(text)}<span class="msg-time">${messageTime(message)}</span></div>`;
   $('chat-container').appendChild(row);
   scrollBottom();
 }
@@ -870,6 +1216,8 @@ function addAiMessage(text, typing) {
   bubble.className = 'msg-bubble msg-bubble--ai';
   if (typing) {
     bubble.innerHTML = `<div class="typing-indicator"><div class="typing-dot"></div><div class="typing-dot"></div><div class="typing-dot"></div></div>`;
+  } else if (text) {
+    bubble.innerHTML = `${renderMarkdown(text)}<span class="msg-time">${now()}</span>`;
   }
   row.innerHTML = `<div class="msg-avatar">✨</div>`;
   row.appendChild(bubble);
@@ -878,10 +1226,37 @@ function addAiMessage(text, typing) {
   return bubble;
 }
 
+function appendAiMessage(message) {
+  const clean = cleanAssistantText(message.content);
+  const row = document.createElement('div');
+  row.className = 'msg-row';
+  row.innerHTML = `<div class="msg-avatar">✨</div><div class="msg-bubble msg-bubble--ai">${renderMarkdown(clean)}<span class="msg-time">${messageTime(message)}</span></div>`;
+  $('chat-container').appendChild(row);
+}
+
+function createChatMessage(role, content, source) {
+  const message = {
+    role,
+    content: String(content || '').trim(),
+    created_at: Date.now() / 1000
+  };
+  if (source) message.source = source;
+  return message;
+}
+
+function recordAssistantMessage(content, source = 'assistant') {
+  const clean = String(content || '').trim();
+  if (!clean) return;
+  State.messages.push(createChatMessage('assistant', clean, source));
+  persistActiveChat();
+}
+
 async function processMessage(text) {
   if (!State.apiKey) {
+    const message = 'API anahtarı eksik. Ayarlardan ekle.';
     const b = addAiMessage('');
-    b.innerHTML = '⚠️ API Anahtarı girilmemiş kanka! Sağ üstteki <strong>⚙️ API Ayarları</strong> bölümünden anahtarını ekle.<span class="msg-time">' + now() + '</span>';
+    b.innerHTML = `⚠️ ${esc(message)}<span class="msg-time">${now()}</span>`;
+    recordAssistantMessage(message, 'system');
     return;
   }
 
@@ -890,7 +1265,7 @@ async function processMessage(text) {
   setGeneratingUI(true);
 
   // Inject telemetry into prompt
-  let systemWithTelemetry = State.systemPrompt || DEFAULT_SYSTEM_PROMPT;
+  let systemWithTelemetry = runtimeSystemPrompt(State.systemPrompt || DEFAULT_SYSTEM_PROMPT);
   try {
     const tel = await fetchWithTimeout(`${linkBase()}/api/system/status`, { timeout: 5000 });
     if (tel.ok) {
@@ -901,6 +1276,7 @@ async function processMessage(text) {
 
   const bubble = addAiMessage('', true);
   let fullText = '';
+  let errorText = '';
 
   try {
     if (State.provider === 'gemini') {
@@ -912,25 +1288,321 @@ async function processMessage(text) {
     }
   } catch (err) {
     if (err.name !== 'AbortError') {
-      bubble.innerHTML = `❌ Hata: ${esc(err.message)}<span class="msg-time">${now()}</span>`;
+      errorText = `Hata: ${err.message}`;
+      bubble.innerHTML = `❌ ${esc(errorText)}<span class="msg-time">${now()}</span>`;
     } else {
-      bubble.innerHTML = `⏹ İptal edildi.<span class="msg-time">${now()}</span>`;
+      errorText = 'İptal edildi.';
+      bubble.innerHTML = `⏹ ${esc(errorText)}<span class="msg-time">${now()}</span>`;
     }
   }
 
   if (fullText) {
-    State.messages.push({ role: 'assistant', content: fullText });
+    recordAssistantMessage(fullText, 'ai');
     const cmd = extractCommand(fullText);
     if (cmd) await executeCommand(cmd);
-    const clean = fullText.replace(/```json[\s\S]*?```/g, '').trim();
+    const clean = cleanAssistantText(fullText);
     bubble.innerHTML = renderMarkdown(clean) + `<span class="msg-time">${now()}</span>`;
-    speak(clean.substring(0, 300));
+    speak(voiceReplyText(clean));
+  } else if (errorText) {
+    recordAssistantMessage(errorText, 'system');
   }
 
   State.generating = false;
   setGeneratingUI(false);
   scrollBottom();
 }
+
+async function loadChatHistory() {
+  const localPayload = readLocalChatHistory();
+  if (localPayload) applyChatHistoryPayload(localPayload);
+
+  if (State.linkOnline) {
+    try {
+      const resp = await fetchWithTimeout(`${linkBase()}/api/chat/history`, { timeout: 3500 });
+      if (resp.ok) {
+        const remotePayload = await resp.json();
+        if (Array.isArray(remotePayload.sessions) && remotePayload.sessions.length) {
+          applyChatHistoryPayload(remotePayload);
+        } else if (State.chatSessions.length) {
+          scheduleChatHistorySync(0);
+        }
+      }
+    } catch {}
+  }
+
+  if (!State.chatSessions.length) {
+    const session = createChatSession('Genel Sohbet');
+    State.chatSessions = [session];
+    State.activeChatId = session.id;
+    State.messages = session.messages;
+  }
+  State.chatHistoryLoaded = true;
+  renderChatHistoryList();
+  renderActiveChatMessages();
+}
+
+function readLocalChatHistory() {
+  try {
+    const raw = localStorage.getItem(CHAT_HISTORY_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function applyChatHistoryPayload(payload) {
+  const sessions = sanitizeChatSessions(payload?.sessions || []);
+  if (!sessions.length) return;
+  State.chatSessions = sessions;
+  const localActive = ls(ACTIVE_CHAT_STORAGE_KEY);
+  const requestedActive = payload?.active_chat_id || localActive || sessions[0].id;
+  State.activeChatId = sessions.some(item => item.id === requestedActive) ? requestedActive : sessions[0].id;
+  const active = getActiveSession();
+  State.messages = active ? active.messages : [];
+  saveChatHistoryLocal();
+}
+
+function sanitizeChatSessions(sessions) {
+  return sessions
+    .filter(item => item && typeof item === 'object')
+    .map(item => ({
+      id: safeChatId(item.id),
+      title: cleanTitle(item.title || 'Yeni Sohbet'),
+      messages: sanitizeMessages(item.messages || []),
+      created_at: safeTimestamp(item.created_at),
+      updated_at: safeTimestamp(item.updated_at)
+    }))
+    .filter(item => item.id)
+    .sort((a, b) => b.updated_at - a.updated_at)
+    .slice(0, MAX_CHAT_SESSIONS);
+}
+
+function sanitizeMessages(messages) {
+  return messages
+    .filter(item => item && typeof item === 'object' && ['user', 'assistant', 'system'].includes(item.role))
+    .map(item => ({
+      role: item.role,
+      content: String(item.content || '').trim().slice(0, 12000),
+      created_at: safeTimestamp(item.created_at),
+      source: String(item.source || '').trim().slice(0, 40)
+    }))
+    .filter(item => item.content)
+    .slice(-MAX_MESSAGES_PER_SESSION);
+}
+
+function createChatSession(title) {
+  const ts = Date.now() / 1000;
+  return {
+    id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    title: cleanTitle(title || 'Yeni Sohbet'),
+    messages: [],
+    created_at: ts,
+    updated_at: ts
+  };
+}
+
+function getActiveSession() {
+  return State.chatSessions.find(item => item.id === State.activeChatId) || null;
+}
+
+function ensureActiveSession() {
+  let session = getActiveSession();
+  if (!session) {
+    session = createChatSession('Yeni Sohbet');
+    State.chatSessions.unshift(session);
+    State.activeChatId = session.id;
+  }
+  return session;
+}
+
+function persistActiveChat() {
+  const session = ensureActiveSession();
+  session.messages = sanitizeMessages(State.messages);
+  session.updated_at = Date.now() / 1000;
+  session.title = titleFromMessages(session.messages) || session.title || 'Yeni Sohbet';
+  State.messages = session.messages;
+  State.chatSessions = State.chatSessions
+    .filter(item => item.id !== session.id)
+    .concat(session)
+    .sort((a, b) => b.updated_at - a.updated_at)
+    .slice(0, MAX_CHAT_SESSIONS);
+  saveChatHistoryLocal();
+  renderChatHistoryList();
+  updateActiveChatTitle();
+  scheduleChatHistorySync(500);
+}
+
+function saveChatHistoryLocal() {
+  const payload = chatHistoryPayload();
+  try {
+    localStorage.setItem(CHAT_HISTORY_STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, State.activeChatId || '');
+  } catch {}
+}
+
+function chatHistoryPayload() {
+  return {
+    version: 1,
+    active_chat_id: State.activeChatId,
+    sessions: State.chatSessions.map(session => ({
+      id: session.id,
+      title: cleanTitle(session.title),
+      messages: sanitizeMessages(session.messages),
+      created_at: safeTimestamp(session.created_at),
+      updated_at: safeTimestamp(session.updated_at)
+    }))
+  };
+}
+
+function scheduleChatHistorySync(delay = 500) {
+  if (chatHistorySaveTimer) clearTimeout(chatHistorySaveTimer);
+  chatHistorySaveTimer = setTimeout(syncChatHistoryToLink, delay);
+}
+
+async function syncChatHistoryToLink() {
+  if (!State.linkOnline) return;
+  try {
+    await fetchWithTimeout(`${linkBase()}/api/chat/history`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(chatHistoryPayload()),
+      timeout: 3500
+    });
+  } catch {}
+}
+
+function renderChatHistoryList() {
+  const list = $('chat-history-list');
+  if (!list) return;
+  list.innerHTML = '';
+  State.chatSessions.forEach(session => {
+    const li = document.createElement('li');
+    li.className = `chat-history-item${session.id === State.activeChatId ? ' active' : ''}`;
+    li.title = session.title;
+    li.onclick = () => selectChat(session.id);
+    li.innerHTML = `<span class="chat-icon">◈</span><span class="chat-title">${esc(session.title)}</span>`;
+    list.appendChild(li);
+  });
+}
+
+function renderActiveChatMessages() {
+  const container = $('chat-container');
+  if (!container) return;
+  container.querySelectorAll('.msg-row').forEach(el => el.remove());
+  const active = getActiveSession();
+  State.messages = active ? sanitizeMessages(active.messages) : [];
+  if (!State.messages.length) {
+    showWelcome();
+  } else {
+    hideWelcome();
+    State.messages.forEach(message => {
+      if (message.role === 'user') appendUserMessage(message);
+      else appendAiMessage(message);
+    });
+  }
+  updateActiveChatTitle();
+  scrollBottom();
+}
+
+function selectChat(id) {
+  if (State.generating) return;
+  const session = State.chatSessions.find(item => item.id === id);
+  if (!session) return;
+  State.activeChatId = session.id;
+  State.messages = sanitizeMessages(session.messages);
+  saveChatHistoryLocal();
+  renderChatHistoryList();
+  renderActiveChatMessages();
+}
+
+function newChat() {
+  if (State.generating) return;
+  const session = createChatSession('Yeni Sohbet');
+  State.chatSessions.unshift(session);
+  State.activeChatId = session.id;
+  State.messages = [];
+  saveChatHistoryLocal();
+  renderChatHistoryList();
+  renderActiveChatMessages();
+  scheduleChatHistorySync(0);
+}
+
+function updateActiveChatTitle() {
+  const active = getActiveSession();
+  const title = active?.title || 'Yeni Sohbet';
+  const topbar = $('topbar-title');
+  if (topbar) topbar.textContent = title;
+}
+
+function titleFromMessages(messages) {
+  const firstUser = messages.find(item => item.role === 'user' && item.content);
+  if (!firstUser) return '';
+  return cleanTitle(firstUser.content.replace(/^⚙️\s*/, ''));
+}
+
+function cleanTitle(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text) return 'Yeni Sohbet';
+  return text.length > 42 ? `${text.slice(0, 39)}...` : text;
+}
+
+function safeChatId(value) {
+  const text = String(value || '').trim();
+  return /^[a-zA-Z0-9_-]{8,80}$/.test(text) ? text : '';
+}
+
+function safeTimestamp(value) {
+  const nowSec = Date.now() / 1000;
+  const ts = Number(value);
+  return Number.isFinite(ts) && ts > 0 && ts < nowSec + 86400 ? ts : nowSec;
+}
+
+function cleanAssistantText(text) {
+  return String(text || '').replace(/```json[\s\S]*?```/g, '').trim();
+}
+
+function voiceReplyText(text) {
+  const clean = cleanAssistantText(text).replace(/[`*_>#-]/g, '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= 220) return clean;
+  const firstSentence = clean.match(/^(.{40,220}?[.!?])\s/);
+  return (firstSentence ? firstSentence[1] : `${clean.slice(0, 217)}...`).trim();
+}
+
+function messageTime(message) {
+  const ts = Number(message?.created_at || 0);
+  if (!ts) return now();
+  return new Date(ts * 1000).toLocaleTimeString('tr-TR', { hour:'2-digit', minute:'2-digit' });
+}
+
+function extractWakeCommand(rawPhrase) {
+  let text = String(rawPhrase || '').trim();
+  if (!text) return '';
+  text = text.replace(/^(jarvis|jarwis|carvis|cervis)\b[\s,.;:!?-]*/i, '').trim();
+  return text;
+}
+
+async function jarwisHandleWakePhrase(rawPhrase) {
+  const command = extractWakeCommand(rawPhrase);
+  if (command) {
+    hideWelcome();
+    addUserMessage(command, { source: 'wake_voice', displayText: `🎤 ${command}` });
+    await processMessage(command);
+    return;
+  }
+
+  const message = 'Dinliyorum.';
+  hideWelcome();
+  const bubble = addAiMessage('');
+  bubble.innerHTML = `${esc(message)}<span class="msg-time">${now()}</span>`;
+  recordAssistantMessage(message, 'wake');
+  setStatus('active', 'Dinliyorum');
+  speak(message);
+  setTimeout(() => {
+    if (!State.generating && !State.voiceActive) setStatus('idle', 'Hazır');
+  }, 3500);
+}
+
+window.jarwisHandleWakePhrase = jarwisHandleWakePhrase;
 
 // ─── API Streaming ────────────────────────────────────────────────────────────
 function resolveGeminiModel(model) {
@@ -1070,6 +1742,14 @@ const COMMANDS = {
   'system.run_shell':             { endpoint: '/api/system/shell', risk: 'critical', label: 'CMD/PowerShell komutu çalıştır' },
   'guardian.apply_now':           { endpoint: '/api/guardian/apply', risk: 'medium', label: 'Guardian optimizasyonu' },
   'guardian.policy':              { endpoint: '/api/guardian/policy', risk: 'medium', label: 'Guardian politikası' },
+  'profile.update':               { endpoint: '/api/profile', risk: 'low', label: 'Profil güncelle' },
+  'memory.add':                   { endpoint: '/api/memory', risk: 'low', label: 'Hafızaya ekle' },
+  'tasks.create':                 { endpoint: '/api/tasks', risk: 'low', label: 'Görev oluştur' },
+  'projects.create':              { endpoint: '/api/projects', risk: 'low', label: 'Proje oluştur' },
+  'wellness.log_water':           { endpoint: '/api/wellness/log/water', risk: 'low', label: 'Su kaydı ekle' },
+  'wellness.log_exercise':        { endpoint: '/api/wellness/log/exercise', risk: 'low', label: 'Egzersiz kaydı ekle' },
+  'wellness.log_sleep':           { endpoint: '/api/wellness/log/sleep', risk: 'low', label: 'Uyku kaydı ekle' },
+  'wellness.log_meal':            { endpoint: '/api/wellness/log/meal', risk: 'low', label: 'Öğün kaydı ekle' },
 };
 
 function extractCommand(text) {
@@ -1149,31 +1829,137 @@ function commandPayload(key, params) {
 }
 
 // ─── Voice ────────────────────────────────────────────────────────────────────
-let recognition;
-function toggleVoice() {
-  if (!('webkitSpeechRecognition' in window || 'SpeechRecognition' in window)) {
-    alert('Tarayıcın ses tanımayı desteklemiyor.'); return;
-  }
+let recognition = null;
+let localVoiceListenController = null;
+
+async function toggleVoice() {
   if (State.voiceActive) {
-    recognition?.stop();
-    State.voiceActive = false;
-    $('btn-voice').classList.remove('btn-icon--voice-active');
-    setStatus('idle', 'Hazır');
+    stopVoiceInput();
     return;
   }
+
+  if (browserSpeechRecognitionAvailable()) {
+    startBrowserVoiceRecognition();
+    return;
+  }
+
+  await startLocalVoiceRecognition();
+}
+
+function browserSpeechRecognitionAvailable() {
+  return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+function setVoiceInputActive(active, label = 'Dinleniyor...') {
+  State.voiceActive = !!active;
+  $('btn-voice')?.classList.toggle('btn-icon--voice-active', !!active);
+  if (active) {
+    setStatus('active', label);
+    setGlobeStageState('active');
+    return;
+  }
+  if (!State.generating) {
+    setStatus('idle', 'Hazır');
+    setGlobeStageState('idle');
+  }
+}
+
+function stopVoiceInput() {
+  try {
+    recognition?.stop?.();
+  } catch {}
+  try {
+    localVoiceListenController?.abort?.();
+  } catch {}
+  recognition = null;
+  localVoiceListenController = null;
+  setVoiceInputActive(false);
+}
+
+function startBrowserVoiceRecognition() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   recognition = new SR();
   recognition.lang = 'tr-TR';
   recognition.continuous = false;
   recognition.interimResults = false;
-  recognition.onstart  = () => { State.voiceActive = true; $('btn-voice').classList.add('btn-icon--voice-active'); setStatus('active', 'Dinleniyor...'); setGlobeStageState('active'); };
+  recognition.onstart  = () => setVoiceInputActive(true);
   recognition.onresult = (e) => {
-    const t = e.results[0][0].transcript.trim();
-    if (t) { hideWelcome(); addUserMessage(`🎤 ${t}`); processMessage(t); }
+    const t = e.results?.[0]?.[0]?.transcript?.trim() || '';
+    handleVoiceTranscript(t, 'voice');
   };
-  recognition.onend  = () => { State.voiceActive = false; $('btn-voice').classList.remove('btn-icon--voice-active'); setStatus('idle', 'Hazır'); };
-  recognition.onerror = () => { State.voiceActive = false; setStatus('idle', 'Hazır'); };
-  recognition.start();
+  recognition.onend  = () => {
+    recognition = null;
+    setVoiceInputActive(false);
+  };
+  recognition.onerror = (event) => {
+    const message = voiceRecognitionErrorMessage(event?.error);
+    showToast('🎙️', message);
+    setVoiceInputActive(false);
+  };
+  try {
+    recognition.start();
+  } catch (err) {
+    recognition = null;
+    setVoiceInputActive(false);
+    showToast('🎙️', `Mikrofon başlatılamadı: ${err?.message || err}`);
+  }
+}
+
+async function startLocalVoiceRecognition() {
+  if (!State.linkOnline) {
+    showToast('🎙️', 'Mikrofon için yerel bağlantı offline.');
+    return;
+  }
+  if (!State.voiceStatus) await syncVoiceState();
+  if (State.voiceStatus && State.voiceStatus.recognition_available === false) {
+    showToast('🎙️', 'Windows konuşma tanıma hazır değil.');
+    return;
+  }
+
+  localVoiceListenController = new AbortController();
+  setVoiceInputActive(true);
+  showToast('🎙️', 'Dinliyorum...');
+  try {
+    const resp = await fetchWithTimeout(`${linkBase()}/api/voice/listen`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timeout: 8 }),
+      signal: localVoiceListenController.signal,
+      timeout: 10000
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.success) {
+      showToast('🎙️', data.error || `Mikrofon hatası (${resp.status})`);
+      return;
+    }
+    handleVoiceTranscript(data.text, 'voice_local');
+  } catch (err) {
+    if (err?.name !== 'AbortError') showToast('🎙️', `Mikrofon dinleme hatası: ${err?.message || err}`);
+  } finally {
+    localVoiceListenController = null;
+    setVoiceInputActive(false);
+  }
+}
+
+function handleVoiceTranscript(text, source = 'voice') {
+  const t = String(text || '').trim();
+  if (!t) {
+    showToast('🎙️', 'Ses algılanmadı.');
+    return;
+  }
+  hideWelcome();
+  addUserMessage(t, { source, displayText: `🎤 ${t}` });
+  processMessage(t);
+}
+
+function voiceRecognitionErrorMessage(error) {
+  const code = String(error || '').trim();
+  if (code === 'not-allowed' || code === 'service-not-allowed') return 'Mikrofon izni reddedildi.';
+  if (code === 'no-speech') return 'Ses algılanmadı.';
+  if (code === 'audio-capture') return 'Mikrofon bulunamadı veya başka uygulamada.';
+  if (code === 'network') return 'Tarayıcı ses tanıma servisine erişemedi.';
+  if (code === 'aborted') return 'Mikrofon dinleme iptal edildi.';
+  return `Mikrofon hatası: ${code || 'bilinmeyen hata'}`;
 }
 
 async function speak(text) {
@@ -1311,16 +2097,6 @@ function toggleKeyVisibility() {
   const el = $('cfg-api-key');
   el.type = el.type === 'password' ? 'text' : 'password';
 }
-
-function newChat() {
-  State.messages = [];
-  const container = $('chat-container');
-  if (!container) return;
-  container.querySelectorAll('.msg-row').forEach(el => el.remove());
-  showWelcome();
-}
-
-
 
 function renderMarkdown(t) {
   return t
