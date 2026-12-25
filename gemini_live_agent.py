@@ -330,6 +330,8 @@ class GeminiLiveDesktopAgent:
         task = self._task
         if not task or task.done():
             self._status.update({"active": False, "state": "idle", "screen_shared": False})
+            if skydive_overlay is not None:
+                skydive_overlay.set_island_state("hidden")
             return self.status()
         if self._stop_event:
             self._stop_event.set()
@@ -342,6 +344,8 @@ class GeminiLiveDesktopAgent:
             await asyncio.gather(task, return_exceptions=True)
         except asyncio.CancelledError:
             pass
+        if skydive_overlay is not None:
+            skydive_overlay.set_island_state("hidden")
         return self.status()
 
     def resolve_approval(self, approval_id: str, approved: bool) -> dict[str, Any]:
@@ -416,7 +420,9 @@ class GeminiLiveDesktopAgent:
             self._client = None
             self._send_lock = None
             was_active = bool(self._status.get("active"))
-            self._status.update({"active": False, "state": "idle", "screen_shared": False, "microphone_active": False, "audio_output_ready": False})
+            self._status.update({"active": False, "state": "idle", "screen_shared": False, "microphone_active": False, "audio_output_ready": False, "cloud_streaming": False})
+            if skydive_overlay is not None:
+                skydive_overlay.set_island_state("hidden")
             self._pending_approval = None
             self._approval_future = None
             if skydive_overlay is not None:

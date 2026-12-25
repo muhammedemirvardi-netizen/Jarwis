@@ -2032,7 +2032,9 @@ function parseJarwisWakeCommand(text) {
 
 function isGeminiLiveStopPhrase(text) {
   const clean = String(text || '').toLocaleLowerCase('tr-TR').replace(/[.!?,;:]+/g, '').replace(/\s+/g, ' ').trim();
-  return /^(?:dur|durdur|uyu|uyku|uyku modu|canlı modu kapat|canli modu kapat|live modu kapat|live kapat|oturumu kapat|ajanı durdur|ajani durdur|çık|cik)$/.test(clean);
+  // Only explicit Live-shutdown phrases actually stop Live mode;
+  // "uyu / uyku / dur" keep Live alive in sleep mode in the background.
+  return /^(?:canlı modu kapat|canli modu kapat|live modu kapat|live kapat|oturumu kapat|ajanı durdur|ajani durdur)$/.test(clean);
 }
 
 async function startGeminiLiveMode(firstCommand = '', waitForCommand = false) {
