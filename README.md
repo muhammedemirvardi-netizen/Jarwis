@@ -41,6 +41,40 @@
 - RAM temizleyici, geçici dosya temizleyici, ağ & güvenlik duvarı araçları, oyun modu algılama, otomasyon profilleri ve zamanlanmış görevler.
 - Sistem tepsisinde arka planda çalışma ve global kısayollar (`Ctrl+Shift+J` arayüz, `Ctrl+Shift+V` pano, `Ctrl+Shift+N` hızlı not).
 
+### 7. Tek Tıkla Kurulum & Tam Silme
+- **`CALISTIR.bat`:** İlk açılışta Windows başlangıç görevini (`JarwisStartup`) ekler ve masaüstüne tek seferlik simgeli `Jarwis.exe` başlatıcısını oluşturur.
+- **`SIL.bat`:** Çalışan işlemleri, tüm zamanlanmış görevleri, masaüstü/Başlat Menüsü kısayollarını, `AppData` verilerini ve proje klasörünün tamamını kalıcı olarak temizler.
+
+### 8. Gelişmiş Asistan & Üretkenlik Modülleri
+- **Sürekli Hafıza & Kişiselleştirme (`jarvis_memory.py`, `capability_hub.py`):** Kullanıcı tercihleri, alışkanlıklar, görevler, projeler ve sohbet geçmişi kaydı.
+- **Toplantı, E-posta & Kod Yardımcısı (`capability_hub.py`):** Toplantı özetleri, e-posta taslakları, kod hata ayıklama rehberliği ve dosya analizi.
+- **Gerçek Zamanlı Bilgi Sorguları:** Hava durumu, piyasa/döviz/altın, haberler, spor skorları, medya önerileri, hikâye taslağı ve bilgi yarışması.
+- **Pano Yöneticisi (`clipboard_manager.py`):** `Ctrl+Shift+V` ile kopyalama geçmişine hızlı erişim.
+- **Hızlı Not / Karalama Defteri (`scratchpad_store.py`):** `Ctrl+Shift+N` ile anlık not alma.
+- **Odak Modu (`focus_manager.py`):** Çalışırken dikkat dağıtıcıları yönetme ve odak oturumları.
+- **Bilgi Bankası & İstem Kütüphanesi (`knowledge_base.py`, `prompt_library.py`):** Hazır komut/istem şablonları ve yerel bilgi arşivi.
+
+### 9. Güvenlik, Koruma & Sistem Bakımı
+- **Güvenlik Duvarı & Ağ Kontrolü (`main_link.py`, `system_ops.py`):** Aktif bağlantı izleme, IP engelleme ve ağ optimizasyonu.
+- **Donma Kurtarıcı (`freeze_rescue.py`):** Yanıt vermeyen süreçleri tespit edip güvenli kurtarma.
+- **Akıllı Dosya Temizleyici (`smart_file_cleaner.py`):** Gereksiz ve geçici dosyaları temizleme.
+- **Başlangıç Yöneticisi (`startup_optimizer.py`):** Windows açılışında çalışan uygulamaları yönetme.
+- **PC Sağlık Analizi (`pc_health.py`, `system_analyst.py`):** Sistem durumu, kaynak analizi ve tanı raporları.
+- **Geri Alma Yöneticisi (`rollback_manager.py`):** Yapılan güç/sistem değişikliklerini geri alabilme.
+- **İndirme Yöneticisi (`download_manager.py`):** İndirme takibi ve düzenleme.
+- **Oyun Oturum Takibi (`game_session_tracker.py`):** Oyun algılama, FPS/Turbo profili ve oturum istatistikleri.
+- **Süreç Bağımlılık Haritası (`process_dependency_map.py`):** Çalışan süreç ve kaynak ilişkileri.
+
+### 10. Otomasyon, Protokoller & Entegrasyonlar
+- **Otomasyon Kurucu & Şablonlar (`automation_builder_v2.py`, `automation_templates.json`, `task_chain_manager.py`):** Çok adımlı otomasyon profilleri, kurallar ve görev zincirleri.
+- **JARVIS Protokolleri (`jarvis_protocols.py`):** Tek komutla birden fazla sistem işlemini tetikleyen hazır protokoller.
+- **Tarayıcı Görev Ajanı (`browser_task_agent.py`):** Web üzerinde otomatik arama ve gezinme.
+- **WhatsApp Otomasyonu (`whatsapp_automation.py`):** WhatsApp Web yardımcıları.
+- **IoT & Atölye Modülleri (`jarvis_iot.py`, `jarvis_workshop.py`, `jarvis_vision.py`):** Akıllı cihaz, görsel analiz ve eklenti desteği (`plugin_registry.py`).
+- **Mobil Uygulama & Eşleştirme (`mobile_app/`, `mobile.html`, `mobile.js`):** PIN/QR ile yerel ağdan mobil bağlantı ve sohbet senkronizasyonu.
+- **Yedekleme & Geri Yükleme:** Ayar ve verileri `.zip` olarak dışa/içe aktarma.
+- **Çoklu Dil & Tema Desteği (`index.html`, `app.js`, `index.css`):** Türkçe, İngilizce, Almanca arayüz ve modern koyu/hologram tema.
+
 ---
 
 ## Nasıl Çalışır?
