@@ -3,7 +3,7 @@ title JARWIS Local-Link v7.0
 color 0B
 echo.
 echo  ==========================================
-echo    JARWIS v1.0 — Local-Link Server
+echo    JARWIS v1.1 — Local-Link Server
 echo  ==========================================
 echo.
 

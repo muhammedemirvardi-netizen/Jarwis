@@ -27,8 +27,8 @@ try:
     from version import APP_NAME, APP_VERSION, API_VERSION, version_payload
 except Exception:
     APP_NAME = "JARWIS"
-    APP_VERSION = "1.0"
-    API_VERSION = "1.0"
+    APP_VERSION = "1.1"
+    API_VERSION = "1.1"
 
     def version_payload() -> dict:
         return {
@@ -581,7 +581,7 @@ def _check_github_release(current_version: str) -> dict:
     tag = str(data.get("tag_name") or "").strip()
     latest_ver = tag.lstrip("vV").strip() or current_version
     release_url = str(data.get("html_url") or "https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest")
-    zip_url = str(data.get("zipball_url") or f"https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/tags/{tag or 'v1.0'}.zip")
+    zip_url = str(data.get("zipball_url") or f"https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/tags/{tag or 'v1.1'}.zip")
     assets = data.get("assets") if isinstance(data.get("assets"), list) else []
     download_url = zip_url
     for asset in assets:

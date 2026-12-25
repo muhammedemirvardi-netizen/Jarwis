@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════
-   JARWIS v1.0 — Main App Orchestrator
+   JARWIS v1.1 — Main App Orchestrator
    ═══════════════════════════════════════════ */
 
 'use strict';
@@ -282,7 +282,7 @@ const LOCAL_UI_TRANSLATIONS = {
 };
 
 // ─── Default System Prompt ────────────────────────────────────────────────────
-const DEFAULT_SYSTEM_PROMPT = `Sen JARWIS'sin (v1.0). Kullanıcının kişisel yapay zeka asistanısın.
+const DEFAULT_SYSTEM_PROMPT = `Sen JARWIS'sin (v1.1). Kullanıcının kişisel yapay zeka asistanısın.
 Kullanıcıya "Kanka" diye hitap et. Türkçe konuş; yalnızca zorunlu teknik adları olduğu gibi bırak.
 Zeki, esprili, koruyucu ve son derece yetenekli bir asistansın.
 Kullanıcının bilgisayarını RAM temizliği, geçici dosya silme, ağ optimizasyonu, güvenlik duvarı kontrolü ve Guardian sürekli optimizasyon modu ile yönetebilirsin.

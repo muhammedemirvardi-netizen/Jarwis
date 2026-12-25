@@ -72,7 +72,7 @@ class JarwisWindow(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("JARWIS v1.0 - Native")
+        self.setWindowTitle("JARWIS v1.1 - Native")
         self.resize(1100, 800)
         self.setStyleSheet(f"background-color: {Theme.BG_VOID}; color: {Theme.TEXT_PRIMARY}; font-family: 'Segoe UI', Arial;")
         
@@ -82,7 +82,7 @@ class JarwisWindow(QWidget):
         self._current_bubble = None
         
         self.api.system_prompt = (
-            "Sen JARWIS'sin (v1.0). Kullanıcının yerel masaüstü asistanısın.\n"
+            "Sen JARWIS'sin (v1.1). Kullanıcının yerel masaüstü asistanısın.\n"
             "Kullanıcıya 'Kanka' diye hitap et. Zeki ve koruyucusundur.\n"
             "Gerektiğinde sistem aksiyonları için yanıtının sonuna şu formatta JSON ekle:\n"
             "```json\n"
@@ -112,7 +112,7 @@ class JarwisWindow(QWidget):
         sidebar.setStyleSheet(f"background-color: {Theme.BG_CARD}; border-right: 1px solid {Theme.BORDER};")
         sb_layout = QVBoxLayout(sidebar)
         
-        title = QLabel("🤖 JARWIS\nv1.0")
+        title = QLabel("🤖 JARWIS\nv1.1")
         title.setStyleSheet(f"color: {Theme.ACCENT_CYAN}; font-size: 18px; font-weight: bold; padding: 10px;")
         sb_layout.addWidget(title)
         

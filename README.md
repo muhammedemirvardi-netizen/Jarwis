@@ -1,6 +1,6 @@
-# JARWIS v1.0
+# JARWIS v1.1
 
-[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-JARWIS%20v1.0%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/heads/main.zip)
+[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-JARWIS%20v1.1%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/heads/main.zip)
 [![Son Sürüm (Releases)](https://img.shields.io/badge/S%C3%BCr%C3%BCmler-Releases-22c55e?style=for-the-badge&logo=windows)](https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest)
 
 **JARWIS**, Windows için geliştirilmiş; **gerçek zamanlı sesli sohbet**, **canlı ekran izleme ve masaüstü otomasyonu**, **yerel uyandırma/uyku kapısı**, **Telegram uzaktan kontrol**, **Wake-on-LAN (PC uyandırma)** ve **sistem yönetimi** özelliklerini tek bir modern arayüzde birleştiren yapay zeka masaüstü asistanıdır.
@@ -169,4 +169,14 @@ Her şeyi tamamen silmek için klasördeki **`SIL.bat`** dosyasını çalıştı
 ---
 
 ## Sürüm
-`JARWIS v1.0`
+`JARWIS v1.1`
+
+### v1.1 Yenilikleri
+- **Dynamic Island durum hapı:** Ekranın üst ortasında tıklamayı engellemeyen mini durum göstergesi (`Dinliyor`, `Konuşuyor`, `Uyku Modu`, `Sağır Mod`, `Çalışıyor`, `Öneri Var`).
+- **Proaktif Bağlam Asistanı (`proactive_assistant.py`):** Yüksek RAM/CPU, oyun açılışı ve hata pencerelerinde akıllı öneriler.
+- **Kalıcı Sesli Rutinler / Makrolar (`voice_macros.py`):** `"oyun zamanı"`, `"ders çalışıyorum"`, `"yayın modunu aç"`, `"gece modu"` gibi tek ifadeli çok adımlı rutinler.
+- **Hızlı Deterministik Otomasyonlar (`quick_automations.py`):** `"mix'imi aç"` (kayıtlı veya tarayıcı geçmişinden otomatik YouTube Mix bulma) ve WhatsApp / Telegram / Discord anında arama + mesaj yazma/gönderme.
+- **Gelişmiş Yerel Wake Word & Nöral Doğrulayıcı (`local_wake_gate.py`):** Formant dengesi, pozitif spektral akış, opsiyonel `openWakeWord` ve yerel `faster-whisper` doğrulaması.
+- **Telegram Sesli Mesaj + Ekran Videosu (`/video`):** Ses kayıtlarını yerelde yazıya çevirip uygulama ve kısa `mp4` ekran kaydı gönderme.
+- **GitHub Releases Güncelleyici:** `releases/latest` üzerinden otomatik sürüm kontrolü.
+- **MiniGlobe Düzeltmesi:** Sürüklenen yerde takılı kalma ve pencere öne gelince gizlenmeme hatası giderildi.
