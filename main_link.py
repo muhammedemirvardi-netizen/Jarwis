@@ -4449,6 +4449,13 @@ async def api_download_list():
     return {"jobs": download_manager.list()}
 
 
+@app.get("/api/downloads/stale")
+async def downloads_stale(min_days: int = 14, min_mb: float = 20.0):
+    from jarwis_downloads_organizer import scan_stale_installers
+
+    return await asyncio.to_thread(scan_stale_installers, None, min_days=min_days, min_mb=min_mb)
+
+
 @app.get("/api/downloads/{job_id}")
 async def api_download_get(job_id: str):
     if not DOWNLOAD_MANAGER_LOADED or not download_manager:
@@ -4807,13 +4814,6 @@ async def downloads_organize(request: Request):
 
     body = await _json_dict(request)
     return await asyncio.to_thread(organize_folder, None, dry_run=bool(body.get("dry_run", False)))
-
-
-@app.get("/api/downloads/stale")
-async def downloads_stale(min_days: int = 14, min_mb: float = 20.0):
-    from jarwis_downloads_organizer import scan_stale_installers
-
-    return await asyncio.to_thread(scan_stale_installers, None, min_days=min_days, min_mb=min_mb)
 
 
 @app.get("/api/timers")
