@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title JARWIS v1.1
+title JARWIS v1.2
 set "APPROOT=%~dp0"
 set "RUNTIME=%LOCALAPPDATA%\JarwisOmega\Runtime\Scripts\pythonw.exe"
 set "DESKTOP_EXE=%USERPROFILE%\Desktop\Jarwis.exe"

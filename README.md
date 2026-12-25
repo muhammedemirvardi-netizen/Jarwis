@@ -1,6 +1,6 @@
-# JARWIS v1.1
+# JARWIS v1.2
 
-[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-JARWIS%20v1.1%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/heads/main.zip)
+[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-JARWIS%20v1.2%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/heads/main.zip)
 [![Son Sürüm (Releases)](https://img.shields.io/badge/S%C3%BCr%C3%BCmler-Releases-22c55e?style=for-the-badge&logo=windows)](https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest)
 
 **JARWIS**, Windows için geliştirilmiş; **gerçek zamanlı sesli sohbet**, **canlı ekran izleme ve masaüstü otomasyonu**, **yerel uyandırma/uyku kapısı**, **Telegram uzaktan kontrol**, **Wake-on-LAN (PC uyandırma)** ve **sistem yönetimi** özelliklerini tek bir modern arayüzde birleştiren yapay zeka masaüstü asistanıdır.
@@ -169,7 +169,21 @@ Her şeyi tamamen silmek için klasördeki **`SIL.bat`** dosyasını çalıştı
 ---
 
 ## Sürüm
-`JARWIS v1.1`
+`JARWIS v1.2`
+
+### v1.2 Yenilikleri
+- **Kendi Kendine Öğrenen Kısayollar (`jarwis_aliases.py`):** `"buna okul de"` / tek tıkla URL, klasör, uygulama kısayolu.
+- **Ekran Okuma, 3-Maddelik Özet & Çeviri (`jarwis_screen_intel.py`):** Canlı özet, yabancı metin çevirisi ve pano metin dönüştürme.
+- **İndirilenler Düzenleyici (`jarwis_downloads_organizer.py`):** Dosyaları otomatik alt klasörlere ayırma + eski/büyük kurulum tarayıcı.
+- **Sesli Zamanlayıcı, Hatırlatıcı & Sabah Brifingi (`jarwis_timers.py`):** Doğal Türkçe alarmlar ve `"Günaydın Jarwis"` özeti.
+- **Uygulama Bazlı Ses Karıştırıcısı (`jarwis_audio_mixer.py`):** `pycaw` ile Chrome/Spotify/Discord ses kontrolü.
+- **Çoklu Ekran / Pencere Düzeni (`jarwis_workspace.py`):** `kodlama`, `izleme`, `yayin` düzenleri.
+- **İkinci Beyin (`jarwis_second_brain.py`):** Yerel pencere aktivite günlüğü ve arama.
+- **Otomasyon Pro (`jarwis_automation_pro.py`):** Kişilik profilleri (`normal`/`odak`/`gece`), canlı toplantı/ders notçusu, `"Beni Taklit Et"` kaydedici, hareketsizlikte otomatik kilit, gece 01:00+ otomatik mod.
+- **Webcam El Hareketi / Jest Kontrolü (`jarwis_gesture_control.py`):** Opsiyonel `mediapipe` motoru.
+- **Siber Hologram HUD + Canlı Alt Yazı Bandı + 1-2-3 Adım Rozetleri (`skydive_overlay.py`).**
+- **GitHub Actions Otomatik Windows Release Derleyici (`.github/workflows/build-release.yml`).**
+- **Opsiyonel paketler (`requirements-extras.txt`):** `openwakeword`, `pycaw`, `mediapipe`, `pynput`.
 
 ### v1.1 Yenilikleri
 - **Dynamic Island durum hapı:** Ekranın üst ortasında tıklamayı engellemeyen mini durum göstergesi (`Dinliyor`, `Konuşuyor`, `Uyku Modu`, `Sağır Mod`, `Çalışıyor`, `Öneri Var`).

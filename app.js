@@ -1155,6 +1155,94 @@ async function saveGeminiVoiceSetting() {
   }
 }
 
+async function toggleCyberHud() {
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/overlay/cyber-hud`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', timeout: 4000 });
+    const d = await r.json();
+    showToast('🖥', d.enabled ? 'Siber Hologram HUD açıldı.' : 'Siber Hologram HUD kapatıldı.');
+  } catch {}
+}
+
+async function triggerScreenSummary() {
+  const out = $('v12-suite-output');
+  if (out) out.textContent = 'Ekran özetleniyor...';
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/screen-intel/summarize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', timeout: 25000 });
+    const d = await r.json();
+    if (out) out.textContent = d.summary || d.error || 'Özet alınamadı.';
+  } catch { if (out) out.textContent = 'Özet alınamadı.'; }
+}
+
+async function triggerScreenTranslate() {
+  const out = $('v12-suite-output');
+  if (out) out.textContent = 'Ekran çevriliyor...';
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/screen-intel/translate`, { method: 'POST', timeout: 25000 });
+    const d = await r.json();
+    const lines = (d.items || []).map(i => `${i.orig} → ${i.tr}`).join('\n');
+    if (out) out.textContent = lines || 'Çevrilecek yabancı metin bulunamadı.';
+  } catch { if (out) out.textContent = 'Çeviri alınamadı.'; }
+}
+
+async function triggerOrganizeDownloads() {
+  const out = $('v12-suite-output');
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/downloads/organize`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dry_run: false }), timeout: 15000 });
+    const d = await r.json();
+    if (out) out.textContent = d.message || d.error || 'Tamamlandı.';
+    showToast('📂', d.message || 'İndirilenler düzenlendi.');
+  } catch {}
+}
+
+async function applyWorkspacePreset(preset) {
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/workspace/preset`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ preset }), timeout: 8000 });
+    const d = await r.json();
+    showToast('🪟', d.message || d.error || 'Düzen uygulandı.');
+  } catch {}
+}
+
+async function runMorningBriefing() {
+  const out = $('v12-suite-output');
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/briefing/morning`, { timeout: 10000 });
+    const d = await r.json();
+    if (out) out.textContent = d.message || '';
+    showToast('☀️', d.message || 'Günaydın!');
+  } catch {}
+}
+
+async function setMoodProfile(mood) {
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/automation-pro/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mood }), timeout: 5000 });
+    const d = await r.json();
+    if (d.success) showToast('🎭', `Kişilik modu: ${mood}`);
+  } catch {}
+}
+
+async function toggleGestureControl() {
+  try {
+    const st = await (await fetchWithTimeout(`${linkBase()}/api/gestures/status`, { timeout: 4000 })).json();
+    const r = await fetchWithTimeout(`${linkBase()}/api/gestures/toggle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: !st.running }), timeout: 5000 });
+    const d = await r.json();
+    showToast(d.success ? '✋' : '⚠️', d.error || (d.running ? 'El hareketi kontrolü açıldı.' : 'Kapatıldı.'));
+  } catch {}
+}
+
+async function saveAlias() {
+  const name = ($('alias-name-input')?.value || '').trim();
+  const target = ($('alias-target-input')?.value || '').trim();
+  if (!name || !target) { showToast('⚠️', 'Ad ve hedef gerekli.'); return; }
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/aliases`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, target }), timeout: 5000 });
+    if (r.ok) {
+      if ($('alias-name-input')) $('alias-name-input').value = '';
+      if ($('alias-target-input')) $('alias-target-input').value = '';
+      showToast('⚡', `Kısayol öğrenildi: "${name}"`);
+    }
+  } catch {}
+}
+
 async function loadQuickAutomations() {
   const host = $('qa-status-output');
   if (!host || !State.linkOnline) return;

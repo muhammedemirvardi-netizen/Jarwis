@@ -132,6 +132,34 @@ def set_island_state(mode: str, label: str = "") -> None:
     })
 
 
+def set_cyber_hud(enabled: bool) -> None:
+    """Toggle semi-transparent corner Hologram/Cyber HUD telemetry panels (Ctrl+Shift+H)."""
+    _enqueue({"type": "cyber_hud", "enabled": bool(enabled)})
+
+
+def set_subtitle_band(text: str, duration_sec: float = 5.0) -> None:
+    """Show a cinematic bottom-center live subtitle / translation caption strip."""
+    _enqueue({
+        "type": "subtitle",
+        "text": str(text or "").strip()[:220],
+        "duration": max(1.0, min(float(duration_sec or 5.0), 20.0)),
+    })
+
+
+def show_numbered_step(x: int, y: int, step_num: int, label: str = "", color: str = "cyan", duration_sec: float = 8.0) -> None:
+    """Draw a glowing numbered step badge (1, 2, 3...) + label at screen coordinate (x, y)."""
+    _enqueue({
+        "type": "step_badge",
+        "x": int(x),
+        "y": int(y),
+        "step": max(1, min(int(step_num or 1), 99)),
+        "label": str(label or "")[:80],
+        "color": str(color or "cyan"),
+        "duration": max(2.0, min(float(duration_sec or 8.0), 25.0)),
+        "ts": time.monotonic(),
+    })
+
+
 def set_audio_level(level: float) -> None:
     """Push normalized live speech amplitude (0.0..1.0) so the edge aurora pulses with voice."""
     global _AUDIO_LEVEL, _AUDIO_LEVEL_AT
@@ -369,6 +397,13 @@ def install_jarvis_overlay() -> Any:
             self._island_mode = "hidden"
             self._island_label = ""
             self._island_until = 0.0
+            self._cyber_hud = False
+            self._subtitle_text = ""
+            self._subtitle_until = 0.0
+            self._step_badges: list[dict[str, Any]] = []
+            self._hud_stats_ts = 0.0
+            self._hud_cpu = 0.0
+            self._hud_ram = 0.0
             self._aura_opacity = 0.0
             self._action_linger_until = 0.0
             self._clicks: list[dict[str, Any]] = []
@@ -483,6 +518,17 @@ def install_jarvis_overlay() -> Any:
                         self._aura_opacity = 0.0
                         self._action_linger_until = 0.0
                     changed = True
+                elif etype == "cyber_hud":
+                    self._cyber_hud = bool(ev.get("enabled"))
+                    changed = True
+                elif etype == "subtitle":
+                    self._subtitle_text = str(ev.get("text") or "")
+                    self._subtitle_until = time.monotonic() + float(ev.get("duration") or 5.0) if self._subtitle_text else 0.0
+                    changed = True
+                elif etype == "step_badge":
+                    self._step_badges.append(ev)
+                    self._step_badges = self._step_badges[-12:]
+                    changed = True
                 elif etype == "island":
                     new_imode = str(ev.get("mode") or "hidden")
                     self._island_mode = new_imode
@@ -556,11 +602,15 @@ def install_jarvis_overlay() -> Any:
                 self._island_mode != "hidden"
                 and (self._island_until <= 0.0 or time.monotonic() < self._island_until)
             )
+            sub_visible = bool(self._subtitle_text) and time.monotonic() < self._subtitle_until
             has_visual = (
                 self._hud_mood in {"acting", "highlight", "paused"}
                 or self._aura_opacity > 0.01
                 or bool(self._clicks)
                 or bool(self._highlights)
+                or bool(self._step_badges)
+                or self._cyber_hud
+                or sub_visible
                 or island_visible
                 or time.monotonic() < self._action_linger_until
             )
@@ -624,9 +674,20 @@ def install_jarvis_overlay() -> Any:
                 self._island_mode = "listening" if self._session_active else "hidden"
                 self._island_label = ""
                 self._island_until = 0.0
+            if self._cyber_hud and (now - self._hud_stats_ts) >= 1.2:
+                self._hud_stats_ts = now
+                try:
+                    import psutil
+
+                    self._hud_cpu = float(psutil.cpu_percent(interval=None))
+                    self._hud_ram = float(psutil.virtual_memory().percent)
+                except Exception:
+                    pass
+            self._step_badges = [b for b in self._step_badges if (now - float(b.get("ts", now))) < float(b.get("duration", 8.0))]
+            sub_visible = bool(self._subtitle_text) and now < self._subtitle_until
             island_visible = self._island_mode != "hidden"
             cursor_visible = self._cursor_pos is not None and (now - self._cursor_last_active) < 2.2
-            if not using_computer and not island_visible and self._aura_opacity <= 0.01 and not self._clicks and not self._highlights and not cursor_visible:
+            if not using_computer and not island_visible and not self._cyber_hud and not sub_visible and not self._step_badges and self._aura_opacity <= 0.01 and not self._clicks and not self._highlights and not cursor_visible:
                 self._anim_timer.stop()
                 self.hide()
                 return
@@ -673,7 +734,88 @@ def install_jarvis_overlay() -> Any:
             if self._aura_opacity <= 0.15 and self._island_mode != "hidden":
                 self._draw_island_pill(painter, w, pulse, energy)
 
+            # 6) Numbered 1-2-3 guidance step badges
+            for badge in self._step_badges:
+                self._draw_step_badge(painter, badge, now)
+
+            # 7) Semi-transparent corner Cyber/Hologram HUD panels
+            if self._cyber_hud:
+                self._draw_cyber_hud(painter, w, h, pulse)
+
+            # 8) Bottom-center cinematic live subtitle / translation band
+            if self._subtitle_text and now < self._subtitle_until:
+                self._draw_subtitle_band(painter, w, h)
+
             painter.end()
+
+        def _draw_step_badge(self, painter: QPainter, badge: dict[str, Any], now: float) -> None:
+            age = now - float(badge.get("ts", now))
+            dur = float(badge.get("duration", 8.0))
+            alpha = max(0.0, min(1.0, min(age / 0.18, (dur - age) / 0.4)))
+            col = _palette(str(badge.get("color") or "cyan"))
+            lx, ly = self._to_local(float(badge["x"]), float(badge["y"]))
+            painter.save()
+            painter.setOpacity(alpha)
+            painter.setBrush(col)
+            painter.setPen(QPen(QColor(255, 255, 255, 240), 2.0))
+            painter.drawEllipse(QPointF(lx, ly), 15.0, 15.0)
+            painter.setFont(QFont("Segoe UI", 11, QFont.Weight.Bold))
+            painter.setPen(QColor(6, 12, 24))
+            painter.drawText(QRectF(lx - 15, ly - 15, 30, 30), Qt.AlignmentFlag.AlignCenter, str(badge.get("step", 1)))
+            lbl = str(badge.get("label") or "").strip()
+            if lbl:
+                painter.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
+                fm = painter.fontMetrics()
+                lw = fm.horizontalAdvance(lbl) + 18
+                painter.setBrush(QColor(8, 14, 28, 225))
+                painter.setPen(QPen(col, 1.2))
+                painter.drawRoundedRect(QRectF(lx + 20, ly - 13, lw, 26), 7, 7)
+                painter.setPen(QColor(240, 248, 255))
+                painter.drawText(QRectF(lx + 29, ly - 13, lw - 18, 26), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, lbl)
+            painter.restore()
+
+        def _draw_cyber_hud(self, painter: QPainter, w: float, h: float, pulse: float) -> None:
+            import datetime as _dt
+
+            cyan = QColor(34, 211, 238, int(175 + 45 * pulse))
+            panel_bg = QColor(6, 13, 28, 155)
+            # Top-right compact telemetry card
+            card_w, card_h = 196.0, 86.0
+            rx, ry = w - card_w - 20.0, 22.0
+            painter.setBrush(panel_bg)
+            painter.setPen(QPen(cyan, 1.3))
+            painter.drawRoundedRect(QRectF(rx, ry, card_w, card_h), 12.0, 12.0)
+            painter.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
+            painter.setPen(QColor(125, 232, 255, 240))
+            painter.drawText(QRectF(rx + 12, ry + 8, card_w - 24, 18), Qt.AlignmentFlag.AlignLeft, f"JARWIS HUD  {_dt.datetime.now().strftime('%H:%M:%S')}")
+            painter.setFont(QFont("Consolas", 9))
+            painter.setPen(QColor(235, 245, 255, 230))
+            painter.drawText(QRectF(rx + 12, ry + 32, card_w - 24, 18), Qt.AlignmentFlag.AlignLeft, f"CPU: {self._hud_cpu:5.1f}%")
+            painter.drawText(QRectF(rx + 12, ry + 54, card_w - 24, 18), Qt.AlignmentFlag.AlignLeft, f"RAM: {self._hud_ram:5.1f}%")
+            # Mini progress bars
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(34, 211, 238, 60))
+            painter.drawRoundedRect(QRectF(rx + 100, ry + 36, 80, 7), 3, 3)
+            painter.drawRoundedRect(QRectF(rx + 100, ry + 58, 80, 7), 3, 3)
+            painter.setBrush(QColor(34, 211, 238, 220))
+            painter.drawRoundedRect(QRectF(rx + 100, ry + 36, 80 * min(1.0, self._hud_cpu / 100.0), 7), 3, 3)
+            painter.setBrush(QColor(168, 85, 247, 220))
+            painter.drawRoundedRect(QRectF(rx + 100, ry + 58, 80 * min(1.0, self._hud_ram / 100.0), 7), 3, 3)
+
+        def _draw_subtitle_band(self, painter: QPainter, w: float, h: float) -> None:
+            font = QFont("Segoe UI", 13, QFont.Weight.DemiBold)
+            painter.setFont(font)
+            fm = painter.fontMetrics()
+            tw = min(w - 120.0, fm.horizontalAdvance(self._subtitle_text) + 44.0)
+            bw = max(220.0, tw)
+            bh = 44.0
+            bx = (w - bw) * 0.5
+            by = h - 98.0
+            painter.setBrush(QColor(5, 9, 18, 205))
+            painter.setPen(QPen(QColor(56, 189, 248, 150), 1.3))
+            painter.drawRoundedRect(QRectF(bx, by, bw, bh), 12.0, 12.0)
+            painter.setPen(QColor(245, 250, 255, 248))
+            painter.drawText(QRectF(bx + 18, by, bw - 36, bh), Qt.AlignmentFlag.AlignCenter, self._subtitle_text)
 
         def _draw_island_pill(
             self,

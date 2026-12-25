@@ -935,6 +935,35 @@ class GeminiLiveDesktopAgent:
                                         "reason": f"voice_{utt_kind}",
                                         "text": user_transcript[:120],
                                     })
+                            # Fast-path deterministic automations (aliases, timers, workspace presets, mix, messages)
+                            try:
+                                from jarwis_aliases import AliasManager
+                                from jarwis_timers import parse_turkish_timer, TimerReminderManager, build_morning_briefing
+                                from jarwis_workspace import apply_preset
+
+                                _low_t = user_transcript.lower()
+                                _alias_res = await asyncio.to_thread(AliasManager().match_launch, user_transcript)
+                                if _alias_res is not None:
+                                    self._emit("tool_action", {"message": str(_alias_res.get("message") or "Kısayol açıldı."), "success": bool(_alias_res.get("success")), "action": "alias_launch"})
+                                elif "günaydın" in _low_t or "gunaydin" in _low_t:
+                                    _br = await asyncio.to_thread(build_morning_briefing)
+                                    self._emit("tool_action", {"message": str(_br.get("message") or ""), "success": True, "action": "morning_briefing"})
+                                elif "kodlama düzeni" in _low_t or "kodlama duzeni" in _low_t:
+                                    await asyncio.to_thread(apply_preset, "kodlama")
+                                elif "izleme düzeni" in _low_t or "izleme duzeni" in _low_t:
+                                    await asyncio.to_thread(apply_preset, "izleme")
+                                elif "yayın düzeni" in _low_t or "yayin duzeni" in _low_t:
+                                    await asyncio.to_thread(apply_preset, "yayin")
+                                elif "siber arayüz" in _low_t or "hologram hud" in _low_t:
+                                    if skydive_overlay is not None:
+                                        skydive_overlay.set_cyber_hud("kapat" not in _low_t)
+                                else:
+                                    _tm_parsed = parse_turkish_timer(user_transcript)
+                                    if _tm_parsed is not None:
+                                        TimerReminderManager().add_timer(_tm_parsed["label"], trigger_at=_tm_parsed["trigger_at"])
+                                        self._emit("tool_action", {"message": f"Zamanlayıcı kuruldu: {_tm_parsed['label']}", "success": True, "action": "timer_set"})
+                            except Exception:
+                                pass
                             # Fast-path deterministic automations (e.g. "mix'imi aç", "Ahmet'e mesaj at...")
                             try:
                                 from quick_automations import QuickAutomationManager

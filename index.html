@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="JARWIS v1.1 — Akıllı Masaüstü Yapay Zeka Asistanı" />
-  <title>JARWIS v1.1</title>
+  <meta name="description" content="JARWIS v1.2 — Akıllı Masaüstü Yapay Zeka Asistanı" />
+  <title>JARWIS v1.2</title>
   <link rel="icon" href="jarwis_logo.ico" sizes="any" />
   <link rel="icon" href="jarwis_logo.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -32,7 +32,7 @@
       </div>
       <div class="brand-text">
         <span class="brand-name">JARWIS</span>
-        <span class="brand-ver">v1.1</span>
+        <span class="brand-ver">v1.2</span>
       </div>
     </div>
 
@@ -356,6 +356,36 @@
       </div>
       <input id="backup-import-file" type="file" accept=".zip,application/zip" style="display:none" onchange="importBackupFile(this.files && this.files[0])" />
       <div id="backup-status" class="control-center-output">Yedek durumu okunmadı.</div>
+    </div>
+
+    <div class="config-group stt-panel">
+      <label class="config-label">JARWIS v1.2 Süper Araçlar</label>
+      <div class="automation-row" style="margin-top:6px;">
+        <button type="button" class="automation-mini-btn" onclick="toggleCyberHud()">🖥 Siber HUD</button>
+        <button type="button" class="automation-mini-btn" onclick="triggerScreenSummary()">📝 Ekran Özeti</button>
+        <button type="button" class="automation-mini-btn" onclick="triggerScreenTranslate()">🌐 Ekran Çevir</button>
+        <button type="button" class="automation-mini-btn" onclick="triggerOrganizeDownloads()">📂 İndirilenleri Düzenle</button>
+      </div>
+      <div class="automation-row" style="margin-top:6px;">
+        <button type="button" class="automation-mini-btn" onclick="applyWorkspacePreset('kodlama')">💻 Kodlama Düzeni</button>
+        <button type="button" class="automation-mini-btn" onclick="applyWorkspacePreset('izleme')">🎬 İzleme Düzeni</button>
+        <button type="button" class="automation-mini-btn" onclick="applyWorkspacePreset('yayin')">🎥 Yayın Düzeni</button>
+        <button type="button" class="automation-mini-btn" onclick="runMorningBriefing()">☀️ Sabah Brifingi</button>
+      </div>
+      <div class="automation-row" style="margin-top:6px;">
+        <select id="cfg-mood-profile" class="config-select" onchange="setMoodProfile(this.value)">
+          <option value="normal">Kişilik: Normal (Kanka)</option>
+          <option value="odak">Kişilik: Odak / Profesyonel</option>
+          <option value="gece">Kişilik: Gece / Sessiz</option>
+        </select>
+        <button type="button" class="automation-mini-btn" onclick="toggleGestureControl()">✋ Jest Kontrol</button>
+      </div>
+      <div class="automation-row" style="margin-top:6px;">
+        <input id="alias-name-input" class="config-input" type="text" placeholder="Kısayol adı (ör. okul)" />
+        <input id="alias-target-input" class="config-input" type="text" placeholder="URL / klasör / uygulama" />
+        <button type="button" class="automation-mini-btn" onclick="saveAlias()">Kaydet</button>
+      </div>
+      <div id="v12-suite-output" class="control-center-output">Hazır.</div>
     </div>
 
     <div class="config-group stt-panel">

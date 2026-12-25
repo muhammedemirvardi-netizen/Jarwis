@@ -22,7 +22,7 @@ try:
     from version import APP_NAME, APP_VERSION
 except Exception:
     APP_NAME = "JARWIS"
-    APP_VERSION = "1.1"
+    APP_VERSION = "1.2"
 
 # Ensure localhost never routes through a system proxy on cold PC boot
 _existing_no_proxy = os.environ.get("NO_PROXY", "")

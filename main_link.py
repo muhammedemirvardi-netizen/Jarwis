@@ -27,8 +27,8 @@ try:
     from version import APP_NAME, APP_VERSION, API_VERSION, version_payload
 except Exception:
     APP_NAME = "JARWIS"
-    APP_VERSION = "1.1"
-    API_VERSION = "1.1"
+    APP_VERSION = "1.2"
+    API_VERSION = "1.2"
 
     def version_payload() -> dict:
         return {
@@ -384,20 +384,50 @@ async def _lifespan(application: FastAPI):
                 except Exception:
                     pass
 
-        global proactive_assistant
+        global proactive_assistant, timer_manager, second_brain, automation_pro, gesture_controller
         proactive_assistant = ProactiveAssistant(on_suggestion=_on_proactive_suggestion, poll_interval_sec=6.0)
         proactive_assistant.start()
+
+        from jarwis_timers import TimerReminderManager
+        from jarwis_second_brain import SecondBrain
+        from jarwis_automation_pro import AutomationProState
+        from jarwis_gesture_control import GestureController
+
+        def _on_timer_fire(item: dict) -> None:
+            msg = f"⏰ Hatırlatıcı: {item.get('label', 'Süre doldu!')}"
+            try:
+                import skydive_overlay
+
+                skydive_overlay.set_subtitle_band(msg, duration_sec=8.0)
+                skydive_overlay.set_island_state("suggestion", str(item.get("label") or "Alarm"))
+            except Exception:
+                pass
+            if SERVICES_LOADED:
+                try:
+                    NotificationCenter().push(msg, "timer", item)
+                except Exception:
+                    pass
+
+        timer_manager = TimerReminderManager(on_fire=_on_timer_fire)
+        timer_manager.start()
+        second_brain = SecondBrain()
+        second_brain.start()
+        automation_pro = AutomationProState()
+        automation_pro.start()
+        gesture_controller = GestureController()
     except Exception:
         pass
     print(f"[JARWIS] Local core online http://{RUNTIME_HOST}:{RUNTIME_PORT} token={STARTUP_TOKEN[:8]}...")
     try:
         yield
     finally:
-        if globals().get("proactive_assistant") is not None:
-            try:
-                proactive_assistant.stop()
-            except Exception:
-                pass
+        for _svc_name in ("proactive_assistant", "timer_manager", "second_brain", "automation_pro", "gesture_controller"):
+            _svc = globals().get(_svc_name)
+            if _svc is not None:
+                try:
+                    _svc.stop()
+                except Exception:
+                    pass
         if TELEGRAM_BRIDGE_LOADED and telegram_bridge:
             try:
                 telegram_bridge.stop()
@@ -559,6 +589,11 @@ def _owner_mode_status() -> dict:
 
 GITHUB_RELEASES_API = "https://api.github.com/repos/muhammedemirvardi-netizen/Jarwis/releases/latest"
 proactive_assistant = None
+timer_manager = None
+second_brain = None
+automation_pro = None
+gesture_controller = None
+_cyber_hud_enabled = False
 
 
 def _parse_version_tuple(ver: str) -> tuple[int, ...]:
@@ -4687,6 +4722,283 @@ async def quick_automations_run(request: Request):
     if res is None:
         return {"success": False, "matched": False, "message": "Eşleşen hızlı otomasyon yok."}
     return res
+
+
+# ─── v1.2 Super Suite Endpoints ───────────────────────────────────────────────
+
+@app.get("/api/aliases")
+async def aliases_list():
+    from jarwis_aliases import AliasManager
+
+    return {"success": True, "aliases": AliasManager().list_aliases()}
+
+
+@app.post("/api/aliases")
+async def aliases_learn(request: Request):
+    from jarwis_aliases import AliasManager
+
+    body = await _json_dict(request)
+    try:
+        entry = AliasManager().learn(str(body.get("name") or ""), str(body.get("target") or ""), str(body.get("kind") or "auto"))
+        return {"success": True, "alias": entry}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/aliases/{name}")
+async def aliases_delete(name: str):
+    from jarwis_aliases import AliasManager
+
+    return {"success": AliasManager().delete(name)}
+
+
+@app.post("/api/aliases/launch")
+async def aliases_launch(request: Request):
+    from jarwis_aliases import AliasManager
+
+    body = await _json_dict(request)
+    return await asyncio.to_thread(AliasManager().launch, str(body.get("name") or ""))
+
+
+@app.post("/api/screen-intel/summarize")
+async def screen_intel_summarize(request: Request):
+    from jarwis_screen_intel import summarize_screen
+
+    body = await _json_dict(request)
+    q = str(body.get("question") or "Ekranda ne yazıyor? 3 kısa maddeyle Türkçe özetle.")
+    res = await asyncio.to_thread(summarize_screen, screen_pilot if FEATURE_MODULES_LOADED else None, q)
+    if res.get("success") and res.get("summary"):
+        try:
+            import skydive_overlay
+
+            skydive_overlay.set_subtitle_band(res["summary"].replace("\n", " · ")[:180], duration_sec=9.0)
+        except Exception:
+            pass
+    return res
+
+
+@app.post("/api/screen-intel/translate")
+async def screen_intel_translate():
+    from jarwis_screen_intel import translate_screen
+
+    res = await asyncio.to_thread(translate_screen, screen_pilot if FEATURE_MODULES_LOADED else None)
+    if res.get("success") and res.get("items"):
+        try:
+            import skydive_overlay
+
+            first = res["items"][0]
+            skydive_overlay.set_subtitle_band(str(first.get("tr") or ""), duration_sec=7.0)
+        except Exception:
+            pass
+    return res
+
+
+@app.post("/api/screen-intel/transform")
+async def screen_intel_transform(request: Request):
+    from jarwis_screen_intel import transform_text
+
+    body = await _json_dict(request)
+    return await asyncio.to_thread(transform_text, str(body.get("text") or ""), str(body.get("mode") or "duzelt"))
+
+
+@app.post("/api/downloads/organize")
+async def downloads_organize(request: Request):
+    from jarwis_downloads_organizer import organize_folder
+
+    body = await _json_dict(request)
+    return await asyncio.to_thread(organize_folder, None, dry_run=bool(body.get("dry_run", False)))
+
+
+@app.get("/api/downloads/stale")
+async def downloads_stale(min_days: int = 14, min_mb: float = 20.0):
+    from jarwis_downloads_organizer import scan_stale_installers
+
+    return await asyncio.to_thread(scan_stale_installers, None, min_days=min_days, min_mb=min_mb)
+
+
+@app.get("/api/timers")
+async def timers_list():
+    from jarwis_timers import TimerReminderManager
+
+    tm = globals().get("timer_manager") or TimerReminderManager()
+    return {"success": True, "timers": tm.list_active()}
+
+
+@app.post("/api/timers")
+async def timers_add(request: Request):
+    from jarwis_timers import TimerReminderManager, parse_turkish_timer
+
+    body = await _json_dict(request)
+    tm = globals().get("timer_manager") or TimerReminderManager()
+    raw_text = str(body.get("text") or "").strip()
+    if raw_text:
+        parsed = parse_turkish_timer(raw_text)
+        if not parsed:
+            raise HTTPException(status_code=400, detail="Zamanlayıcı ifadesi anlaşılamadı.")
+        item = tm.add_timer(parsed["label"], trigger_at=parsed["trigger_at"])
+        return {"success": True, "timer": item}
+    item = tm.add_timer(str(body.get("label") or "Hatırlatıcı"), delay_sec=float(body.get("delay_sec") or 60.0))
+    return {"success": True, "timer": item}
+
+
+@app.delete("/api/timers/{timer_id}")
+async def timers_cancel(timer_id: str):
+    from jarwis_timers import TimerReminderManager
+
+    tm = globals().get("timer_manager") or TimerReminderManager()
+    return {"success": tm.cancel(timer_id)}
+
+
+@app.get("/api/briefing/morning")
+async def briefing_morning():
+    from jarwis_timers import build_morning_briefing
+
+    return await asyncio.to_thread(build_morning_briefing)
+
+
+@app.get("/api/audio-mixer/apps")
+async def audio_mixer_apps():
+    from jarwis_audio_mixer import list_audio_apps
+
+    return await asyncio.to_thread(list_audio_apps)
+
+
+@app.post("/api/audio-mixer/set")
+async def audio_mixer_set(request: Request):
+    from jarwis_audio_mixer import set_app_volume
+
+    body = await _json_dict(request)
+    vol = int(body["volume"]) if body.get("volume") is not None else None
+    mute = bool(body["mute"]) if body.get("mute") is not None else None
+    return await asyncio.to_thread(set_app_volume, str(body.get("app") or ""), vol, mute)
+
+
+@app.post("/api/workspace/preset")
+async def workspace_preset(request: Request):
+    from jarwis_workspace import apply_preset
+
+    body = await _json_dict(request)
+    return await asyncio.to_thread(apply_preset, str(body.get("preset") or "kodlama"))
+
+
+@app.get("/api/second-brain/search")
+async def second_brain_search(q: str = "", limit: int = 25):
+    from jarwis_second_brain import SecondBrain
+
+    sb = globals().get("second_brain") or SecondBrain()
+    return {"success": True, "items": sb.search(q, limit)}
+
+
+@app.get("/api/automation-pro/status")
+async def automation_pro_status():
+    ap = globals().get("automation_pro")
+    if ap is None:
+        return {"success": False}
+    return {"success": True, **ap.status()}
+
+
+@app.post("/api/automation-pro/config")
+async def automation_pro_config(request: Request):
+    ap = globals().get("automation_pro")
+    if ap is None:
+        raise HTTPException(status_code=503, detail="Otomasyon Pro hazır değil.")
+    body = await _json_dict(request)
+    if "mood" in body:
+        ap.set_mood(str(body["mood"]))
+    if "auto_lock_enabled" in body:
+        ap.auto_lock_enabled = bool(body["auto_lock_enabled"])
+    if "auto_lock_idle_sec" in body:
+        ap.auto_lock_idle_sec = max(30.0, float(body["auto_lock_idle_sec"]))
+    if "night_auto_enabled" in body:
+        ap.night_auto_enabled = bool(body["night_auto_enabled"])
+    if "smart_notify_filter" in body:
+        ap.smart_notify_filter = bool(body["smart_notify_filter"])
+    return {"success": True, **ap.status()}
+
+
+@app.post("/api/automation-pro/notes/start")
+async def notes_start(request: Request):
+    ap = globals().get("automation_pro")
+    body = await _json_dict(request)
+    return ap.notetaker.start(str(body.get("title") or "")) if ap else {"success": False}
+
+
+@app.post("/api/automation-pro/notes/stop")
+async def notes_stop():
+    ap = globals().get("automation_pro")
+    return ap.notetaker.stop_and_save() if ap else {"success": False}
+
+
+@app.post("/api/automation-pro/recorder/start")
+async def recorder_start():
+    ap = globals().get("automation_pro")
+    return ap.recorder.start() if ap else {"success": False}
+
+
+@app.post("/api/automation-pro/recorder/stop")
+async def recorder_stop(request: Request):
+    ap = globals().get("automation_pro")
+    body = await _json_dict(request)
+    return ap.recorder.stop_and_save(str(body.get("name") or "rutin")) if ap else {"success": False}
+
+
+@app.get("/api/gestures/status")
+async def gestures_status():
+    gc = globals().get("gesture_controller")
+    return gc.status() if gc else {"available": False, "running": False}
+
+
+@app.post("/api/gestures/toggle")
+async def gestures_toggle(request: Request):
+    gc = globals().get("gesture_controller")
+    if not gc:
+        return {"success": False, "available": False}
+    body = await _json_dict(request)
+    return gc.start() if body.get("enabled") else gc.stop()
+
+
+@app.post("/api/overlay/cyber-hud")
+async def overlay_cyber_hud(request: Request):
+    global _cyber_hud_enabled
+    body = await _json_dict(request)
+    enabled = bool(body["enabled"]) if "enabled" in body else (not _cyber_hud_enabled)
+    _cyber_hud_enabled = enabled
+    try:
+        import skydive_overlay
+
+        skydive_overlay.set_cyber_hud(enabled)
+    except Exception:
+        pass
+    return {"success": True, "enabled": _cyber_hud_enabled}
+
+
+@app.post("/api/overlay/subtitle")
+async def overlay_subtitle(request: Request):
+    body = await _json_dict(request)
+    try:
+        import skydive_overlay
+
+        skydive_overlay.set_subtitle_band(str(body.get("text") or ""), float(body.get("duration_sec") or 5.0))
+        return {"success": True}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)[:160]}
+
+
+@app.post("/api/overlay/step-badge")
+async def overlay_step_badge(request: Request):
+    body = await _json_dict(request)
+    try:
+        import skydive_overlay
+
+        skydive_overlay.show_numbered_step(
+            int(body.get("x") or 200),
+            int(body.get("y") or 200),
+            int(body.get("step") or 1),
+            str(body.get("label") or ""),
+        )
+        return {"success": True}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)[:160]}
 
 
 @app.post("/api/voice/stream")

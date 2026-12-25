@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title JARWIS v1.1 - Tamamen Silme
+title JARWIS v1.2 - Tamamen Silme
 color 0C
 
 set "APPROOT=%~dp0"
@@ -32,7 +32,7 @@ if errorlevel 1 (
 cls
 echo.
 echo ================================================================
-echo   JARWIS v1.1 - TAMAMEN SILME / KALDIRMA ARACI
+echo   JARWIS v1.2 - TAMAMEN SILME / KALDIRMA ARACI
 echo ================================================================
 echo.
 echo Asagidaki her sey KALICI olarak silinecektir:

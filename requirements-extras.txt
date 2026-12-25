@@ -1,0 +1,9 @@
+# Optional extras for advanced JARWIS v1.2 features:
+# - openWakeWord: neural local wake word engine
+# - pycaw: per-application Windows audio mixer
+# - mediapipe: webcam hand-gesture control
+# - pynput: "Beni Taklit Et" workflow recorder
+openwakeword>=0.6.0
+pycaw>=20240210; platform_system=="Windows"
+mediapipe>=0.10.14
+pynput>=1.7.7

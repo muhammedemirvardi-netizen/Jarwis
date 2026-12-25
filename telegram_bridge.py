@@ -770,6 +770,48 @@ class TelegramBridge:
             self._send_screen_video(chat_id, duration_sec=dur)
             return
 
+        if lower.startswith("/duzen ") or lower.startswith("/preset "):
+            preset_name = text.split(None, 1)[1].strip()
+            try:
+                from jarwis_workspace import apply_preset
+
+                res = apply_preset(preset_name)
+                self.send_text(chat_id, f"🪟 {res.get('message', res.get('error', 'Tamam'))}")
+                self._send_screenshot(chat_id, caption="📸 Pencere düzeni")
+            except Exception as exc:
+                self.send_text(chat_id, f"⚠️ Düzen hatası: {exc}")
+            return
+
+        if lower == "/duzenle" or "indirilenleri düzenle" in lower or "indirilenleri duzenle" in lower:
+            try:
+                from jarwis_downloads_organizer import organize_folder
+
+                res = organize_folder()
+                self.send_text(chat_id, f"📂 {res.get('message', res.get('error', 'Tamam'))}")
+            except Exception as exc:
+                self.send_text(chat_id, f"⚠️ Düzenleme hatası: {exc}")
+            return
+
+        if lower == "/gunaydin" or lower == "/brifing":
+            try:
+                from jarwis_timers import build_morning_briefing
+
+                res = build_morning_briefing()
+                self.send_text(chat_id, f"☀️ {res.get('message', '')}")
+            except Exception as exc:
+                self.send_text(chat_id, f"⚠️ Brifing hatası: {exc}")
+            return
+
+        if lower == "/ozet" or "burada ne yazıyor" in lower:
+            try:
+                from jarwis_screen_intel import summarize_screen
+
+                res = summarize_screen(self._screen_pilot)
+                self.send_text(chat_id, f"📝 {res.get('summary') or res.get('error', '')}")
+            except Exception as exc:
+                self.send_text(chat_id, f"⚠️ Özet hatası: {exc}")
+            return
+
         if lower == "/mix" or lower.startswith("/mix "):
             arg = text[4:].strip()
             try:
