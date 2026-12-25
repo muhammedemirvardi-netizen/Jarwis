@@ -18,10 +18,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-TARGET_MAC = "34:5A:60:4D:80:EF"
-BROADCAST_IPS = ("192.168.1.5", "192.168.1.255", "255.255.255.255")
+TARGET_MAC = (os.environ.get("WOL_TARGET_MAC") or "XX:XX:XX:XX:XX:XX").strip()
+BROADCAST_IPS = tuple(
+    ip.strip() for ip in (os.environ.get("WOL_BROADCAST_IPS") or "192.168.1.255,255.255.255.255").split(",") if ip.strip()
+)
 WOL_PORTS = (9, 7)
-ALLOWED_CHAT_IDS = {"6158205181"}
+ALLOWED_CHAT_IDS = {
+    cid.strip() for cid in (os.environ.get("WOL_ALLOWED_CHAT_IDS") or "YOUR_TELEGRAM_CHAT_ID").split(",") if cid.strip()
+}
 BOT_TOKEN = (os.environ.get("WOL_BOT_TOKEN") or "").strip()
 TRIGGER_WORDS = ("pc yi aç", "pcyi aç", "pc aç", "bilgisayarı aç", "/pcac", "/wake")
 

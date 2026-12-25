@@ -39,6 +39,8 @@ data/performance_state.json
 data/scheduled_tasks.json
 data/action_log.json
 data/action_log.jsonl
+data/test_runs/
+data/system_actions/
 data/voice_cache/
 data/.write-test
 
