@@ -368,10 +368,36 @@ async def _lifespan(application: FastAPI):
             telegram_bridge.start()
         except Exception as exc:
             _debug_log("H19", "main_link.py:_lifespan", "telegram_bridge_start_failed", {"error": str(exc)})
+    try:
+        from proactive_assistant import ProactiveAssistant
+
+        def _on_proactive_suggestion(item: dict) -> None:
+            try:
+                import skydive_overlay
+
+                skydive_overlay.set_island_state("suggestion", str(item.get("title") or "Öneri"))
+            except Exception:
+                pass
+            if SERVICES_LOADED:
+                try:
+                    NotificationCenter().push(str(item.get("message") or item.get("title") or ""), "proactive", item)
+                except Exception:
+                    pass
+
+        global proactive_assistant
+        proactive_assistant = ProactiveAssistant(on_suggestion=_on_proactive_suggestion, poll_interval_sec=10.0)
+        proactive_assistant.start()
+    except Exception:
+        pass
     print(f"[JARWIS] Local core online http://{RUNTIME_HOST}:{RUNTIME_PORT} token={STARTUP_TOKEN[:8]}...")
     try:
         yield
     finally:
+        if globals().get("proactive_assistant") is not None:
+            try:
+                proactive_assistant.stop()
+            except Exception:
+                pass
         if TELEGRAM_BRIDGE_LOADED and telegram_bridge:
             try:
                 telegram_bridge.stop()
@@ -531,12 +557,71 @@ def _owner_mode_status() -> dict:
     }
 
 
+GITHUB_RELEASES_API = "https://api.github.com/repos/muhammedemirvardi-netizen/Jarwis/releases/latest"
+proactive_assistant = None
+
+
+def _parse_version_tuple(ver: str) -> tuple[int, ...]:
+    nums = [int(p) for p in re.findall(r"\d+", str(ver or ""))]
+    return tuple(nums[:4]) if nums else (0,)
+
+
+def _check_github_release(current_version: str) -> dict:
+    import urllib.request as _ureq
+
+    req = _ureq.Request(
+        GITHUB_RELEASES_API,
+        headers={
+            "User-Agent": f"Jarwis/{current_version}",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with _ureq.urlopen(req, timeout=6.0) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+    tag = str(data.get("tag_name") or "").strip()
+    latest_ver = tag.lstrip("vV").strip() or current_version
+    release_url = str(data.get("html_url") or "https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest")
+    zip_url = str(data.get("zipball_url") or f"https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/tags/{tag or 'v1.0'}.zip")
+    assets = data.get("assets") if isinstance(data.get("assets"), list) else []
+    download_url = zip_url
+    for asset in assets:
+        if isinstance(asset, dict) and asset.get("browser_download_url"):
+            download_url = str(asset["browser_download_url"])
+            break
+    available = _parse_version_tuple(latest_ver) > _parse_version_tuple(current_version)
+    return {
+        "available": available,
+        "current_version": current_version,
+        "latest_version": latest_ver,
+        "tag_name": tag,
+        "release_url": release_url,
+        "download_url": download_url,
+        "notes": str(data.get("body") or "")[:600],
+        "source": "github_releases",
+        "configured": True,
+    }
+
+
 def _run_update_check() -> dict:
     manifest_url = _update_manifest_url()
-    if not manifest_url:
-        return {"available": False, "latest_version": APP_VERSION, "configured": False}
-    manager = UpdateManager(APP_VERSION, manifest_url)
-    return manager.check()
+    if manifest_url:
+        try:
+            manager = UpdateManager(APP_VERSION, manifest_url)
+            return manager.check()
+        except Exception:
+            pass
+    try:
+        return _check_github_release(APP_VERSION)
+    except Exception as exc:
+        return {
+            "available": False,
+            "current_version": APP_VERSION,
+            "latest_version": APP_VERSION,
+            "release_url": "https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest",
+            "source": "github_releases",
+            "configured": True,
+            "error": str(exc)[:180],
+        }
 
 
 async def _startup_update_check() -> None:
@@ -4447,6 +4532,110 @@ async def voice_select(request: Request):
         settings["voice"] = voice_cfg
         save_settings(settings)
     return {"success": True, "gemini_voice_name": name}
+
+
+@app.get("/api/proactive/status")
+async def proactive_status():
+    pa = globals().get("proactive_assistant")
+    if pa is None:
+        return {"enabled": False, "running": False, "suggestions": [], "count": 0}
+    return pa.status()
+
+
+@app.post("/api/proactive/toggle")
+async def proactive_toggle(request: Request):
+    pa = globals().get("proactive_assistant")
+    if pa is None:
+        raise HTTPException(status_code=503, detail="Proaktif asistan aktif değil.")
+    body = await _json_dict(request)
+    return {"success": True, **pa.set_enabled(bool(body.get("enabled", True)))}
+
+
+@app.post("/api/proactive/dismiss")
+async def proactive_dismiss(request: Request):
+    pa = globals().get("proactive_assistant")
+    if pa is None:
+        return {"success": False, "suggestions": []}
+    body = await _json_dict(request)
+    return {"success": True, **pa.dismiss(str(body.get("id") or ""))}
+
+
+@app.post("/api/proactive/accept")
+async def proactive_accept(request: Request):
+    pa = globals().get("proactive_assistant")
+    if pa is None:
+        raise HTTPException(status_code=503, detail="Proaktif asistan aktif değil.")
+    body = await _json_dict(request)
+    item = pa.pop_suggestion(str(body.get("id") or ""))
+    if item is None:
+        raise HTTPException(status_code=404, detail="Öneri bulunamadı.")
+    action_type = str(item.get("action_type") or "")
+    result_msg = "Öneri uygulandı."
+    try:
+        if action_type == "clean_ram" and MODULES_LOADED:
+            mgr = RAMManager()
+            await asyncio.to_thread(mgr.clean_standby, exclude_names={"llama-server.exe"})
+            result_msg = "RAM temizliği yapıldı."
+        elif action_type == "turbo_on" and MODULES_LOADED:
+            mgr = RAMManager()
+            await asyncio.to_thread(mgr.clean_standby, exclude_names={"llama-server.exe"})
+            try:
+                set_power_plan("SCHEME_MIN")
+            except Exception:
+                pass
+            result_msg = "RAM temizlendi ve yüksek performans modu açıldı."
+        elif action_type == "pc_health" and ADVANCED_MODULES_LOADED:
+            result_msg = "Sistem analizi hazır."
+        elif action_type == "analyze_screen":
+            result_msg = "Canlı modda ekrana bakıp yardımcı olmaya hazırım."
+    except Exception as exc:
+        result_msg = f"İşlem sırasında uyarı: {str(exc)[:120]}"
+    return {"success": True, "message": result_msg, "action_type": action_type}
+
+
+@app.get("/api/macros")
+async def macros_list():
+    from voice_macros import VoiceMacroManager
+
+    return {"success": True, "macros": VoiceMacroManager().list_macros()}
+
+
+@app.post("/api/macros")
+async def macros_upsert(request: Request):
+    from voice_macros import VoiceMacroManager
+
+    body = await _json_dict(request)
+    try:
+        macro = VoiceMacroManager().upsert_macro(body)
+        return {"success": True, "macro": macro}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/macros/{macro_id}")
+async def macros_delete(macro_id: str):
+    from voice_macros import VoiceMacroManager
+
+    deleted = VoiceMacroManager().delete_macro(macro_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Makro bulunamadı.")
+    return {"success": True, "deleted": macro_id}
+
+
+@app.post("/api/macros/run")
+async def macros_run(request: Request):
+    from voice_macros import VoiceMacroManager
+
+    body = await _json_dict(request)
+    key = str(body.get("id") or body.get("name") or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="Makro id veya adı gerekli.")
+    res = await asyncio.to_thread(
+        VoiceMacroManager().run_macro,
+        key,
+        screen_pilot=screen_pilot if FEATURE_MODULES_LOADED else None,
+    )
+    return res
 
 
 @app.post("/api/voice/stream")

@@ -359,6 +359,30 @@
     </div>
 
     <div class="config-group stt-panel">
+      <label class="config-label">Sesli Rutinler / Makrolar</label>
+      <div class="security-note">Tek bir Türkçe ifadeyle (ör. "oyun zamanı", "ders çalışıyorum") çok adımlı rutin çalıştır.</div>
+      <div id="macros-list" class="control-center-output" style="margin-top:8px;">Rutinler yükleniyor...</div>
+      <div class="automation-row" style="margin-top:8px;">
+        <input id="macro-name-input" class="config-input" type="text" placeholder="Rutin adı (ör. Akşam Modu)" />
+        <input id="macro-triggers-input" class="config-input" type="text" placeholder="Tetikleyici kelimeler (virgülle)" />
+      </div>
+      <div class="automation-row" style="margin-top:6px;">
+        <input id="macro-app-input" class="config-input" type="text" placeholder="Açılacak uygulama (ör. spotify)" />
+        <button type="button" class="automation-mini-btn" onclick="createQuickMacro()">+ Rutin Ekle</button>
+        <button type="button" class="automation-mini-btn" onclick="loadVoiceMacros()">Yenile</button>
+      </div>
+    </div>
+
+    <div class="config-group stt-panel">
+      <label class="config-label">Proaktif Bağlam Asistanı</label>
+      <label class="toggle-line">
+        <input id="cfg-proactive-enabled" type="checkbox" checked onchange="toggleProactiveAssistant()" />
+        <span>Yüksek RAM/CPU, oyun açılışı ve hata pencerelerinde akıllı öneri sun</span>
+      </label>
+      <div id="proactive-output" class="control-center-output">Aktif öneri yok.</div>
+    </div>
+
+    <div class="config-group stt-panel">
       <label class="config-label" for="cfg-gemini-voice">Jarwis Ses Seçimi</label>
       <div class="security-note">Canlı sesli mod ve sesli yanıtlarda kullanılacak sabit sesi seç (değişim Live yeniden başlatılınca uygulanır).</div>
       <div class="automation-row" style="margin-top:8px;">

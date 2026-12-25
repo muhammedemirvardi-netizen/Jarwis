@@ -212,6 +212,9 @@ class GeminiLiveDesktopAgent:
             self._status["cloud_streaming"] = False
             if changed:
                 self._emit("wake_mode_changed", {"mode": "sleeping", "sleeping": True, "reason": reason})
+            if skydive_overlay is not None:
+                deaf = bool(self._wake_gate.status().get("deaf_mode"))
+                skydive_overlay.set_island_state("deaf" if deaf else "sleeping")
         else:
             changed = self._wake_gate.force_wake(reason=reason, speculative=False)
             self._status["wake_mode"] = "awake"
@@ -219,6 +222,8 @@ class GeminiLiveDesktopAgent:
             self._status["cloud_streaming"] = bool(self._status.get("microphone_active"))
             if changed:
                 self._emit("wake_mode_changed", {"mode": "awake", "sleeping": False, "reason": reason})
+            if skydive_overlay is not None:
+                skydive_overlay.set_island_state("listening")
         return self.status()
 
     async def start(self, first_text: str = "", wait_for_command: bool = False) -> dict[str, Any]:
@@ -493,6 +498,8 @@ class GeminiLiveDesktopAgent:
         keepalive_sec = 6.0
         use_fast_bytes = hasattr(self.screen_pilot, "capture_bytes")
         try:
+            if skydive_overlay is not None:
+                skydive_overlay.set_island_state("listening")
             while not self._stop_event.is_set():
                 frame_started = loop.time()
                 epoch = self._frame_epoch
@@ -616,6 +623,8 @@ class GeminiLiveDesktopAgent:
             self._status["microphone_active"] = True
             self._emit("audio_input_ready", {"message": "Gemini Live mikrofonu dinliyor."})
             self._audio_input_ready.set()
+            if skydive_overlay is not None:
+                skydive_overlay.set_island_state("listening")
             while not self._stop_event.is_set():
                 try:
                     epoch, chunk = await asyncio.wait_for(audio_queue.get(), timeout=0.5)
@@ -636,6 +645,9 @@ class GeminiLiveDesktopAgent:
                         self._status["wake_mode"] = "sleeping"
                         self._status["sleeping"] = True
                         self._status["cloud_streaming"] = False
+                        if skydive_overlay is not None:
+                            deaf = bool(self._wake_gate.status().get("deaf_mode"))
+                            skydive_overlay.set_island_state("deaf" if deaf else "sleeping")
                         self._emit("wake_mode_changed", {
                             "mode": "sleeping",
                             "sleeping": True,
@@ -645,6 +657,8 @@ class GeminiLiveDesktopAgent:
                         self._status["wake_mode"] = "awake"
                         self._status["sleeping"] = False
                         self._status["cloud_streaming"] = True
+                        if skydive_overlay is not None:
+                            skydive_overlay.set_island_state("listening")
                         self._emit("wake_mode_changed", {
                             "mode": "awake",
                             "sleeping": False,
@@ -720,8 +734,12 @@ class GeminiLiveDesktopAgent:
                                 if not skydive_overlay.is_takeover_active():
                                     if self._computer_use_active:
                                         skydive_overlay.set_hud_status(HUD_ACTIVE_TITLE, "acting")
+                                        skydive_overlay.set_island_state("acting")
                                     else:
                                         skydive_overlay.set_hud_status(HUD_ACTIVE_TITLE, "idle")
+                                        sleeping_now = bool(self._wake_gate and self._wake_gate.is_sleeping)
+                                        deaf_now = bool(self._wake_gate and self._wake_gate.status().get("deaf_mode"))
+                                        skydive_overlay.set_island_state("deaf" if deaf_now else "sleeping" if sleeping_now else "listening")
                         continue
                     if data is None:
                         break
@@ -758,6 +776,7 @@ class GeminiLiveDesktopAgent:
                                         skydive_overlay.set_hud_status(f"{HUD_ACTIVE_TITLE} · Konuşuyor", "acting")
                                     else:
                                         skydive_overlay.set_hud_status(f"{HUD_ACTIVE_TITLE} · Konuşuyor", "speaking")
+                                        skydive_overlay.set_island_state("speaking")
                         stream.write(bytes(buf))
                     except Exception:
                         break
@@ -768,6 +787,8 @@ class GeminiLiveDesktopAgent:
 
             self._status["audio_output_ready"] = True
             self._emit("audio_output_ready", {"message": "Gemini Live doğal ses çıkışı hazır."})
+            if skydive_overlay is not None:
+                skydive_overlay.set_island_state("listening")
             while not self._stop_event.is_set():
                 try:
                     chunk = await asyncio.wait_for(self._audio_queue.get(), timeout=0.4)
@@ -902,12 +923,28 @@ class GeminiLiveDesktopAgent:
                                 if new_sleeping:
                                     self._status["cloud_streaming"] = False
                                 if prev_sleeping != new_sleeping:
+                                    if skydive_overlay is not None:
+                                        deaf_now = bool(self._wake_gate.status().get("deaf_mode"))
+                                        skydive_overlay.set_island_state("deaf" if deaf_now else "sleeping" if new_sleeping else "listening")
                                     self._emit("wake_mode_changed", {
                                         "mode": self._wake_gate.mode,
                                         "sleeping": new_sleeping,
                                         "reason": f"voice_{utt_kind}",
                                         "text": user_transcript[:120],
                                     })
+                            # Fast-path one-phrase voice macro execution (e.g. "oyun zamanı", "ders çalışıyorum")
+                            try:
+                                from voice_macros import VoiceMacroManager
+
+                                _macro_mgr = VoiceMacroManager()
+                                _matched = _macro_mgr.match_text(user_transcript)
+                                if _matched is not None:
+                                    asyncio.create_task(
+                                        asyncio.to_thread(_macro_mgr.run_macro, _matched, screen_pilot=self.screen_pilot)
+                                    )
+                                    self._emit("tool_action", {"message": f"Rutin başlatıldı: {_matched.get('name')}", "success": True, "action": "voice_macro"})
+                            except Exception:
+                                pass
                             if skydive_overlay is not None:
                                 skydive_overlay.clear_takeover()
                             self._emit("user_transcript", {"text": user_transcript[:1200]})
@@ -1114,6 +1151,16 @@ class GeminiLiveDesktopAgent:
             if skydive_overlay is not None and not skydive_overlay.is_takeover_active():
                 skydive_overlay.set_hud_status(HUD_ACTIVE_TITLE, "acting")
             return await self._execute_screen_sequence(args)
+        if name == "run_voice_macro":
+            try:
+                from voice_macros import VoiceMacroManager
+
+                q = str(args.get("name") or "").strip()
+                res = await asyncio.to_thread(VoiceMacroManager().run_macro, q, screen_pilot=self.screen_pilot)
+                self._emit("tool_action", {"message": str(res.get("message") or res.get("error") or q), "success": bool(res.get("success")), "action": "voice_macro"})
+                return res
+            except Exception as exc:
+                return {"success": False, "error": str(exc)[:200]}
         if name == "clear_highlights":
             if skydive_overlay is not None:
                 skydive_overlay.clear_highlights()
@@ -1701,6 +1748,18 @@ class GeminiLiveDesktopAgent:
                         "Kullanıcı 'nerede', 'göster', 'işaretle', 'nasıl yaparım' dediğinde kullan."
                     ),
                     parameters=highlight_schema,
+                    behavior=types.Behavior.NON_BLOCKING,
+                ),
+                types.FunctionDeclaration(
+                    name="run_voice_macro",
+                    description="Kullanıcının kayıtlı sesli komut rutinini/makrosunu çalıştır (ör. 'oyun zamanı', 'ders çalışıyorum', 'yayın modu', 'gece modu').",
+                    parameters=types.Schema(
+                        type=types.Type.OBJECT,
+                        properties={
+                            "name": types.Schema(type=string, description="Çalıştırılacak makronun adı veya tetikleyici ifadesi."),
+                        },
+                        required=["name"],
+                    ),
                     behavior=types.Behavior.NON_BLOCKING,
                 ),
                 types.FunctionDeclaration(

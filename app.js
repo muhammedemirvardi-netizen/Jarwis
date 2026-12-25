@@ -530,6 +530,8 @@ window.addEventListener('DOMContentLoaded', async () => {
   Promise.allSettled([
     syncFirstRunState(),
     syncVoiceState(),
+    loadVoiceMacros(),
+    pollProactiveSuggestions(),
     syncSttState(),
     loadCapabilityHub(),
     loadFullCapacityStatus(),
@@ -1151,6 +1153,174 @@ async function saveGeminiVoiceSetting() {
     showToast('⚠️', 'Ses ayarı kaydedilemedi.');
   }
 }
+
+let _lastSeenProactiveId = '';
+
+async function loadVoiceMacros() {
+  const host = $('macros-list');
+  if (!host || !State.linkOnline) return;
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/macros`, { timeout: 5000 });
+    if (!r.ok) return;
+    const data = await r.json();
+    const macros = Array.isArray(data.macros) ? data.macros : [];
+    if (!macros.length) {
+      host.innerHTML = 'Kayıtlı rutin yok.';
+      return;
+    }
+    host.innerHTML = macros.map(m => `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08);">
+        <div>
+          <strong>${escapeHtml(m.name || '')}</strong>
+          <div style="font-size:11px;opacity:.72;">"${escapeHtml((m.triggers || []).join(', '))}"</div>
+        </div>
+        <div style="display:flex;gap:4px;">
+          <button type="button" class="automation-mini-btn" onclick="runVoiceMacro('${escapeHtml(m.id)}')">▶</button>
+          <button type="button" class="automation-mini-btn" onclick="deleteVoiceMacro('${escapeHtml(m.id)}')">🗑</button>
+        </div>
+      </div>
+    `).join('');
+  } catch {}
+}
+
+async function createQuickMacro() {
+  const name = ($('macro-name-input')?.value || '').trim();
+  const triggers = ($('macro-triggers-input')?.value || name).trim();
+  const app = ($('macro-app-input')?.value || '').trim();
+  if (!name) {
+    showToast('⚠️', 'Önce bir rutin adı yaz.');
+    return;
+  }
+  const actions = [{ type: 'ram_clean' }];
+  if (app) {
+    if (/^https?:\/\//i.test(app)) actions.push({ type: 'open_url', value: app });
+    else actions.push({ type: 'open_app', value: app });
+  }
+  actions.push({ type: 'notify', value: `${name} rutini çalıştırıldı.` });
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/macros`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, triggers, actions }),
+      timeout: 5000,
+    });
+    if (r.ok) {
+      if ($('macro-name-input')) $('macro-name-input').value = '';
+      if ($('macro-triggers-input')) $('macro-triggers-input').value = '';
+      if ($('macro-app-input')) $('macro-app-input').value = '';
+      showToast('⚡', `Rutin kaydedildi: ${name}`);
+      await loadVoiceMacros();
+    } else {
+      showToast('⚠️', 'Rutin kaydedilemedi.');
+    }
+  } catch {
+    showToast('⚠️', 'Rutin kaydedilemedi.');
+  }
+}
+
+async function runVoiceMacro(id) {
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/macros/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+      timeout: 15000,
+    });
+    const d = await r.json();
+    showToast(d.success ? '⚡' : '⚠️', d.message || d.error || 'Tamamlandı.');
+  } catch {
+    showToast('⚠️', 'Rutin çalıştırılamadı.');
+  }
+}
+
+async function deleteVoiceMacro(id) {
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/macros/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      timeout: 5000,
+    });
+    if (r.ok) {
+      showToast('🗑️', 'Rutin silindi.');
+      await loadVoiceMacros();
+    }
+  } catch {}
+}
+
+async function toggleProactiveAssistant() {
+  const cb = $('cfg-proactive-enabled');
+  if (!cb || !State.linkOnline) return;
+  try {
+    await fetchWithTimeout(`${linkBase()}/api/proactive/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !!cb.checked }),
+      timeout: 5000,
+    });
+    showToast('🧠', cb.checked ? 'Proaktif asistan açıldı.' : 'Proaktif asistan kapatıldı.');
+  } catch {}
+}
+
+async function pollProactiveSuggestions() {
+  if (!State.linkOnline) return;
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/proactive/status`, { timeout: 4000 });
+    if (!r.ok) return;
+    const data = await r.json();
+    const cb = $('cfg-proactive-enabled');
+    if (cb && typeof data.enabled === 'boolean') cb.checked = data.enabled;
+    const host = $('proactive-output');
+    const items = Array.isArray(data.suggestions) ? data.suggestions : [];
+    if (host) {
+      if (!items.length) {
+        host.innerHTML = 'Aktif öneri yok.';
+      } else {
+        host.innerHTML = items.map(s => `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08);">
+            <div><strong>${escapeHtml(s.title || '')}</strong><div style="font-size:11px;opacity:.8;">${escapeHtml(s.message || '')}</div></div>
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="automation-mini-btn" onclick="acceptProactive('${escapeHtml(s.id)}')">${escapeHtml(s.action_label || 'Uygula')}</button>
+              <button type="button" class="automation-mini-btn" onclick="dismissProactive('${escapeHtml(s.id)}')">✕</button>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+    if (items.length && items[0].id !== _lastSeenProactiveId) {
+      _lastSeenProactiveId = items[0].id;
+      showToast('💡', `${items[0].title}: ${items[0].message}`);
+    }
+  } catch {}
+}
+
+async function acceptProactive(id) {
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/proactive/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+      timeout: 15000,
+    });
+    const d = await r.json();
+    showToast('✅', d.message || 'Öneri uygulandı.');
+    await pollProactiveSuggestions();
+  } catch {}
+}
+
+async function dismissProactive(id) {
+  try {
+    await fetchWithTimeout(`${linkBase()}/api/proactive/dismiss`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+      timeout: 5000,
+    });
+    await pollProactiveSuggestions();
+  } catch {}
+}
+
+setInterval(() => {
+  if (State.linkOnline) pollProactiveSuggestions();
+}, 15000);
 
 async function syncSttState(silent = true) {
   if (!State.linkOnline) return;

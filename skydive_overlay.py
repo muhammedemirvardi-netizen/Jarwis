@@ -117,6 +117,21 @@ def set_hud_status(label: str, mood: str = "idle") -> None:
     })
 
 
+def set_island_state(mode: str, label: str = "") -> None:
+    """Update the minimal top-center Dynamic Island pill without glowing screen edges.
+
+    Supported modes: hidden, listening, speaking, sleeping, deaf, acting, suggestion.
+    """
+    safe_mode = str(mode or "hidden").strip().lower()
+    if safe_mode not in {"hidden", "listening", "speaking", "sleeping", "deaf", "acting", "suggestion"}:
+        safe_mode = "hidden"
+    _enqueue({
+        "type": "island",
+        "mode": safe_mode,
+        "label": str(label or "")[:72],
+    })
+
+
 def set_audio_level(level: float) -> None:
     """Push normalized live speech amplitude (0.0..1.0) so the edge aurora pulses with voice."""
     global _AUDIO_LEVEL, _AUDIO_LEVEL_AT
@@ -351,6 +366,9 @@ def install_jarvis_overlay() -> Any:
             self._session_active = False
             self._hud_label = DEFAULT_HUD_TITLE
             self._hud_mood = "idle"
+            self._island_mode = "hidden"
+            self._island_label = ""
+            self._island_until = 0.0
             self._aura_opacity = 0.0
             self._action_linger_until = 0.0
             self._clicks: list[dict[str, Any]] = []
@@ -465,6 +483,15 @@ def install_jarvis_overlay() -> Any:
                         self._aura_opacity = 0.0
                         self._action_linger_until = 0.0
                     changed = True
+                elif etype == "island":
+                    new_imode = str(ev.get("mode") or "hidden")
+                    self._island_mode = new_imode
+                    self._island_label = str(ev.get("label") or "")
+                    if new_imode == "suggestion":
+                        self._island_until = time.monotonic() + 8.0
+                    else:
+                        self._island_until = 0.0
+                    changed = True
                 elif etype == "status":
                     if ev.get("label"):
                         self._hud_label = str(ev["label"])
@@ -525,11 +552,16 @@ def install_jarvis_overlay() -> Any:
                     self._highlights.clear()
                     changed = True
 
+            island_visible = (
+                self._island_mode != "hidden"
+                and (self._island_until <= 0.0 or time.monotonic() < self._island_until)
+            )
             has_visual = (
                 self._hud_mood in {"acting", "highlight", "paused"}
                 or self._aura_opacity > 0.01
                 or bool(self._clicks)
                 or bool(self._highlights)
+                or island_visible
                 or time.monotonic() < self._action_linger_until
             )
             if changed:
@@ -588,8 +620,13 @@ def install_jarvis_overlay() -> Any:
                 h for h in self._highlights if (now - float(h.get("ts", now))) < float(h.get("duration", 6.5))
             ]
 
+            if self._island_mode == "suggestion" and self._island_until > 0.0 and now >= self._island_until:
+                self._island_mode = "listening" if self._session_active else "hidden"
+                self._island_label = ""
+                self._island_until = 0.0
+            island_visible = self._island_mode != "hidden"
             cursor_visible = self._cursor_pos is not None and (now - self._cursor_last_active) < 2.2
-            if not using_computer and self._aura_opacity <= 0.01 and not self._clicks and not self._highlights and not cursor_visible:
+            if not using_computer and not island_visible and self._aura_opacity <= 0.01 and not self._clicks and not self._highlights and not cursor_visible:
                 self._anim_timer.stop()
                 self.hide()
                 return
@@ -632,7 +669,56 @@ def install_jarvis_overlay() -> Any:
             if self._cursor_pos is not None and (now - self._cursor_last_active) < 2.2:
                 self._draw_virtual_cursor(painter, now)
 
+            # 5) Minimal Dynamic Island pill (top-center) shown only when full aurora HUD is hidden
+            if self._aura_opacity <= 0.15 and self._island_mode != "hidden":
+                self._draw_island_pill(painter, w, pulse, energy)
+
             painter.end()
+
+        def _draw_island_pill(
+            self,
+            painter: QPainter,
+            w: float,
+            pulse: float,
+            energy: float,
+        ) -> None:
+            mode = self._island_mode
+            mode_meta = {
+                "listening": ("Dinliyor", QColor(56, 189, 248)),
+                "speaking": ("Konuşuyor", QColor(168, 85, 247)),
+                "sleeping": ("Uyku Modu", QColor(100, 116, 139)),
+                "deaf": ("Sağır Mod", QColor(244, 63, 94)),
+                "acting": ("Çalışıyor", QColor(34, 211, 238)),
+                "suggestion": ("Öneri Var", QColor(251, 191, 36)),
+            }
+            default_label, dot_col = mode_meta.get(mode, ("Hazır", QColor(56, 189, 248)))
+            text = self._island_label.strip() or default_label
+            font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
+            painter.setFont(font)
+            fm = painter.fontMetrics()
+            tw = fm.horizontalAdvance(text)
+            pill_w = max(116.0, min(320.0, tw + 46.0))
+            pill_h = 30.0
+            px = (w - pill_w) * 0.5
+            py = 10.0
+
+            painter.setBrush(QColor(8, 12, 22, 225))
+            border = QColor(dot_col)
+            border.setAlpha(int(120 + 60 * pulse))
+            painter.setPen(QPen(border, 1.3))
+            painter.drawRoundedRect(QRectF(px, py, pill_w, pill_h), pill_h * 0.5, pill_h * 0.5)
+
+            dot_r = 4.0 + (1.4 * energy if mode in {"speaking", "listening"} else 0.7 * pulse)
+            painter.setBrush(dot_col)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(QPointF(px + 15.0, py + pill_h * 0.5), dot_r, dot_r)
+
+            painter.setPen(QColor(235, 244, 255, 245))
+            painter.drawText(
+                QRectF(px + 28.0, py, pill_w - 38.0, pill_h),
+                Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                text,
+            )
 
         def _draw_aurora_frame(
             self,

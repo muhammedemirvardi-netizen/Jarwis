@@ -176,6 +176,74 @@ def _tg_download_file(token: str, file_id: str, timeout: int = 25) -> bytes:
         return resp.read()
 
 
+def _tg_post_video(
+    token: str,
+    chat_id: str,
+    video_path: str,
+    caption: str = "",
+    timeout: int = 45,
+) -> dict[str, Any]:
+    url = _tg_api_url(token, "sendVideo")
+    data: dict[str, str] = {"chat_id": str(chat_id), "supports_streaming": "true"}
+    if caption:
+        data["caption"] = caption[:1000]
+    with open(video_path, "rb") as vf:
+        if _TG_SESSION is not None:
+            resp = _TG_SESSION.post(
+                url,
+                data=data,
+                files={"video": ("screen.mp4", vf, "video/mp4")},
+                timeout=timeout,
+            )
+            return resp.json()
+        import requests as _req  # type: ignore
+
+        resp = _req.post(
+            url,
+            data=data,
+            files={"video": ("screen.mp4", vf, "video/mp4")},
+            timeout=timeout,
+        )
+        return resp.json()
+
+
+def _transcribe_telegram_voice_locally(audio_bytes: bytes, suffix: str = ".ogg") -> str:
+    """Transcribe Telegram voice/audio notes offline using faster-whisper + PyAV compat patch."""
+    import tempfile
+    import os as _os
+
+    try:
+        import av  # type: ignore
+
+        _orig_open = av.open
+        if not getattr(_orig_open, "_jarwis_metadata_patched", False):
+            def _compat_open(*args: Any, **kwargs: Any) -> Any:
+                kwargs.pop("metadata_errors", None)
+                return _orig_open(*args, **kwargs)
+
+            _compat_open._jarwis_metadata_patched = True  # type: ignore[attr-defined]
+            av.open = _compat_open
+    except Exception:
+        pass
+
+    from faster_whisper import WhisperModel
+
+    tmp_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tf:
+            tf.write(audio_bytes)
+            tmp_path = tf.name
+        model = WhisperModel("tiny", device="cpu", compute_type="int8")
+        segments, _ = model.transcribe(tmp_path, language="tr", beam_size=1, vad_filter=True)
+        return " ".join(s.text.strip() for s in segments if s.text).strip()
+    finally:
+        if tmp_path:
+            try:
+                _os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
 def _tg_post_photo(
     token: str,
     chat_id: str,
@@ -561,10 +629,12 @@ class TelegramBridge:
             return
         sender = msg.get("from") or {}
         photos = msg.get("photo") if isinstance(msg.get("photo"), list) else []
+        voice = msg.get("voice") if isinstance(msg.get("voice"), dict) else None
+        audio = msg.get("audio") if isinstance(msg.get("audio"), dict) else None
         text = str(msg.get("text") or msg.get("caption") or "").strip()
-        if not text and not photos:
+        if not text and not photos and not voice and not audio:
             if self._is_authorized(chat_id):
-                self.send_text(chat_id, "Kanka yazılı mesaj, komut (/help) veya görsel gönderebilirsin.")
+                self.send_text(chat_id, "Kanka yazılı mesaj, sesli mesaj, komut (/help) veya görsel gönderebilirsin.")
             return
 
         # Pairing command works before authorization
@@ -592,6 +662,18 @@ class TelegramBridge:
             return
 
         # Authorized user: handle in worker thread so polling stays responsive
+        if voice or audio:
+            media = voice or audio
+            file_id = str(media.get("file_id") or "") if isinstance(media, dict) else ""
+            suffix = ".ogg" if voice else ".mp3"
+            if file_id:
+                threading.Thread(
+                    target=self._process_authorized_voice,
+                    args=(chat_id, file_id, suffix),
+                    daemon=True,
+                ).start()
+                return
+
         if photos:
             best_photo = max(photos, key=lambda p: int(p.get("file_size") or 0) if isinstance(p, dict) else 0)
             file_id = str(best_photo.get("file_id") or "") if isinstance(best_photo, dict) else ""
@@ -654,11 +736,14 @@ class TelegramBridge:
                 "⚡ **Hızlı Komutlar:**\n"
                 "/status — PC canlı durum & kaynak kullanımı\n"
                 "/ss — Anlık ekran görüntüsü al\n"
+                "/video [saniye] — Kısa ekran videosu kaydet ve gönder (ör. /video 4)\n"
+                "/macro <ad> — Kayıtlı sesli rutini çalıştır\n"
                 "/screen <komut> — Ekran Pilotu ile UI kontrolü\n"
                 "/cmd <komut> — PowerShell komutu çalıştır\n"
                 "/ram — Hızlı RAM temizliği\n"
                 "/temp — Hızlı Temp temizliği\n"
-                "/clear — Sohbet geçmişini sıfırla",
+                "/clear — Sohbet geçmişini sıfırla\n"
+                "🎤 Sesli mesaj atarak da doğrudan komut verebilirsin!",
             )
             return
 
@@ -675,6 +760,32 @@ class TelegramBridge:
         if lower in ("/ss", "/ekran", "/screenshot"):
             self._send_screenshot(chat_id, caption="📸 Anlık PC ekran görüntüsü")
             return
+
+        if lower == "/video" or lower.startswith("/video ") or any(p in lower for p in ("ekran videosu", "ekran kaydi", "ekran kaydı")):
+            dur = 4
+            parts = lower.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                dur = max(2, min(10, int(parts[1])))
+            self._send_screen_video(chat_id, duration_sec=dur)
+            return
+
+        if lower.startswith("/macro "):
+            macro_q = text[7:].strip()
+            self._run_voice_macro(chat_id, macro_q)
+            return
+
+        # Fast-path match for saved one-phrase Turkish routines
+        try:
+            from voice_macros import VoiceMacroManager
+
+            matched_macro = VoiceMacroManager().match_text(text)
+            if matched_macro is not None:
+                res = VoiceMacroManager().run_macro(matched_macro, screen_pilot=self._screen_pilot)
+                self.send_text(chat_id, f"⚡ **{matched_macro.get('name')}**: {res.get('message', 'Tamamlandı.')}")
+                self._send_screenshot(chat_id, caption=f"📸 {matched_macro.get('name')} sonrası ekran")
+                return
+        except Exception:
+            pass
 
         if lower == "/ram":
             self._execute_and_report(chat_id, [{"module": "ram", "action": "force_clean", "params": {}}])
@@ -722,6 +833,83 @@ class TelegramBridge:
             self._execute_and_report(chat_id, commands)
         else:
             self._send_screenshot(chat_id, caption="📸 Anlık ekran")
+
+    def _run_voice_macro(self, chat_id: str, query: str) -> None:
+        try:
+            from voice_macros import VoiceMacroManager
+
+            res = VoiceMacroManager().run_macro(query, screen_pilot=self._screen_pilot)
+            if res.get("success"):
+                self.send_text(chat_id, f"⚡ {res.get('message', 'Rutin çalıştırıldı.')}")
+                self._send_screenshot(chat_id, caption="📸 Rutin sonrası ekran")
+            else:
+                self.send_text(chat_id, f"⚠️ {res.get('error', 'Rutin bulunamadı.')}")
+        except Exception as exc:
+            self.send_text(chat_id, f"⚠️ Rutin çalıştırılamadı: {exc}")
+
+    def _process_authorized_voice(self, chat_id: str, file_id: str, suffix: str = ".ogg") -> None:
+        self._send_chat_action(chat_id, "typing")
+        try:
+            audio_bytes = _tg_download_file(self.get_token(), file_id, timeout=30)
+            transcript = _transcribe_telegram_voice_locally(audio_bytes, suffix=suffix)
+            if not transcript:
+                self.send_text(chat_id, "🎤 Ses anlaşılamadı kanka, biraz daha net tekrar gönderir misin?")
+                return
+            self.send_text(chat_id, f"🎤 Anlaşılan: \"{transcript}\"")
+            self._process_authorized_message(chat_id, transcript)
+        except Exception as exc:
+            self.send_text(chat_id, f"⚠️ Sesli mesaj işlenemedi: {exc}")
+
+    def _send_screen_video(self, chat_id: str, duration_sec: int = 4) -> None:
+        import tempfile
+        import os as _os
+
+        self._send_chat_action(chat_id, "upload_video")
+        tmp_path = ""
+        try:
+            import cv2  # type: ignore
+            import numpy as np  # type: ignore
+
+            fps = 6.0
+            total_frames = max(6, int(duration_sec * fps))
+            interval = 1.0 / fps
+            frames: list[Any] = []
+            for _ in range(total_frames):
+                t0 = time.monotonic()
+                raw = b""
+                if self._screen_pilot is not None and hasattr(self._screen_pilot, "capture_bytes"):
+                    snap = self._screen_pilot.capture_bytes(0, 960, 62)
+                    raw = snap.get("raw_bytes") or b""
+                if raw:
+                    arr = np.frombuffer(raw, dtype=np.uint8)
+                    img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                    if img is not None:
+                        frames.append(img)
+                rem = interval - (time.monotonic() - t0)
+                if rem > 0:
+                    time.sleep(rem)
+            if not frames:
+                self.send_text(chat_id, "⚠️ Ekran videosu kaydedilemedi.")
+                return
+            h, w = frames[0].shape[:2]
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as tf:
+                tmp_path = tf.name
+            fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+            writer = cv2.VideoWriter(tmp_path, fourcc, fps, (w, h))
+            for fr in frames:
+                if fr.shape[:2] != (h, w):
+                    fr = cv2.resize(fr, (w, h))
+                writer.write(fr)
+            writer.release()
+            _tg_post_video(self.get_token(), chat_id, tmp_path, caption=f"🎥 {duration_sec} sn ekran kaydı")
+        except Exception as exc:
+            self.send_text(chat_id, f"⚠️ Ekran videosu gönderilemedi: {exc}")
+        finally:
+            if tmp_path:
+                try:
+                    _os.unlink(tmp_path)
+                except OSError:
+                    pass
 
     def _process_authorized_photo(self, chat_id: str, file_id: str, caption: str) -> None:
         self._send_chat_action(chat_id, "typing")

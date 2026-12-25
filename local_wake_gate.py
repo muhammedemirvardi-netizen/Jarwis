@@ -12,9 +12,40 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Deque
+from typing import Any, Deque
 
 import numpy as np
+
+_VERIFIER_MODEL: Any = None
+_VERIFIER_TRIED = False
+
+
+def _get_local_verifier_model() -> Any:
+    """Lazy-load tiny offline faster-whisper model with PyAV metadata_errors compatibility."""
+    global _VERIFIER_MODEL, _VERIFIER_TRIED
+    if _VERIFIER_TRIED:
+        return _VERIFIER_MODEL
+    _VERIFIER_TRIED = True
+    try:
+        import av  # type: ignore
+
+        _orig_open = av.open
+        if not getattr(_orig_open, "_jarwis_metadata_patched", False):
+            def _compat_open(*args: Any, **kwargs: Any) -> Any:
+                kwargs.pop("metadata_errors", None)
+                return _orig_open(*args, **kwargs)
+
+            _compat_open._jarwis_metadata_patched = True  # type: ignore[attr-defined]
+            av.open = _compat_open
+    except Exception:
+        pass
+    try:
+        from faster_whisper import WhisperModel
+
+        _VERIFIER_MODEL = WhisperModel("tiny", device="cpu", compute_type="int8")
+    except Exception:
+        _VERIFIER_MODEL = None
+    return _VERIFIER_MODEL
 
 # Normalized Turkish character map for resilient matching against ASR quirks
 _TR_TRANS = str.maketrans({
@@ -200,6 +231,10 @@ class LocalWakeGate:
         self._mode: str = "awake"
         self._deaf_mode: bool = False
         self._noise_floor: float = 0.006
+        self._prev_spectrum: np.ndarray | None = None
+        self._neural_backend: str = "acoustic_dsp"
+        self._oww_model: Any = None
+        self._init_optional_neural_backend()
         self._voiced_streak: int = 0
         self._last_voice_ts: float = time.monotonic()
         self._last_sleep_ts: float = 0.0
@@ -222,11 +257,56 @@ class LocalWakeGate:
     def is_sleeping(self) -> bool:
         return self._mode == "sleeping"
 
+    def _init_optional_neural_backend(self) -> None:
+        """Auto-enable openWakeWord neural engine when installed; stay ultra-light otherwise."""
+        try:
+            from openwakeword.model import Model as _OWWModel  # type: ignore
+
+            self._oww_model = _OWWModel()
+            self._neural_backend = "openwakeword"
+        except Exception:
+            self._oww_model = None
+            self._neural_backend = "acoustic_dsp+whisper"
+
+    def verify_wake_audio_locally(self, pcm_frames: list[bytes]) -> tuple[bool, str, str]:
+        """Run optional offline neural transcript verification on pre-roll PCM before waking.
+
+        Returns (allowed_to_wake, classification, transcript).
+        Uses local faster-whisper (tiny) with CPU fallback when installed.
+        """
+        if not pcm_frames:
+            return False, "ignore", ""
+        raw_pcm = b"".join(pcm_frames)
+        if len(raw_pcm) < self.sample_rate * 2 // 4:  # < 0.25s audio
+            return False, "ignore", ""
+        try:
+            samples = np.frombuffer(raw_pcm, dtype=np.int16).astype(np.float32) / 32768.0
+            model = _get_local_verifier_model()
+            if model is None:
+                return True, "wake", ""
+            segments, _ = model.transcribe(
+                samples,
+                language="tr",
+                beam_size=1,
+                vad_filter=True,
+                without_timestamps=True,
+            )
+            text = " ".join(s.text.strip() for s in segments if s.text).strip()
+            if not text:
+                return False, "ignore", ""
+            kind = classify_utterance(text)
+            if kind in ("wake", "command", "sleep"):
+                return (kind != "sleep"), kind, text
+            return False, "ignore", text
+        except Exception:
+            return True, "wake", ""
+
     def status(self) -> dict[str, object]:
         return {
             "wake_mode": self._mode,
             "sleeping": self.is_sleeping,
             "deaf_mode": self._deaf_mode,
+            "neural_backend": self._neural_backend,
             "sleep_timeout_sec": self.sleep_timeout_sec,
             "noise_floor": round(self._noise_floor, 5),
             "last_rms": round(self._last_rms, 5),
@@ -312,6 +392,20 @@ class LocalWakeGate:
         speech_mask = (freqs >= 300.0) & (freqs <= 3400.0)
         speech_ratio = float(np.sum(power[speech_mask]) / total_power)
 
+        # Formant sub-band check (300-900 Hz vowels + 900-2500 Hz consonants) cuts TV bass/hiss
+        low_formant = float(np.sum(power[(freqs >= 300.0) & (freqs <= 900.0)]))
+        mid_formant = float(np.sum(power[(freqs >= 900.0) & (freqs <= 2500.0)]))
+        formant_ok = (low_formant + mid_formant) / total_power >= 0.34
+
+        # Positive spectral flux detects real syllable onset vs steady fan/AC drone
+        spec_norm = spectrum / (float(np.linalg.norm(spectrum)) + 1e-9)
+        if self._prev_spectrum is not None and self._prev_spectrum.shape == spec_norm.shape:
+            flux = float(np.sum(np.maximum(0.0, spec_norm - self._prev_spectrum)))
+        else:
+            flux = 0.25
+        self._prev_spectrum = spec_norm
+        flux_ok = flux >= 0.08 or snr >= (self.snr_threshold * 1.45)
+
         # Zero-crossing rate check to reject impulsive clicks/pops
         zcr = float(np.mean(np.abs(np.diff(np.signbit(samples))).astype(np.float32)))
         valid_zcr = 0.01 <= zcr <= 0.48
@@ -324,6 +418,8 @@ class LocalWakeGate:
             rms >= adaptive_min_rms
             and snr >= self.snr_threshold
             and speech_ratio >= self.min_speech_ratio
+            and formant_ok
+            and flux_ok
             and valid_zcr
         )
 
@@ -384,6 +480,27 @@ class LocalWakeGate:
             )
 
         if is_speech:
+            # Optional neural openWakeWord boost if installed
+            if self._oww_model is not None:
+                try:
+                    samples_i16 = np.frombuffer(pcm16, dtype=np.int16)
+                    preds = self._oww_model.predict(samples_i16)
+                    if isinstance(preds, dict) and any(float(v) >= 0.55 for v in preds.values()):
+                        flush = list(self._pre_roll)
+                        self._pre_roll.clear()
+                        self.force_wake(reason="openwakeword_neural", speculative=False)
+                        self._cloud_sent_frames += len(flush)
+                        return GateDecision(
+                            should_stream=True,
+                            triggered_wake=True,
+                            flush_frames=flush,
+                            rms=rms,
+                            snr=snr,
+                            speech_ratio=speech_ratio,
+                            mode=self._mode,
+                        )
+                except Exception:
+                    pass
             self._voiced_streak += 1
             if self._voiced_streak >= self.min_speech_frames:
                 flush = list(self._pre_roll)
