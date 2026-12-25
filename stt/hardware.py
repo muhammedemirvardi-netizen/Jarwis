@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import psutil
+from gpu_probe import nvidia_gpus
 
 
 @dataclass
@@ -121,23 +122,17 @@ def _torch_free_vram_gb(index: int) -> float:
 
 
 def _gputil_gpus() -> list[GPUInfo]:
-    try:
-        GPUtil = importlib.import_module("GPUtil")
-    except Exception:
-        return []
     rows: list[GPUInfo] = []
     try:
-        for gpu in GPUtil.getGPUs():
-            name = str(getattr(gpu, "name", "") or "Unknown GPU")
-            total = float(getattr(gpu, "memoryTotal", 0.0) or 0.0) / 1024.0
-            free = float(getattr(gpu, "memoryFree", 0.0) or 0.0) / 1024.0
+        for gpu in nvidia_gpus():
+            name = str(gpu.get("name") or "Unknown GPU")
             rows.append(
                 GPUInfo(
                     name=name,
-                    vendor="NVIDIA" if "nvidia" in name.lower() or "rtx" in name.lower() or "gtx" in name.lower() else "",
-                    memory_total_gb=round(total, 1),
-                    memory_free_gb=round(free, 1),
-                    cuda_available="nvidia" in name.lower() or "rtx" in name.lower() or "gtx" in name.lower(),
+                    vendor=str(gpu.get("vendor") or "NVIDIA"),
+                    memory_total_gb=round(float(gpu.get("memory_total_gb") or 0.0), 1),
+                    memory_free_gb=round(float(gpu.get("memory_free_gb") or 0.0), 1),
+                    cuda_available=bool(gpu.get("cuda_available", True)),
                 )
             )
     except Exception:

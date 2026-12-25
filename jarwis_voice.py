@@ -33,16 +33,20 @@ class JarwisVoiceEngine:
         self.cache_dir = data_dir() / "voice_cache"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._recognition_lock = threading.Lock()
+        self._genai_client = None
+        self._genai_client_key = ""
 
-    def available(self) -> bool:
-        if not IS_WINDOWS:
-            return False
+    def gemini_available(self) -> bool:
         try:
-            import pythoncom  # noqa: F401
-            import win32com.client  # noqa: F401
-            return True
+            from settings_store import load_settings
+
+            ai = load_settings(include_secrets=True).get("ai") or {}
+            return bool(str(ai.get("api_key") or "").strip())
         except Exception:
             return False
+
+    def available(self) -> bool:
+        return self.gemini_available()
 
     def list_voices(self) -> list[dict[str, Any]]:
         if not self.available():
@@ -83,10 +87,28 @@ class JarwisVoiceEngine:
         return str((voices[0] if voices else {}).get("name") or "")
 
     def recognition_available(self) -> bool:
-        return self.available()
+        if not self.available():
+            return False
+        try:
+            import pythoncom
+            import win32com.client
+
+            pythoncom.CoInitialize()
+            try:
+                context = win32com.client.Dispatch("SAPI.SpSharedRecoContext")
+                grammar = context.CreateGrammar()
+                grammar.DictationLoad()
+                grammar.DictationSetState(0)
+                del grammar
+                del context
+                return True
+            finally:
+                pythoncom.CoUninitialize()
+        except Exception:
+            return False
 
     def listen_once(self, timeout: float = 8.0) -> dict[str, Any]:
-        if not self.recognition_available():
+        if not self.available():
             return {"success": False, "text": "", "error": "Windows SAPI / pywin32 is not available"}
         try:
             import pythoncom
@@ -107,8 +129,8 @@ class JarwisVoiceEngine:
         grammar = None
         context = None
 
-        pythoncom.CoInitialize()
         try:
+            pythoncom.CoInitialize()
             class ListenEvents:
                 def OnRecognition(self, StreamNumber, StreamPosition, RecognitionType, Result):
                     try:
@@ -133,7 +155,7 @@ class JarwisVoiceEngine:
                 result["error"] = "Ses algılanmadı"
             return result
         except Exception as exc:
-            return {"success": False, "text": "", "error": str(exc) or type(exc).__name__}
+            return {"success": False, "text": "", "error": friendly_recognition_error(exc)}
         finally:
             try:
                 if grammar is not None:
@@ -142,30 +164,148 @@ class JarwisVoiceEngine:
                 pass
             del grammar
             del context
-            pythoncom.CoUninitialize()
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
             self._recognition_lock.release()
 
     def synthesize(self, text: str, voice_name: str = "", rate: int = -1) -> Path:
-        if not self.available():
-            raise RuntimeError("Windows SAPI / pywin32 is not available")
+        return self.synthesize_gemini(text, voice_name=voice_name or self._configured_gemini_voice())
 
+    def _configured_gemini_voice(self) -> str:
+        try:
+            settings = load_settings(include_secrets=False)
+            voice_cfg = settings.get("voice") if isinstance(settings.get("voice"), dict) else {}
+            name = str(voice_cfg.get("gemini_voice_name") or "").strip()
+            if name in {"Kore", "Aoede", "Zephyr", "Leda", "Charon", "Fenrir", "Orus", "Puck"}:
+                return name
+        except Exception:
+            pass
+        return "Kore"
+
+    def synthesize_gemini(self, text: str, voice_name: str = "") -> Path:
         clean = normalize_text(text)
         if not clean:
             raise ValueError("text is required")
         clean = clean[:1400]
+        selected_voice = str(voice_name or self._configured_gemini_voice()).strip() or "Kore"
 
-        key = hashlib.sha1(f"{clean}|{voice_name}|{rate}|v4".encode("utf-8")).hexdigest()
-        raw_path = self.cache_dir / f"{key}.raw.wav"
-        out_path = self.cache_dir / f"{key}.jarwis.wav"
-        if out_path.exists():
+        key = hashlib.sha1(f"gemini|{selected_voice}|{clean}|v1".encode("utf-8")).hexdigest()
+        out_path = self.cache_dir / f"{key}.gemini.wav"
+        if out_path.exists() and out_path.stat().st_size > 44:
             return out_path
 
-        self._sapi_to_wav(clean, raw_path, voice_name, rate)
-        try:
-            apply_jarwis_effect(raw_path, out_path)
-        except Exception:
-            shutil.copyfile(raw_path, out_path)
+        from settings_store import load_settings
+
+        ai = load_settings(include_secrets=True).get("ai") or {}
+        api_key = str(ai.get("api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Gemini API anahtarı bulunamadı")
+
+        import asyncio
+
+        pcm = asyncio.run(self._gemini_tts_pcm(api_key, clean, selected_voice))
+        if not pcm:
+            raise RuntimeError("Gemini ses verisi üretilemedi")
+
+        tmp_path = self.cache_dir / f"{key}.gemini.tmp"
+        with wave.open(str(tmp_path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(24000)
+            wf.writeframes(pcm)
+        os.replace(tmp_path, out_path)
         return out_path
+
+    def _get_genai_client(self, api_key: str):
+        from google import genai
+
+        if self._genai_client is None or self._genai_client_key != api_key:
+            self._genai_client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+            self._genai_client_key = api_key
+        return self._genai_client
+
+    async def stream_gemini_pcm(self, text: str, voice_name: str = "Kore"):
+        """Yield raw 24kHz 16-bit mono PCM chunks immediately as Gemini Live generates them."""
+        clean = normalize_text(text)
+        if not clean:
+            raise ValueError("text is required")
+        clean = clean[:4000]
+        selected_voice = str(voice_name or self._configured_gemini_voice()).strip() or "Kore"
+
+        from settings_store import load_settings
+        from google.genai import types
+
+        ai = load_settings(include_secrets=True).get("ai") or {}
+        api_key = str(ai.get("api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Gemini API anahtarı bulunamadı")
+
+        client = self._get_genai_client(api_key)
+        cfg = types.LiveConnectConfig(
+            response_modalities=[types.Modality.AUDIO],
+            speech_config={"voice_config": {"prebuilt_voice_config": {"voice_name": selected_voice}}},
+            system_instruction=types.Content(
+                parts=[
+                    types.Part(
+                        text=(
+                            "Kullanıcının verdiği metni doğal Türkçe ile "
+                            "kelimesi kelimesine sesli oku. Ekstra yorum veya cümle ekleme."
+                        )
+                    )
+                ]
+            ),
+        )
+        async with client.aio.live.connect(model="gemini-3.8-live", config=cfg) as session:
+            await session.send_client_content(
+                turns=[types.Content(role="user", parts=[types.Part(text=clean)])],
+                turn_complete=True,
+            )
+            async for resp in session.receive():
+                sc = getattr(resp, "server_content", None)
+                if sc and sc.model_turn:
+                    for part in sc.model_turn.parts or []:
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            yield bytes(inline.data)
+                if sc and sc.turn_complete:
+                    break
+
+    async def _gemini_tts_pcm(self, api_key: str, text: str, voice_name: str) -> bytes:
+        from google.genai import types
+
+        client = self._get_genai_client(api_key)
+        cfg = types.LiveConnectConfig(
+            response_modalities=[types.Modality.AUDIO],
+            speech_config={"voice_config": {"prebuilt_voice_config": {"voice_name": voice_name}}},
+            system_instruction=types.Content(
+                parts=[
+                    types.Part(
+                        text=(
+                            "Kullanıcının verdiği metni doğal Türkçe ile "
+                            "kelimesi kelimesine sesli oku. Ekstra yorum veya cümle ekleme."
+                        )
+                    )
+                ]
+            ),
+        )
+        pcm = bytearray()
+        async with client.aio.live.connect(model="gemini-3.8-live", config=cfg) as session:
+            await session.send_client_content(
+                turns=[types.Content(role="user", parts=[types.Part(text=text)])],
+                turn_complete=True,
+            )
+            async for resp in session.receive():
+                sc = getattr(resp, "server_content", None)
+                if sc and sc.model_turn:
+                    for part in sc.model_turn.parts or []:
+                        inline = getattr(part, "inline_data", None)
+                        if inline and getattr(inline, "data", None):
+                            pcm.extend(inline.data)
+                if sc and sc.turn_complete:
+                    break
+        return bytes(pcm)
 
     def _sapi_to_wav(self, text: str, path: Path, voice_name: str, rate: int) -> None:
         import pythoncom
@@ -235,6 +375,13 @@ def is_turkish_voice(description: str, language: str = "") -> bool:
     text = f"{description} {language}".lower()
     lang = language.lower().replace("0x", "").strip()
     return lang in TURKISH_LANG_CODES or any(hint in text for hint in TURKISH_HINTS)
+
+
+def friendly_recognition_error(exc: Exception) -> str:
+    raw = str(exc) or type(exc).__name__
+    if "0x80045077" in raw or "-2147200905" in raw:
+        return "Windows konuşma tanıma dikte modu bu PC'de hazır değil. Yerel STT kullan veya Windows konuşma tanımayı yapılandır."
+    return raw
 
 
 def normalize_text(text: str) -> str:

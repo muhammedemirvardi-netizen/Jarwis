@@ -36,11 +36,11 @@ class RecommendationEngine:
         estimate = model_estimate(engine, size, device, mode)
         warnings = []
         if not hardware.cuda_available:
-            warnings.append("CUDA GPU not available; CPU fallback is active.")
+            warnings.append("CUDA GPU yok; CPU yedek modu aktif.")
         if hardware.ram_total_gb < MODEL_CATALOG[model_id].min_ram_gb:
-            warnings.append("System RAM is below the preferred level for this model.")
+            warnings.append("Sistem RAM'i bu model için önerilen seviyenin altında.")
         if device == "cuda" and gpu and gpu.memory_total_gb < MODEL_CATALOG[model_id].min_vram_gb:
-            warnings.append("GPU VRAM is below the preferred level; CPU fallback may be used.")
+            warnings.append("GPU VRAM önerilen seviyenin altında; CPU yedek modu kullanılabilir.")
 
         return {
             "model_id": model_id,
@@ -78,7 +78,7 @@ class RecommendationEngine:
     @staticmethod
     def _reason(tier: str, engine: str, size: str, device: str, hardware: HardwareProfile) -> str:
         if tier == "high":
-            return f"High-end hardware detected ({hardware.ram_total_gb} GB RAM, CUDA {device == 'cuda'}); {engine} {size} gives best quality."
+            return f"Üst seviye donanım algılandı ({hardware.ram_total_gb} GB RAM, CUDA {device == 'cuda'}); {engine} {size} en iyi kaliteyi verir."
         if tier == "mid":
-            return f"Mid-range CUDA system detected; {engine} {size} balances latency and quality."
-        return f"Low-end or CPU-only system detected; {engine} {size} keeps latency and memory usage safe."
+            return f"Orta seviye CUDA sistemi algılandı; {engine} {size} gecikme ve kaliteyi dengeler."
+        return f"Düşük seviye veya yalnızca CPU kullanan sistem algılandı; {engine} {size} gecikme ve bellek kullanımını güvenli tutar."

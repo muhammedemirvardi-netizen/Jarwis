@@ -9,15 +9,23 @@ BASE_DATAS = [
     ('index.html', '.'),
     ('index.css', '.'),
     ('app.js', '.'),
+    ('mobile.html', '.'),
+    ('mobile.css', '.'),
+    ('mobile.js', '.'),
+    ('automation_templates.json', '.'),
     ('hologram_globe.webm', '.'),
     ('hologram_globe.mp4', '.'),
+    ('hologram_globe_mini.gif', '.'),
 ]
 
 BASE_HIDDENIMPORTS = [
-    'main_link', 'jarwis_core', 'jarwis_voice', 'settings_store', 'chat_store', 'capability_hub',
+    'main_link', 'jarwis_core', 'jarwis_voice', 'settings_store', 'jarwis_services', 'ai_client', 'model_router', 'gpu_probe',
+    'focus_manager', 'clipboard_manager', 'system_analyst', 'usage_tracker', 'game_session_tracker', 'gemini_live_agent',
+    'google.genai', 'google.genai.types',
+    'prompt_library', 'scratchpad_store', 'chat_store', 'screen_pilot', 'capability_hub',
     'stt', 'stt.service', 'stt.hardware', 'stt.recommendation', 'stt.settings', 'stt.downloads', 'stt.engines', 'stt.realtime',
     'uvicorn', 'fastapi', 'websockets', 'wsproto', 'psutil',
-    'win32com', 'win32com.client', 'pythoncom', 'pywintypes',
+    'win32com', 'win32com.client', 'pythoncom', 'pywintypes', 'cryptography', 'cryptography.fernet',
 ]
 
 OPTIONAL_STT_IMPORTS = [
@@ -31,7 +39,6 @@ OPTIONAL_STT_IMPORTS = [
     'cffi',
     'pycparser',
     'flatbuffers',
-    'GPUtil',
     'huggingface_hub',
 ]
 
@@ -40,7 +47,6 @@ OPTIONAL_STT_COLLECT_PACKAGES = [
     'tokenizers',
     'av',
     '_sounddevice_data',
-    'GPUtil',
 ]
 
 OPTIONAL_STT_BINARY_PACKAGES = [

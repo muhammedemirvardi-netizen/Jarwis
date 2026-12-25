@@ -1,0 +1,362 @@
+[
+  {
+    "id": "valorant-gaming-set",
+    "title": "Valorant Oyun Seti",
+    "category": "oyun",
+    "description": "Valorant açılınca yüksek performans, RAM temizliği ve arka plan öncelik düşürme uygular.",
+    "profile": {
+      "id": "tpl-valorant-gaming-set",
+      "name": "Valorant Oyun Seti",
+      "enabled": true,
+      "process_names": ["VALORANT-Win64-Shipping.exe", "RiotClientServices.exe"],
+      "on_start": [
+        {"type": "optimize_game_mode"},
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_process_priority", "name": "msedgewebview2.exe", "level": "below"},
+        {"type": "notify", "message": "Valorant modu aktif."}
+      ],
+      "on_stop": [{"type": "restore_balanced"}, {"type": "stop_music"}]
+    }
+  },
+  {
+    "id": "work-focus-set",
+    "title": "İş / Odak Seti",
+    "category": "üretkenlik",
+    "description": "VS Code açılınca odak zamanlayıcısı başlatır, bildirimleri kısar ve arka plan önceliklerini düşürür.",
+    "profile": {
+      "id": "tpl-work-focus-set",
+      "name": "İş / Odak Seti",
+      "enabled": true,
+      "process_names": ["Code.exe"],
+      "on_start": [
+        {"type": "set_alarm", "minutes": 45, "message": "45 dakika odak tamamlandı. Kısa mola iyi olur."},
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_process_priority", "name": "Teams.exe", "level": "below"},
+        {"type": "notify", "message": "Odak modu aktif."}
+      ],
+      "on_stop": []
+    }
+  },
+  {
+    "id": "code-focus",
+    "title": "Kod Odak Modu",
+    "category": "üretkenlik",
+    "description": "VS Code açılınca kod odak profili kurar, arka plan önceliklerini düşürür ve mola hatırlatıcısı başlatır.",
+    "profile": {
+      "id": "tpl-code-focus",
+      "name": "Kod Odak Modu",
+      "enabled": true,
+      "process_names": ["Code.exe"],
+      "on_start": [
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_process_priority", "name": "Teams.exe", "level": "below"},
+        {"type": "set_alarm", "minutes": 45, "message": "45 dakika kod odak tamamlandı. Kısa mola iyi olur."},
+        {"type": "notify", "message": "Kod odak modu aktif."}
+      ],
+      "on_stop": []
+    }
+  },
+  {
+    "id": "streaming-set",
+    "title": "Yayın Seti",
+    "category": "içerik üretici",
+    "description": "OBS açılınca performans moduna geçer ve yayın sırasında gereksiz arka plan yükünü azaltır.",
+    "profile": {
+      "id": "tpl-streaming-set",
+      "name": "Yayın Seti",
+      "enabled": true,
+      "process_names": ["obs64.exe", "obs32.exe"],
+      "on_start": [
+        {"type": "optimize_game_mode"},
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_process_priority", "name": "Widgets.exe", "level": "below"}
+      ],
+      "on_stop": [{"type": "restore_balanced"}]
+    }
+  },
+  {
+    "id": "photoshop-set",
+    "title": "Photoshop Seti",
+    "category": "içerik üretici",
+    "description": "Photoshop açılınca yüksek performans ve RAM rahatlatma aksiyonlarını uygular.",
+    "profile": {
+      "id": "tpl-photoshop-set",
+      "name": "Photoshop Seti",
+      "enabled": true,
+      "process_names": ["Photoshop.exe"],
+      "on_start": [
+        {"type": "optimize_game_mode"},
+        {"type": "set_process_priority", "name": "AdobeCollabSync.exe", "level": "below"},
+        {"type": "notify", "message": "Photoshop modu hazır."}
+      ],
+      "on_stop": [{"type": "restore_balanced"}]
+    }
+  },
+  {
+    "id": "night-wind-down",
+    "title": "Gece Sakinleşme",
+    "category": "sağlık",
+    "description": "23:00 olduğunda sakin mod bildirimi, wellness hatırlatıcısı ve rahatlatıcı playlist açar.",
+    "rule": {
+      "id": "tpl-night-wind-down",
+      "name": "Gece Sakinleşme",
+      "enabled": true,
+      "priority": 6,
+      "cooldown_sec": 7200,
+      "when": {"type": "time_at", "hour": 23, "minute": 0},
+      "actions": [
+        {"type": "notify", "message": "Gece modu: ekranı ve bildirimleri sakinleştirme zamanı."},
+        {"type": "open_music", "provider": "youtube_music", "query": "rahatlatıcı gece playlisti", "low_bandwidth": true, "background": true}
+      ]
+    }
+  },
+  {
+    "id": "morning-briefing",
+    "title": "Sabah Brifingi",
+    "category": "üretkenlik",
+    "description": "08:00 olduğunda günlük brifing bildirimi verir ve haber sayfasını açar.",
+    "rule": {
+      "id": "tpl-morning-briefing",
+      "name": "Sabah Brifingi",
+      "enabled": true,
+      "priority": 6,
+      "cooldown_sec": 7200,
+      "when": {"type": "time_at", "hour": 8, "minute": 0},
+      "actions": [
+        {"type": "notify", "message": "Günaydın kanka. Günlük brifing için hazırım."},
+        {"type": "open_url", "url": "https://news.google.com/topstories?hl=tr&gl=TR&ceid=TR:tr"}
+      ]
+    }
+  },
+  {
+    "id": "roblox-set",
+    "title": "Roblox Seti",
+    "category": "oyun",
+    "description": "Roblox açılınca güvenli servis trim ve RAM rahatlatma uygular.",
+    "profile": {
+      "id": "tpl-roblox-set",
+      "name": "Roblox Seti",
+      "enabled": true,
+      "process_names": ["RobloxPlayerBeta.exe", "RobloxPlayerLauncher.exe"],
+      "on_start": [{"type": "optimize_game_mode"}, {"type": "notify", "message": "Roblox modu aktif."}],
+      "on_stop": [{"type": "restore_balanced"}]
+    }
+  },
+  {
+    "id": "presentation-mode",
+    "title": "Sunum Modu",
+    "category": "üretkenlik",
+    "description": "Sunum uygulaması açılınca rahatsız etmeyin bildirimi ve performans modu uygular.",
+    "profile": {
+      "id": "tpl-presentation-mode",
+      "name": "Sunum Modu",
+      "enabled": true,
+      "process_names": ["POWERPNT.EXE", "Keynote.exe"],
+      "on_start": [{"type": "optimize_game_mode"}, {"type": "notify", "message": "Sunum modu aktif. Bildirimleri kapatmayı unutma."}],
+      "on_stop": [{"type": "restore_balanced"}]
+    }
+  },
+  {
+    "id": "leave-pc",
+    "title": "PC'den Ayrıl",
+    "category": "mobil",
+    "description": "Telefondan tetiklenince PC kilitleme ve Guardian koruma modunu hatırlatır.",
+    "rule": {
+      "id": "tpl-leave-pc",
+      "name": "PC'den Ayrıl",
+      "enabled": true,
+      "priority": 9,
+      "cooldown_sec": 30,
+      "when": {"type": "mobile_event", "event": "leave_pc"},
+      "actions": [{"type": "notify", "message": "PC kilitleme ve Guardian koruma modu hazır."}]
+    }
+  },
+  {
+    "id": "arrive-home",
+    "title": "Eve Geldim",
+    "category": "mobil",
+    "description": "Telefondan tetiklenince tam kapasite modu ve tercih edilen uygulama açılışı için hazır şablon.",
+    "rule": {
+      "id": "tpl-arrive-home",
+      "name": "Eve Geldim",
+      "enabled": true,
+      "priority": 7,
+      "cooldown_sec": 60,
+      "when": {"type": "mobile_event", "event": "arrive_home"},
+      "actions": [{"type": "optimize_game_mode"}, {"type": "notify", "message": "Eve hoş geldin kanka. Tam kapasite hazır."}]
+    }
+  },
+  {
+    "id": "browser-research-set",
+    "title": "Araştırma Modu",
+    "category": "üretkenlik",
+    "description": "Tarayıcı açılınca hafif odak düzeni kurar, dikkat dağıtan arka plan yükünü düşürür ve araştırma hatırlatıcısı verir.",
+    "profile": {
+      "id": "tpl-browser-research-set",
+      "name": "Araştırma Modu",
+      "enabled": true,
+      "process_names": ["chrome.exe", "msedge.exe", "opera.exe", "opera_gx.exe", "firefox.exe"],
+      "on_start": [
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_alarm", "minutes": 50, "message": "50 dakika araştırma tamamlandı. Kısa bir ara iyi olur."},
+        {"type": "notify", "message": "Araştırma modu aktif."}
+      ],
+      "on_stop": []
+    }
+  },
+  {
+    "id": "meeting-focus-set",
+    "title": "Toplantı Odak Seti",
+    "category": "üretkenlik",
+    "description": "Teams veya Zoom açılınca arka plan yükünü düşürür ve toplantı sonrası özet hatırlatıcısı kurar.",
+    "profile": {
+      "id": "tpl-meeting-focus-set",
+      "name": "Toplantı Odak Seti",
+      "enabled": true,
+      "process_names": ["Teams.exe", "Zoom.exe"],
+      "on_start": [
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_process_priority", "name": "steam.exe", "level": "below"},
+        {"type": "notify", "message": "Toplantı modu aktif. Notları veya transkripti bana atarsan özetlerim."}
+      ],
+      "on_stop": [{"type": "notify", "message": "Toplantı bitti. Özet çıkarmak istersen transkripti gönder."}]
+    }
+  },
+  {
+    "id": "exam-study-set",
+    "title": "Ders / Sınav Çalışma",
+    "category": "öğrenme",
+    "description": "Not veya PDF çalışırken pomodoro, düşük bant odak müziği ve mola hatırlatıcısı kurar.",
+    "profile": {
+      "id": "tpl-exam-study-set",
+      "name": "Ders / Sınav Çalışma",
+      "enabled": true,
+      "process_names": ["AcroRd32.exe", "msedge.exe", "chrome.exe"],
+      "on_start": [
+        {"type": "start_focus_session", "work_minutes": 25, "break_minutes": 5, "cycles": 4, "block_sites": false},
+        {"type": "open_music", "provider": "youtube", "query": "lofi study focus music", "low_bandwidth": true, "background": true},
+        {"type": "notify", "message": "Ders çalışma modu aktif."}
+      ],
+      "on_stop": [{"type": "stop_music"}]
+    }
+  },
+  {
+    "id": "night-download-mode",
+    "title": "Gece İndirme Modu",
+    "category": "sistem",
+    "description": "Gece yarısı indirme ve güncelleme işleri için sistemi dengede tutan sessiz mod bildirimi verir.",
+    "rule": {
+      "id": "tpl-night-download-mode",
+      "name": "Gece İndirme Modu",
+      "enabled": true,
+      "priority": 5,
+      "cooldown_sec": 7200,
+      "when": {"type": "time_at", "hour": 1, "minute": 0},
+      "actions": [
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_process_priority", "name": "steam.exe", "level": "below"},
+        {"type": "notify", "message": "Gece indirme modu aktif. Ağ ve disk yükü dengeleniyor."}
+      ]
+    }
+  },
+  {
+    "id": "battery-care-reminder",
+    "title": "Laptop Pil Sağlığı",
+    "category": "sistem",
+    "description": "Her gün pil sağlığı için 80% şarj sınırı ve güç kullanımını hatırlatır.",
+    "rule": {
+      "id": "tpl-battery-care-reminder",
+      "name": "Laptop Pil Sağlığı",
+      "enabled": true,
+      "priority": 6,
+      "cooldown_sec": 43200,
+      "when": {"type": "time_at", "hour": 10, "minute": 0},
+      "actions": [{"type": "notify", "message": "Pil sağlığı için şarjı %80 civarında tutmak iyi olur kanka."}]
+    }
+  },
+  {
+    "id": "pc-maintenance-friday",
+    "title": "Haftalık PC Bakımı",
+    "category": "sistem",
+    "description": "Haftalık bakımda temp simülasyonu, başlangıç kontrolü ve sağlık taraması için hatırlatma verir.",
+    "rule": {
+      "id": "tpl-pc-maintenance-friday",
+      "name": "Haftalık PC Bakımı",
+      "enabled": true,
+      "priority": 7,
+      "cooldown_sec": 86400,
+      "when": {"type": "time_at", "hour": 18, "minute": 30},
+      "actions": [{"type": "notify", "message": "Haftalık PC bakım zamanı: temp, başlangıç ve sağlık taramasını çalıştırabilirim."}]
+    }
+  },
+  {
+    "id": "content-creator-editing-set",
+    "title": "Video Edit Seti",
+    "category": "içerik üretici",
+    "description": "Premiere, After Effects veya DaVinci açılınca yüksek performans ve arka plan öncelik düşürme uygular.",
+    "profile": {
+      "id": "tpl-content-creator-editing-set",
+      "name": "Video Edit Seti",
+      "enabled": true,
+      "process_names": ["Adobe Premiere Pro.exe", "AfterFX.exe", "Resolve.exe"],
+      "on_start": [
+        {"type": "optimize_game_mode"},
+        {"type": "set_process_priority", "name": "OneDrive.exe", "level": "below"},
+        {"type": "set_process_priority", "name": "msedgewebview2.exe", "level": "below"},
+        {"type": "notify", "message": "Video edit modu aktif."}
+      ],
+      "on_stop": [{"type": "restore_balanced"}]
+    }
+  },
+  {
+    "id": "quiet-writing-set",
+    "title": "Sessiz Yazı Modu",
+    "category": "üretkenlik",
+    "description": "Word veya Notion açılınca odak müziği ve yazı molası hatırlatıcısı kurar.",
+    "profile": {
+      "id": "tpl-quiet-writing-set",
+      "name": "Sessiz Yazı Modu",
+      "enabled": true,
+      "process_names": ["WINWORD.EXE", "Notion.exe"],
+      "on_start": [
+        {"type": "open_music", "provider": "youtube", "query": "minimal ambient writing music", "low_bandwidth": true, "background": true},
+        {"type": "set_alarm", "minutes": 40, "message": "40 dakika yazı tamamlandı. Bir esneme iyi olur."},
+        {"type": "notify", "message": "Yazı modu aktif."}
+      ],
+      "on_stop": [{"type": "stop_music"}]
+    }
+  },
+  {
+    "id": "phone-panic-lock",
+    "title": "Telefondan Panik",
+    "category": "mobil",
+    "description": "Telefondan panic eventi gelince Guardian koruma hatırlatması ve hızlı kontrol bildirimi üretir.",
+    "rule": {
+      "id": "tpl-phone-panic-lock",
+      "name": "Telefondan Panik",
+      "enabled": true,
+      "priority": 10,
+      "cooldown_sec": 20,
+      "when": {"type": "mobile_event", "event": "panic"},
+      "actions": [{"type": "notify", "message": "Panik komutu alındı. Guardian ve hızlı güvenlik kontrolleri hazır."}]
+    }
+  },
+  {
+    "id": "school-morning-ready",
+    "title": "Okul / İşe Hazırlık",
+    "category": "günlük",
+    "description": "Sabah erken saatte hava, haber ve günlük görevleri kontrol etmen için brifing hatırlatıcısı verir.",
+    "rule": {
+      "id": "tpl-school-morning-ready",
+      "name": "Okul / İşe Hazırlık",
+      "enabled": true,
+      "priority": 6,
+      "cooldown_sec": 7200,
+      "when": {"type": "time_at", "hour": 7, "minute": 15},
+      "actions": [
+        {"type": "notify", "message": "Günlük hazırlık zamanı. Hava, trafik, görev ve haber brifingini açabilirim."},
+        {"type": "open_url", "url": "https://calendar.google.com/calendar/u/0/r"}
+      ]
+    }
+  }
+]

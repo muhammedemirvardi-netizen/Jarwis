@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import http.client
 import json
 import os
+import socket
 import threading
 import time
 import urllib.error
@@ -31,6 +33,7 @@ class DownloadJob:
     downloaded_bytes: int = 0
     total_bytes: int = 0
     error: str = ""
+    retry_count: int = 0
     current_file: str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
@@ -172,7 +175,7 @@ class ModelDownloadManager:
                 file_sizes.append((filename, size))
             job.total_bytes = sum(size for _name, size in file_sizes if size > 0)
             manifest_files = []
-            for filename, _size in file_sizes:
+            for filename, expected_size in file_sizes:
                 if self._cancel_flags[job_id].is_set():
                     job.status = "cancelled"
                     self._touch(job)
@@ -190,7 +193,12 @@ class ModelDownloadManager:
                 self._touch(job)
                 target = target_root / filename
                 target.parent.mkdir(parents=True, exist_ok=True)
-                downloaded = self._download_file(model.repo_id, filename, target, job, job_id)
+                if target.is_file() and expected_size > 0 and target.stat().st_size == expected_size:
+                    downloaded = expected_size
+                    job.downloaded_bytes += downloaded
+                    job.progress = min(0.999, job.downloaded_bytes / job.total_bytes) if job.total_bytes else job.progress
+                else:
+                    downloaded = self._download_file(model.repo_id, filename, target, job, job_id, expected_size)
                 manifest_files.append({"path": filename, "sha256": sha256_file(target), "bytes": downloaded})
             manifest = {
                 "model_id": model.id,
@@ -207,39 +215,94 @@ class ModelDownloadManager:
             job.current_file = ""
             self._touch(job)
         except Exception as exc:
-            job.status = "failed"
+            job.status = "cancelled" if self._cancel_flags[job_id].is_set() else "failed"
             job.error = str(exc) or type(exc).__name__
             self._touch(job)
 
-    def _download_file(self, repo_id: str, filename: str, target: Path, job: DownloadJob, job_id: str) -> int:
+    def _download_file(self, repo_id: str, filename: str, target: Path, job: DownloadJob, job_id: str, expected_size: int = 0) -> int:
         url = hf_file_url(repo_id, filename)
         part = target.with_suffix(target.suffix + ".part")
-        resume_at = part.stat().st_size if part.exists() else 0
-        request = urllib.request.Request(url)
-        if resume_at:
-            request.add_header("Range", f"bytes={resume_at}-")
-        with urllib.request.urlopen(request, timeout=30) as response:
-            mode = "ab" if resume_at else "wb"
-            downloaded = resume_at
-            with part.open(mode + "") as handle:
-                while True:
-                    if self._cancel_flags[job_id].is_set():
-                        raise RuntimeError("download cancelled")
-                    while self._pause_flags[job_id].is_set():
-                        job.status = "paused"
-                        self._touch(job)
-                        time.sleep(0.25)
-                    chunk = response.read(1024 * 512)
-                    if not chunk:
-                        break
-                    handle.write(chunk)
-                    downloaded += len(chunk)
-                    job.downloaded_bytes += len(chunk)
-                    if job.total_bytes:
-                        job.progress = min(0.999, job.downloaded_bytes / job.total_bytes)
-                    self._touch(job)
-        os.replace(part, target)
-        return target.stat().st_size
+        attempt = 0
+        while True:
+            self._wait_until_running(job, job_id)
+            resume_at = part.stat().st_size if part.exists() else 0
+            if expected_size and resume_at == expected_size:
+                os.replace(part, target)
+                return target.stat().st_size
+            if expected_size and resume_at > expected_size:
+                part.unlink(missing_ok=True)
+                job.downloaded_bytes = max(0, job.downloaded_bytes - resume_at)
+                resume_at = 0
+            request = urllib.request.Request(url)
+            if resume_at:
+                request.add_header("Range", f"bytes={resume_at}-")
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    status_code = int(getattr(response, "status", 200) or 200)
+                    if resume_at and status_code == 200:
+                        # The host ignored Range; restart this file instead of corrupting it by appending.
+                        job.downloaded_bytes = max(0, job.downloaded_bytes - resume_at)
+                        resume_at = 0
+                    elif resume_at and status_code == 206:
+                        content_range = str(response.headers.get("Content-Range") or "")
+                        if content_range and not content_range.lower().startswith(f"bytes {resume_at}-"):
+                            raise OSError(f"unexpected Content-Range: {content_range}")
+                    mode = "ab" if resume_at else "wb"
+                    remaining_expected = int(response.headers.get("Content-Length") or 0)
+                    received = 0
+                    with part.open(mode) as handle:
+                        while True:
+                            self._wait_until_running(job, job_id)
+                            chunk = response.read(1024 * 512)
+                            if not chunk:
+                                break
+                            handle.write(chunk)
+                            received += len(chunk)
+                            job.downloaded_bytes += len(chunk)
+                            if job.total_bytes:
+                                job.progress = min(0.999, job.downloaded_bytes / job.total_bytes)
+                            self._touch(job)
+                    if remaining_expected and received != remaining_expected:
+                        raise http.client.IncompleteRead(b"", remaining_expected - received)
+                    actual_size = part.stat().st_size
+                    if expected_size and actual_size != expected_size:
+                        raise http.client.IncompleteRead(b"", max(0, expected_size - actual_size))
+                os.replace(part, target)
+                job.error = ""
+                return target.stat().st_size
+            except Exception as exc:
+                if self._cancel_flags[job_id].is_set():
+                    raise RuntimeError("download cancelled") from exc
+                if not _is_retryable_download_error(exc):
+                    raise
+                attempt += 1
+                job.retry_count += 1
+                job.status = "retrying"
+                job.error = f"Bağlantı hatası; {min(30, 2 ** min(attempt - 1, 5))} sn sonra kaldığı yerden denenecek: {exc}"
+                self._touch(job)
+                self._wait_retry(job, job_id, min(30, 2 ** min(attempt - 1, 5)))
+
+    def _wait_until_running(self, job: DownloadJob, job_id: str) -> None:
+        while self._pause_flags[job_id].is_set():
+            job.status = "paused"
+            self._touch(job)
+            if self._cancel_flags[job_id].is_set():
+                raise RuntimeError("download cancelled")
+            time.sleep(0.25)
+        if self._cancel_flags[job_id].is_set():
+            raise RuntimeError("download cancelled")
+        if job.status in {"paused", "retrying"}:
+            job.status = "running"
+            self._touch(job)
+
+    def _wait_retry(self, job: DownloadJob, job_id: str, seconds: int) -> None:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self._cancel_flags[job_id].is_set():
+                raise RuntimeError("download cancelled")
+            if self._pause_flags[job_id].is_set():
+                self._wait_until_running(job, job_id)
+            time.sleep(min(0.5, max(0.05, deadline - time.monotonic())))
 
     def _model(self, model_id: str) -> ModelDefinition:
         model = MODEL_CATALOG.get(str(model_id or ""))
@@ -283,6 +346,17 @@ def remote_size(repo_id: str, filename: str) -> int:
             return int(response.headers.get("Content-Length") or 0)
     except (OSError, urllib.error.URLError, ValueError):
         return 0
+
+
+def _is_retryable_download_error(exc: Exception) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in {408, 425, 429, 500, 502, 503, 504}
+    if isinstance(exc, urllib.error.URLError):
+        return True
+    return isinstance(
+        exc,
+        (http.client.IncompleteRead, http.client.RemoteDisconnected, TimeoutError, ConnectionError, socket.timeout, socket.gaierror),
+    )
 
 
 def sha256_file(path: Path) -> str:

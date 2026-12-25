@@ -43,7 +43,7 @@ class SettingsDialog(QDialog):
         self.provider_combo.addItems(["gemini", "openai", "anthropic"])
         
         self.model_combo = QComboBox()
-        self.model_combo.addItems(["gemini-3.1-pro", "gemini-3.0-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash", "gpt-4o", "claude-3-5-sonnet-20241022"])
+        self.model_combo.addItems(["auto-smart", "gpt-4o", "claude-3-5-sonnet-20241022"])
         
         self.api_key_input = QLineEdit()
         self.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
@@ -72,7 +72,7 @@ class JarwisWindow(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("JARWIS OMEGA v7.0 - Native")
+        self.setWindowTitle("JARWIS v1.0 - Native")
         self.resize(1100, 800)
         self.setStyleSheet(f"background-color: {Theme.BG_VOID}; color: {Theme.TEXT_PRIMARY}; font-family: 'Segoe UI', Arial;")
         
@@ -82,7 +82,7 @@ class JarwisWindow(QWidget):
         self._current_bubble = None
         
         self.api.system_prompt = (
-            "Sen JARWIS'sin - OMEGA v7.0. Kullanıcının yerel masaüstü asistanısın.\n"
+            "Sen JARWIS'sin (v1.0). Kullanıcının yerel masaüstü asistanısın.\n"
             "Kullanıcıya 'Kanka' diye hitap et. Zeki ve koruyucusundur.\n"
             "Gerektiğinde sistem aksiyonları için yanıtının sonuna şu formatta JSON ekle:\n"
             "```json\n"
@@ -112,7 +112,7 @@ class JarwisWindow(QWidget):
         sidebar.setStyleSheet(f"background-color: {Theme.BG_CARD}; border-right: 1px solid {Theme.BORDER};")
         sb_layout = QVBoxLayout(sidebar)
         
-        title = QLabel("🤖 JARWIS\nOMEGA v7.0")
+        title = QLabel("🤖 JARWIS\nv1.0")
         title.setStyleSheet(f"color: {Theme.ACCENT_CYAN}; font-size: 18px; font-weight: bold; padding: 10px;")
         sb_layout.addWidget(title)
         

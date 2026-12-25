@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="JARWIS OMEGA">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0%" stop-color="#12344a"/>
+      <stop offset="52%" stop-color="#071827"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+    <linearGradient id="aura" x1="82" y1="58" x2="438" y2="452" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#67e8f9"/>
+      <stop offset="42%" stop-color="#22d3ee"/>
+      <stop offset="68%" stop-color="#14b8a6"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <linearGradient id="mark" x1="164" y1="120" x2="320" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fbff"/>
+      <stop offset="52%" stop-color="#67e8f9"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <filter id="glow" x="-45%" y="-45%" width="190%" height="190%">
+      <feGaussianBlur stdDeviation="11" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 .08 0 0 0 0 .82 0 0 0 0 1 0 0 0 .75 0"/>
+      <feMerge>
+        <feMergeNode/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="url(#bg)"/>
+  <path d="M256 34 430 134v201L256 436 82 335V134L256 34Z" fill="#05111f" stroke="url(#aura)" stroke-width="10"/>
+  <path d="M256 70 398 152v164L256 398 114 316V152L256 70Z" fill="none" stroke="#164e63" stroke-width="3" opacity=".85"/>
+  <path d="M98 258c45-54 259-54 304 0" fill="none" stroke="#e0faff" stroke-width="5" stroke-linecap="round" opacity=".72"/>
+  <path d="M124 316c68 38 244 38 312-2" fill="none" stroke="#22d3ee" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+  <g filter="url(#glow)">
+    <path d="M256 100c86 0 156 70 156 156 0 48-22 91-56 120h57v51H285v-98c40-14 68-52 68-97 0-57-46-103-103-103s-103 46-103 103c0 45 28 83 68 97v98H87v-51h57c-34-29-56-72-56-120 0-86 70-156 156-156Z" fill="url(#aura)" opacity=".78"/>
+    <path d="M206 136h116v60h-40v111c0 60-42 95-104 88-34-4-63-19-83-43l39-48c13 16 29 25 48 25 22 0 36-14 36-39V196h-48v-60h40Z" fill="url(#mark)"/>
+    <path d="M282 196v110c0 29-10 53-28 70 39-9 64-39 64-81V196h-36Z" fill="#0e7490" opacity=".42"/>
+    <circle cx="256" cy="248" r="17" fill="#020617"/>
+    <circle cx="256" cy="248" r="8" fill="#67e8f9"/>
+  </g>
+  <circle cx="383" cy="141" r="10" fill="#67e8f9"/>
+  <circle cx="124" cy="353" r="8" fill="#a78bfa"/>
+  <path d="M391 132 414 119M112 366 88 379" stroke="#e0faff" stroke-width="3" stroke-linecap="round" opacity=".5"/>
+</svg>

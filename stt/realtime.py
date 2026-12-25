@@ -16,8 +16,8 @@ from .settings import STTSettings
 
 SAMPLE_RATE = 16_000
 BLOCK_MS = 200
-MAX_UTTERANCE_SEC = 18
-PARTIAL_EVERY_SEC = 2.5
+MAX_UTTERANCE_SEC = 30
+FINAL_SILENCE_SEC = 3.6
 
 
 @dataclass
@@ -50,6 +50,20 @@ class RealtimeTranscriptionService:
         self._audio_queue: queue.Queue[bytes] = queue.Queue(maxsize=64)
         self._clients: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[dict[str, Any]]]] = []
         self._client_lock = threading.RLock()
+        self._muted_until: float = 0.0
+        self._manual_mute: bool = False
+
+    def set_muted(self, muted: bool) -> None:
+        self._manual_mute = bool(muted)
+        if muted:
+            self._drain_audio_queue()
+
+    def mute_for(self, seconds: float) -> None:
+        self._muted_until = max(self._muted_until, time.monotonic() + max(0.0, float(seconds)))
+        self._drain_audio_queue()
+
+    def is_muted(self) -> bool:
+        return self._manual_mute or (time.monotonic() < self._muted_until)
 
     def start(self, settings: STTSettings) -> dict[str, Any]:
         if self.status.running:
@@ -60,6 +74,7 @@ class RealtimeTranscriptionService:
             return {"success": False, "status": self.status.to_dict(), "error": self.status.error}
         self._settings = settings
         self._stop.clear()
+        self._drain_audio_queue()
         self.status = RealtimeStatus(
             running=True,
             engine_loaded=True,
@@ -71,6 +86,14 @@ class RealtimeTranscriptionService:
         self._thread.start()
         self._broadcast({"type": "status", "status": self.status.to_dict()})
         return {"success": True, "status": self.status.to_dict()}
+
+    def _drain_audio_queue(self) -> None:
+        """Drop stale microphone blocks before a new live listening session."""
+        while True:
+            try:
+                self._audio_queue.get_nowait()
+            except queue.Empty:
+                return
 
     def stop(self) -> dict[str, Any]:
         self._stop.set()
@@ -106,6 +129,8 @@ class RealtimeTranscriptionService:
         def callback(indata, frames, time_info, status) -> None:
             if status:
                 self._broadcast({"type": "warning", "warning": str(status)})
+            if self.is_muted():
+                return
             try:
                 self._audio_queue.put_nowait(bytes(indata))
             except queue.Full:
@@ -130,26 +155,25 @@ class RealtimeTranscriptionService:
     def _process_audio(self, vad: "VoiceActivityDetector") -> None:
         speech = bytearray()
         silence_blocks = 0
-        last_partial = time.time()
         while not self._stop.is_set():
             try:
                 chunk = self._audio_queue.get(timeout=0.25)
             except queue.Empty:
                 continue
+            if self.is_muted():
+                speech.clear()
+                silence_blocks = 0
+                continue
             voiced = vad.is_speech(chunk)
             if voiced:
                 speech.extend(chunk)
                 silence_blocks = 0
-                now = time.time()
-                if len(speech) >= SAMPLE_RATE * 2 * 2 and now - last_partial >= PARTIAL_EVERY_SEC:
-                    self._transcribe(bytes(speech), partial=True)
-                    last_partial = now
                 if len(speech) >= SAMPLE_RATE * 2 * MAX_UTTERANCE_SEC:
                     self._transcribe(bytes(speech), partial=False)
                     speech.clear()
             elif speech:
                 silence_blocks += 1
-                if silence_blocks >= 4:
+                if silence_blocks >= max(1, int(FINAL_SILENCE_SEC * 1000 / BLOCK_MS)):
                     self._transcribe(bytes(speech), partial=False)
                     speech.clear()
                     silence_blocks = 0

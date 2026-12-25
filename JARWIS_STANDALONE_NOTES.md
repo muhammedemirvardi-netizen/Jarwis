@@ -75,7 +75,8 @@ Sistem kontrol endpointleri:
 
 `launch_lossless_scaling`, Steam uygulamasi `993090` icin `steam://run/993090`
 cagrisi yapar. Lossless Scaling ucretli/harici bir uygulamadir; JARWIS bunu
-pakete gommez, sadece kullanicinin sisteminde kuruluysa baslatir.
+pakete gommez ve otomasyonlarda varsayilan olarak calistirmaz. Sadece manuel
+kullanici komutuyla baslatilir.
 
 ## API Saglayicilari
 

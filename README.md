@@ -1,149 +1,135 @@
-# JARWIS OMEGA
+# JARWIS v1.0
 
-JARWIS OMEGA is a portable Windows desktop assistant with a PyQt shell, a local
-FastAPI system bridge, a WebHUD interface, voice output, game detection,
-automation profiles, and multi-provider AI chat.
+**JARWIS**, Windows için geliştirilmiş; **gerçek zamanlı sesli sohbet**, **canlı ekran izleme ve masaüstü otomasyonu**, **yerel uyandırma/uyku kapısı**, **Telegram uzaktan kontrol**, **Wake-on-LAN (PC uyandırma)** ve **sistem yönetimi** özelliklerini tek bir modern arayüzde birleştiren yapay zeka masaüstü asistanıdır.
 
-Current checkpoint: `v7.0.1 Foundation`
+---
 
-## What Works Now
+## Öne Çıkan Özellikler
 
-- PyQt desktop shell opens the WebHUD.
-- Local FastAPI system bridge serves the UI and system endpoints.
-- RAM, temp, network, firewall, game, performance, automation, system, and
-  voice endpoints are wired.
-- Capability Hub endpoints cover personalization, memory, habits, tasks,
-  projects, meeting summaries, email drafts, code-debug guidance, file analysis,
-  realtime weather/market/news/sports lookups, webhook/Telegram/WhatsApp
-  helpers, wellness logs, tone analysis, media recommendations, story outlines,
-  and trivia.
-- WebHUD supports provider/model selection, chat, telemetry, local actions, and
-  voice playback.
-- WebHUD stores chat sessions locally and mirrors them into `data/chat_history.json`.
-- Process automations can watch any `.exe` such as VS Code, Photoshop, Roblox,
-  Valorant, or a custom process name and run the selected actions on start/stop.
-- Music automations can resolve the first YouTube video into the local Lite
-  player and try to launch it in a small background browser window.
-- Automations can schedule follow-up actions such as alarms/reminders after a
-  chosen delay.
-- Guardian mode starts with the local core, learns app/process usage patterns,
-  refreshes safe performance optimizations, throttles safe CPU hogs, and reports
-  battery-health advice.
-- AI provider/model/API settings are saved by the local core instead of relying
-  only on WebView localStorage.
-- The desktop shell stays alive in the tray and can be brought back with
-  `Ctrl+Shift+J`.
-- A best-effort local Windows SAPI wake listener can reveal the interface and
-  pass "Jarwis/Jarvis" voice commands into the chat while the app is in the tray.
-- Safe scheduled actions and confirmed CMD/PowerShell commands are exposed
-  through the local API for assistant-driven workflows.
-- PyInstaller build exists under `dist_portable/JarwisOmega/JarwisOmega.exe` when built.
+### 1. Gerçek Zamanlı Sesli & Ekran Kontrollü Asistan (Gemini Live)
+- **Canlı ekran takibi:** Ekranı düşük gecikmeli karelerle takip eder; uygulama açma, site açma, tıklama, kaydırma, yazma ve klavye kısayollarıyla bilgisayarı doğrudan yönetir.
+- **Kısayol öncelikli hızlı akış:** Mümkün olan her işlemde fare aramak yerine doğrudan klavye kısayollarını (`f`, `k`, `j`, `l`, `m`, `esc`, `/`, `ctrl+l`, `ctrl+t`, `ctrl+w`, `alt+tab`, `media_play_pause`, `volume_*` vb.) ve toplu adım zincirlerini (`screen_sequence`) kullanır.
+- **Yerel UI Automation + hızlı tıklama:** Önce yerel UI Automation ile öğeyi bulur; bulamazsa canlı koordinatla beklemeden tıklar.
+- **Tek parça ekran kenarı animasyonu:** Bilgisayar kullanımına başladığında çerçeve bir kez açılır, tüm adımlar boyunca kesintisiz yanık kalır ve görev bitince otomatik kapanır.
+- **Kullanıcı kontrolü (Takeover):** Fareyi hareket ettirirsen veya `ESC` tuşuna basarsan otomatik işlem anında duraklar ve kontrol sana geçer.
 
-## Quick Start
+### 2. Sabit Ses Seçimi
+- Ayarlar → **Ses** bölümünden canlı mod ve sesli yanıtlarda kullanılacak sesi sabitleyebilirsin:
+  - **Kadın sesleri:** `Kore`, `Aoede`, `Zephyr`, `Leda`
+  - **Erkek sesleri:** `Charon`, `Orus`, `Fenrir`, `Puck`
+- Ses seçimi kalıcı olarak kaydedilir; konuşma sırasında kendiliğinden değişmez.
 
+### 3. Yerel Akıllı Uyandırma, Uyku ve Sağır Mod (`local_wake_gate.py`)
+- **Sürekli buluta ses gitmez:** Uyku modundayken mikrofon sesi yalnızca yerelde (`numpy`) analiz edilir; Gemini Live'a gönderilmez.
+- **İlk kelime kesilmez:** Konuşma algılandığında son `640 ms` yerel pre-roll tamponu topluca iletilir.
+- **Gürültülü ortam filtresi:** Adaptif gürültü tabanı (EMA noise floor), SNR eşiği, `300–3400 Hz` konuşma bandı FFT analizi ve sıfır geçiş oranı (ZCR) ile fan/klavye sesleri elenir.
+- **Türkçe doğal komut algılama:** Sadece `"Jarwis"` diyerek değil; `"YouTube aç"`, `"sesi kıs"`, `"tam ekran yap"`, `"hava durumu nasıl"` gibi doğal Türkçe komutlarla da uyanır.
+- **Uyku & sağır mod:** `"uyu"`, `"uyku moduna geç"`, `"kendini kapat"`, `"sus"`, `"bi sus"` ifadeleriyle sağır moda geçer; sıradan sohbetleri yok sayıp yalnızca `"Jarwis"` veya net bir komut geldiğinde tepki verir.
+
+### 4. Telegram Uzaktan Yönetim & Watchdog
+- **Tam uzaktan kontrol (`telegram_bridge.py`):** Eşleştirilen Telegram hesabından komut gönderip sonucu ve güncel ekran görüntüsünü alabilirsin.
+- **Sistem komutları:** Bilgisayarı kapatma (`shutdown`), yeniden başlatma (`restart`), kilitleme (`lock`), uyutma (`sleep`), hazırda bekletme (`hibernate`), kapatmayı iptal etme (`cancel_shutdown`) ve güç planı değiştirme.
+- **Jarwis kapalıyken otomatik açılış (`telegram_watchdog.py`):** PC açık ama Jarwis kapalıysa arka plandaki hafif watchdog Telegram mesajını yakalar, `CALISTIR.bat` dosyasını otomatik başlatır. Jarwis açıkken `getUpdates` çağırmaz (`409 Conflict` oluşmaz).
+- **PC tamamen kapalıyken açma (`wol_telegram_relay.py`):** Aynı ağda açık duran küçük bir cihazda (ör. eski Android telefon + Termux veya Raspberry Pi) çalışarak Telegram mesajıyla bilgisayara Wake-on-LAN sihirli paketi gönderir.
+
+### 5. Çoklu AI Desteği ve Yerel Model Uyumu
+- **Gemini** (canlı ses/ekran + hızlı araç çağrısı), **OpenAI uyumlu API'ler** ve **yerel `llama-server.exe`** modelleriyle çalışır.
+- Açılışta ve model hazır olduktan sonra otomatik RAM temizliği (Standby/working set trim) yapabilir.
+
+### 6. Sistem Yönetimi & Masaüstü Araçları
+- Gerçek zamanlı CPU / RAM / GPU / Disk / sıcaklık telemetrisi (WebSocket).
+- RAM temizleyici, geçici dosya temizleyici, ağ & güvenlik duvarı araçları, oyun modu algılama, otomasyon profilleri ve zamanlanmış görevler.
+- Sistem tepsisinde arka planda çalışma ve global kısayollar (`Ctrl+Shift+J` arayüz, `Ctrl+Shift+V` pano, `Ctrl+Shift+N` hızlı not).
+
+---
+
+## Nasıl Çalışır?
+
+1. **Masaüstü Kabuğu (`main.py`):** PyQt6 + QWebEngine arayüzünü açar ve arka plan thread'inde yerel FastAPI sunucusunu (`http://127.0.0.1:8888`) başlatır. `127.0.0.1` ve `localhost` için sistem proxy bypass otomatik uygulanır.
+2. **Yerel Sunucu (`main_link.py`):** WebHUD arayüzünü, WebSocket telemetrisini, Gemini Live oturumunu, ses, Telegram ve sistem otomasyon API'lerini sunar.
+3. **Canlı Ekran & Ses (`gemini_live_agent.py` + `screen_pilot.py`):**
+   - Mikrofon sesi `LocalWakeGate` filtresinden geçer; uyku modunda buluta gitmez.
+   - Aktif görevde ekran görüntüleri ve kısayol/tıklama araçları paralel çalışır; `skydive_overlay.py` ekran kenarında durum animasyonunu ve tıklama halkalarını çizer.
+4. **Telegram & Watchdog:**
+   - Jarwis açıkken `telegram_bridge.py` mesajları doğrudan işler.
+   - Jarwis kapalıyken `telegram_watchdog.py` devreye girer ve `CALISTIR.bat` dosyasını başlatır.
+
+---
+
+## Kurulum ve İlk Çalıştırma
+
+### Gereksinimler
+- **Windows 10 / 11**
+- **Python 3.11+** (önerilen: 3.12 veya 3.13)
+- Gemini API anahtarı (Ayarlar panelinden girilir)
+
+### Adım Adım
 ```powershell
-python -m pip install -r requirements.txt
-python main.py
+git clone https://github.com/KULLANICI_ADIN/jarwis.git
+cd jarwis
+pip install -r requirements.txt
 ```
 
-For the packaged app, run:
+Ardından klasördeki **`CALISTIR.bat`** dosyasına çift tıkla.
 
-```powershell
-CALISTIR.bat
-```
+### `CALISTIR.bat` İlk Açılışta Ne Yapar?
+1. Windows açılışında otomatik başlaması için **`JarwisStartup`** (ve varsa **`JarwisTelegramWatchdog`**) görevini bir kez kaydeder.
+2. Masaüstüne simgeli ve konsolsuz tek seferlik **`Jarwis.exe`** başlatıcısını oluşturur (işaret dosyası sayesinde bir daha tekrar oluşturmaz).
+3. JARWIS'i arka planda başlatır.
 
-On another Windows PC, extract `JarwisOmega_Portable.zip` and run
-`JarwisOmega/JarwisOmega.exe`.
+---
 
-## Build
+## Kaldırma (`SIL.bat`)
 
-```powershell
-build_exe.bat
-```
+Her şeyi tamamen silmek için klasördeki **`SIL.bat`** dosyasını çalıştırıp **`EVET`** yazman yeterlidir:
+- Çalışan JARWIS işlemlerini durdurur.
+- Tüm zamanlanmış görevleri (`JarwisStartup`, `JarwisTelegramWatchdog` vb.) siler.
+- Masaüstü ve Başlat Menüsü kısayollarını (`Jarwis.exe`, `JARWIS.lnk`) siler.
+- `AppData` veri klasörlerini ve proje klasörünün tamamını (yeni dosyalar ve `SIL.bat` dahil) kalıcı olarak kaldırır.
 
-`build_exe.bat` creates a Python-free portable Windows package under
-`dist_portable/JarwisOmega` and a distributable ZIP at
-`release/JarwisOmega_Portable.zip`.
+---
 
-Users do not need Python installed on the target PC. Distribute the whole
-portable folder or the ZIP, not only `JarwisOmega.exe`; the bundled Python
-runtime and native libraries live in `_internal/`.
+## Telegram ile PC Uyandırma (Wake-on-LAN)
 
-Full capacity still depends on runtime conditions: internet is required for
-weather, markets, news, sports, model downloads, and external AI providers;
-Telegram/WhatsApp/Zapier actions require the user's own account/API
-configuration; local STT needs microphone permission and a downloaded or
-bundled speech model.
+1. Anakart BIOS'unda **`ErP Ready = Disabled`** ve **`Resume By PCI-E Device = Enabled`** ayarlarını aç.
+2. Windows Aygıt Yöneticisi → Ethernet kartı → **Özellikler** → **Gelişmiş**:
+   - **Sihirli Paket ile Uyandır / Wake on Magic Packet** → Etkin
+   - **Kapatma Wake-On-Lan / Shutdown Wake-On-Lan** → Etkin
+3. **Güç Yönetimi** sekmesinde *"Bu aygıtın bilgisayarı uyandırmasına izin ver"* ve *"Yalnızca sihirli paketin..."* kutularını işaretle; Güç Seçenekleri'nde **Hızlı başlatmayı aç** seçeneğini kapat.
+4. `wol_telegram_relay.py` içindeki `TARGET_MAC`, `BROADCAST_IPS` ve `ALLOWED_CHAT_IDS` değerlerini kendine göre düzenleyip aynı ağda açık duran bir cihazda (ör. eski Android telefon / Termux) çalıştır:
+   ```bash
+   export WOL_BOT_TOKEN="BOT_TOKENIN"
+   python wol_telegram_relay.py
+   ```
 
-`GUNCELLE.bat` only refreshes WebHUD assets inside an existing `dist_portable`
-package. Use `build_exe.bat` for release builds.
+---
 
-Create a Windows installer:
+## Proje Yapısı
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build_installer.ps1
-```
+| Dosya | Açıklama |
+| --- | --- |
+| `main.py` | Masaüstü kabuğu (PyQt6 + WebEngine), başlangıç ve RAM temizliği |
+| `main_link.py` | Yerel FastAPI sunucusu, WebSocket telemetri ve tüm API uç noktaları |
+| `gemini_live_agent.py` | Gerçek zamanlı Gemini Live sesli & ekran kontrollü masaüstü ajanı |
+| `screen_pilot.py` | Ekran yakalama, UI Automation, fare/klavye ve kısayol yürütücü |
+| `skydive_overlay.py` | Şeffaf, tıklanabilirliği engellemeyen ekran kenarı animasyonu ve imleç |
+| `local_wake_gate.py` | Yerel uyandırma, gürültü filtresi, uyku ve sağır mod yöneticisi |
+| `jarwis_voice.py` | Sabit sesli Gemini TTS / ses akışı |
+| `telegram_bridge.py` | Telegram uzaktan kontrol köprüsü |
+| `telegram_watchdog.py` | Jarwis kapalıyken Telegram'dan `CALISTIR.bat` başlatıcı |
+| `wol_telegram_relay.py` | Başka cihazda çalışan Wake-on-LAN Telegram rölesi |
+| `app.js` / `index.html` / `index.css` | WebHUD arayüzü |
+| `CALISTIR.bat` | İlk kurulum, autostart, tek seferlik `Jarwis.exe` ve başlatıcı |
+| `SIL.bat` | Tam kaldırma ve temizleme aracı |
 
-The installer is written to `release/JarwisOmega_Setup.exe`. It installs per
-user under `%LocalAppData%\Programs\JarwisOmega`, creates Desktop and Start Menu
-shortcuts, and keeps Python bundled inside the app folder.
+---
 
-## Smoke Test
+## Güvenlik ve Gizlilik
+- API anahtarları ve Telegram token'ları `secrets.json` / şifreli depoda tutulur; `.gitignore` sayesinde GitHub'a **yüklenmez**.
+- Uyku modunda mikrofon sesi yerelde tutulur ve buluta gönderilmez.
+- Riskli işlemler (dosya silme, kritik sistem komutları vb.) kullanıcı onayıyla korunur.
 
-```powershell
-python scripts/smoke_test.py
-```
+---
 
-Use this after code changes or a build to verify the important local pieces are
-still alive.
-
-## Always-On Behavior
-
-When the desktop shell is running, closing the window hides it to the tray
-instead of killing the local core. `Ctrl+Shift+J` reveals the interface again,
-and Windows SAPI wake recognition can also reveal it when "Jarwis" or "Jarvis"
-is heard on systems where local speech recognition is available. If speech is
-recognized after the wake word, JARWIS sends it into the active chat and records
-the exchange in the chat history.
-Guardian mode keeps running in the background and uses only conservative
-Windows-level actions: power plan refresh, safe service trimming, background
-process priority lowering, safe CPU hog handling, usage learning, and
-battery-health advisory events.
-
-Generic 80% charge cut-off is not forced because Windows cannot safely control
-every laptop charger without vendor support. JARWIS reports the condition and
-keeps the policy ready for vendor-specific integrations later.
-
-## Repository Size
-
-`build*/`, `dist*/`, Python caches, logs, and voice cache files are generated
-artifacts and are ignored by Git. They can make the local folder look huge
-because PyInstaller bundles Qt/PyQt WebEngine DLLs into the packaged `dist_*`
-folders.
-
-Clean generated artifacts before pushing to GitHub:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\cleanup_artifacts.ps1
-```
-
-Recreate the packaged app later with:
-
-```powershell
-build_exe.bat
-```
-
-## Safety Rules
-
-- JARWIS should not perform uncontrolled voltage, fan, BIOS, or overclock
-  changes.
-- Admin-only operations must be visible to the user and degrade gracefully when
-  the app is not elevated.
-- Risky actions such as process kill, firewall changes, service changes, and
-  script execution should require explicit confirmation.
-- API keys should move out of browser storage into an encrypted local vault in a
-  future phase.
-
-## Roadmap
-
-The detailed implementation roadmap lives in `docs/ROADMAP.md`.
+## Sürüm
+`JARWIS v1.0`

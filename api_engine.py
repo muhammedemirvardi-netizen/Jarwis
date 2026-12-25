@@ -8,17 +8,19 @@ import threading
 import urllib.request
 import urllib.error
 
+from model_router import AUTO_MODEL, gemini_candidates, model_error_is_fallbackable
+
 
 class APIEngine:
     PROVIDERS = {
-        "gemini":    ["gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash"],
+        "gemini":    [AUTO_MODEL],
         "openai":    ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo"],
         "anthropic": ["claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-3-5"],
     }
 
     def __init__(self):
         self.provider = "gemini"
-        self.model    = "gemini-2.0-flash"
+        self.model    = AUTO_MODEL
         self.api_key  = ""
         self.system_prompt = ""
         self._cancel = threading.Event()
@@ -53,16 +55,6 @@ class APIEngine:
 
     # ── Gemini ───────────────────────────────────────────────
     def _stream_gemini(self, history, on_token, on_done):
-        # Map futuristic/upcoming model names to current available models to avoid 404
-        actual_model = self.model
-        if actual_model == "gemini-3.0-flash":
-            actual_model = "gemini-2.0-flash"
-        elif actual_model == "gemini-3.1-pro":
-            actual_model = "gemini-1.5-pro"
-            
-        url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-               f"{actual_model}:streamGenerateContent?alt=sse&key={self.api_key}")
-
         contents = []
         for m in history:
             contents.append({
@@ -76,32 +68,48 @@ class APIEngine:
             "generationConfig": {"temperature": 0.8, "maxOutputTokens": 1024}
         }).encode()
 
-        req = urllib.request.Request(url, data=body,
-                                     headers={"Content-Type": "application/json"},
-                                     method="POST")
-        full = ""
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            for raw_line in resp:
-                if self._cancel.is_set():
-                    break
-                line = raw_line.decode("utf-8").strip()
-                if not line.startswith("data:"):
+        user_prompt = next((m.get("content", "") for m in reversed(history) if m.get("role") == "user"), "")
+        models = gemini_candidates(self.model, "", self.system_prompt, user_prompt)
+        last_error = None
+        for index, actual_model in enumerate(models):
+            url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+                   f"{actual_model}:streamGenerateContent?alt=sse&key={self.api_key}")
+            req = urllib.request.Request(url, data=body,
+                                         headers={"Content-Type": "application/json"},
+                                         method="POST")
+            full = ""
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    for raw_line in resp:
+                        if self._cancel.is_set():
+                            break
+                        line = raw_line.decode("utf-8").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if payload == "[DONE]":
+                            break
+                        try:
+                            data = json.loads(payload)
+                            token = (data.get("candidates", [{}])[0]
+                                     .get("content", {})
+                                     .get("parts", [{}])[0]
+                                     .get("text", ""))
+                            if token:
+                                full += token
+                                on_token(token)
+                        except Exception:
+                            pass
+                on_done(full)
+                return
+            except urllib.error.HTTPError as exc:
+                body_text = exc.read().decode("utf-8", errors="replace")
+                last_error = RuntimeError(f"Gemini {exc.code} ({actual_model}): {body_text}")
+                if index < len(models) - 1 and model_error_is_fallbackable(exc.code, body_text):
                     continue
-                payload = line[5:].strip()
-                if payload == "[DONE]":
-                    break
-                try:
-                    data = json.loads(payload)
-                    token = (data.get("candidates", [{}])[0]
-                             .get("content", {})
-                             .get("parts", [{}])[0]
-                             .get("text", ""))
-                    if token:
-                        full += token
-                        on_token(token)
-                except Exception:
-                    pass
-        on_done(full)
+                raise last_error
+        if last_error:
+            raise last_error
 
     # ── OpenAI ───────────────────────────────────────────────
     def _stream_openai(self, history, on_token, on_done):

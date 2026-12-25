@@ -8,7 +8,7 @@ if not exist "%TARGET%" (
   pause
   exit /b 1
 )
-copy /Y index.html index.css app.js hologram_globe.webm hologram_globe.mp4 "%TARGET%\"
+copy /Y index.html index.css app.js hologram_globe.webm hologram_globe.mp4 hologram_globe_mini.gif "%TARGET%\"
 python scripts\smoke_test.py --require-build
 if errorlevel 1 (
   echo [HATA] Guncelleme sonrasi paket dogrulamasi basarisiz.

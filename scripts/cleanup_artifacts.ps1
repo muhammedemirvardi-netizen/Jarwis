@@ -15,6 +15,7 @@ $Targets = @(
     "dist_portable",
     "build_installer.sed",
     "build_installer_payload",
+    "build_installer_bootstrap",
     "build_fixed",
     "dist_fixed",
     "__pycache__",

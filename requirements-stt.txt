@@ -1,9 +1,7 @@
 # Optional local STT stack. Install this only on machines that need local speech-to-text.
-GPUtil>=1.4.0
-huggingface_hub>=0.26.0
+huggingface_hub>=0.34.0,<1.0
 numpy>=1.26.0
 sounddevice>=0.5.0
 torch>=2.3.0
-torchaudio>=2.3.0
 faster-whisper>=1.0.0
 openai-whisper>=20240930

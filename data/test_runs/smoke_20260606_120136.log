@@ -1,0 +1,154 @@
+[OK] main.py: main.py
+[OK] main_link.py: main_link.py
+[OK] jarwis_core.py: jarwis_core.py
+[OK] jarwis_voice.py: jarwis_voice.py
+[OK] screen_pilot.py: screen_pilot.py
+[OK] whatsapp_automation.py: whatsapp_automation.py
+[OK] app_adapters.py: app_adapters.py
+[OK] automation_builder_v2.py: automation_builder_v2.py
+[OK] browser_task_agent.py: browser_task_agent.py
+[OK] freeze_rescue.py: freeze_rescue.py
+[OK] knowledge_base.py: knowledge_base.py
+[OK] living_jarvis.py: living_jarvis.py
+[OK] live_expansion.py: live_expansion.py
+[OK] owner_helper.py: owner_helper.py
+[OK] pc_health.py: pc_health.py
+[OK] plugin_registry.py: plugin_registry.py
+[OK] process_dependency_map.py: process_dependency_map.py
+[OK] rollback_manager.py: rollback_manager.py
+[OK] smart_file_cleaner.py: smart_file_cleaner.py
+[OK] startup_optimizer.py: startup_optimizer.py
+[OK] task_chain_manager.py: task_chain_manager.py
+[OK] capability_hub.py: capability_hub.py
+[OK] ultimate_status.py: ultimate_status.py
+[OK] index.html: index.html
+[OK] index.css: index.css
+[OK] app.js: app.js
+[OK] mobile.html: mobile.html
+[OK] mobile.css: mobile.css
+[OK] mobile.js: mobile.js
+[OK] jarwis_logo.svg: jarwis_logo.svg
+[OK] jarwis_logo.png: jarwis_logo.png
+[OK] jarwis_logo.ico: jarwis_logo.ico
+[OK] hologram_globe.webm: hologram_globe.webm
+[OK] hologram_globe_mini.gif: hologram_globe_mini.gif
+[OK] requirements.txt: requirements.txt
+[OK] requirements-stt.txt: requirements-stt.txt
+[OK] version.py: version.py
+[OK] stt/service.py: service.py
+[OK] stt/hardware.py: hardware.py
+[OK] stt/recommendation.py: recommendation.py
+[OK] stt/downloads.py: downloads.py
+[OK] stt/realtime.py: realtime.py
+[OK] mobile_app/settings.gradle.kts: settings.gradle.kts
+[OK] mobile_app/build.gradle.kts: build.gradle.kts
+[OK] mobile_app/app/build.gradle.kts: build.gradle.kts
+[OK] mobile_app/app/src/main/AndroidManifest.xml: AndroidManifest.xml
+[OK] mobile_app/app/src/main/java/com/jarwis/omega/MainActivity.kt: MainActivity.kt
+[WARN] PyInstaller build output is missing; skipping build asset check
+[JARWIS-LINK] Standalone system core loaded
+[OK] /music/youtube-lite -> 200
+[OK] /api/health -> 200
+[OK] /api/version -> 200
+[OK] /api/capabilities -> 200
+[OK] /api/capability/overview -> 200
+[OK] /api/capability/self-test -> 200
+[OK] /api/ultimate/status -> 200
+[OK] /api/model/router/status?task_type=power&prompt=kod%20analizi -> 200
+[OK] /api/full-capacity/status -> 200
+[OK] /api/control-center -> 200
+[OK] /api/live-expansion -> 200
+[OK] /api/live-expansion/performance-policy -> 200
+[OK] /mobile -> 200
+[OK] /mobile.css -> 200
+[OK] /mobile.js -> 200
+[OK] /jarwis_logo.svg -> 200
+[OK] /jarwis_logo.png -> 200
+[OK] /jarwis_logo.ico -> 200
+[OK] /hologram_globe_mini.gif -> 200
+[OK] /api/self-test/full -> 200
+[OK] /api/usage/summary -> 200
+[OK] /api/security/overview -> 200
+[OK] /api/owner-mode/status -> 200
+[OK] /api/owner-helper/status -> 200
+[OK] /api/living/status -> 200
+[OK] /api/living/events -> 200
+[OK] /api/rollback -> 200
+[OK] /api/pc/health -> 200
+[OK] /api/process/dependency-map?limit=20 -> 200
+[OK] /api/files/cleaner/scan?limit=5&duplicates=false -> 200
+[OK] /api/files/cleaner/unused?days=20&min_size_mb=50&limit=5 -> 200
+[OK] /api/files/cleaner/quarantine -> 200
+[OK] /api/knowledge/stats -> 200
+[OK] /api/startup/items -> 200
+[OK] /api/freeze/scan -> 200
+[OK] /api/plugins -> 200
+[OK] /api/integrations/whatsapp/status -> 200
+[OK] /api/integrations/steam/status -> 200
+[OK] /api/integrations/spotify/status -> 200
+[OK] /api/screen-pilot/status -> 200
+[OK] /api/files/insights?path=.&limit=5 -> 200
+[OK] /api/automation/templates -> 200
+[OK] /api/devices -> 200
+[OK] /api/mobile/templates -> 200
+[OK] /api/profile -> 200
+[OK] /api/memory -> 200
+[OK] /api/briefing/daily -> 200
+[OK] /api/tasks -> 200
+[OK] /api/projects -> 200
+[OK] /api/realtime/weather?location=Istanbul -> 200
+[OK] /api/realtime/traffic?location=Istanbul -> 200
+[OK] /api/realtime/crypto?symbols=bitcoin -> 200
+[OK] /api/realtime/stock?symbol=AAPL -> 200
+[OK] /api/realtime/news?query=teknoloji&limit=3 -> 200
+[OK] /api/realtime/sports?league=nba -> 200
+[OK] /api/integrations/status -> 200
+[OK] /api/wellness/summary -> 200
+[OK] /api/wellness/breathing?mode=box -> 200
+[OK] /api/media/recommend?kind=music&mood=focus -> 200
+[OK] /api/media/game-strategy?game=Valorant -> 200
+[OK] /api/media/trivia -> 200
+[OK] /api/settings -> 200
+[OK] /api/chat/history -> 200
+[OK] /api/system/status -> 200
+[OK] /api/system/action-log -> 200
+[OK] /api/guardian/status -> 200
+[OK] /api/system/schedule -> 200
+[OK] /api/ram/status -> 200
+[OK] /api/temp/status -> 200
+[OK] /api/game/status -> 200
+[OK] /api/game/benchmark -> 200
+[OK] /api/game/sessions -> 200
+[OK] /api/automation/status -> 200
+[OK] /api/voice/status -> 200
+[OK] /api/stt/overview -> 200
+[OK] /api/stt/hardware -> 200
+[OK] /api/stt/recommendation -> 200
+[OK] /api/stt/catalog -> 200
+[OK] /api/stt/models -> 200
+[OK] /api/stt/settings -> 200
+[OK] /api/stt/runtime/status -> 200
+[OK] /api/stt/realtime/status -> 200
+[OK] /api/productivity/meeting-summary -> 200
+[OK] /api/productivity/email-draft -> 200
+[OK] /api/productivity/code-debug -> 200
+[OK] /api/productivity/file-analyze -> 200
+[OK] /api/integrations/telegram/send -> 200
+[OK] /api/integrations/whatsapp/link -> 200
+[OK] /api/integrations/whatsapp/send -> 200
+[OK] /api/automation/build -> 200
+[OK] /api/living/policy -> 200
+[OK] /api/files/cleaner/temp -> 200
+[OK] /api/knowledge/index -> 200
+[OK] /api/knowledge/query -> 200
+[OK] /api/browser-task/run -> 200
+[OK] /api/task-chain/plan -> 200
+[OK] /api/task-chain/simulate -> 200
+[OK] /api/wellness/log/water -> 200
+[OK] /api/speech/tone -> 200
+[OK] /api/media/story -> 200
+[OK] /api/full-capacity/apply -> 200
+[OK] /api/live-expansion/apply-all -> 200
+[OK] /api/live-expansion/performance-policy -> 200
+[OK] /api/game/benchmark -> 200
+[OK] Smoke test completed

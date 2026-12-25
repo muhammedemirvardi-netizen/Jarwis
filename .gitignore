@@ -33,6 +33,8 @@ data/chat_history.json
 data/capability_hub.json
 data/stt_settings.json
 data/guardian_state.json
+data/mobile_devices.json
+data/mobile_uploads/
 data/performance_state.json
 data/scheduled_tasks.json
 data/action_log.json
@@ -42,3 +44,5 @@ data/.write-test
 
 .vscode/
 .cursor/
+.jarwis_desktop_exe_created
+.jarwis_autostart_configured

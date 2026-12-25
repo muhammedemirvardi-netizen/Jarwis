@@ -9,6 +9,7 @@ surfaces through status/configuration/dry-run paths where available.
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import io
 import json
@@ -31,6 +32,7 @@ DATA_FILES = (
     "capability_hub.json",
     "chat_history.json",
     "guardian_state.json",
+    "mobile_devices.json",
     "performance_state.json",
     "scheduled_tasks.json",
     "settings.json",
@@ -81,6 +83,7 @@ class StateBackup:
         self.automation_rules: list[dict[str, Any]] | None = None
         self.scheduled_tasks: list[dict[str, Any]] | None = None
         self.scheduled_events: list[dict[str, Any]] | None = None
+        self.guardian_state: dict[str, Any] | None = None
 
     def __enter__(self) -> "StateBackup":
         for name in DATA_FILES:
@@ -94,6 +97,9 @@ class StateBackup:
         if scheduler:
             self.scheduled_tasks = json.loads(json.dumps(scheduler.tasks))
             self.scheduled_events = json.loads(json.dumps(scheduler.events))
+        guardian = getattr(self.main_link, "system_guardian", None)
+        if guardian:
+            self.guardian_state = json.loads(json.dumps(guardian.state))
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -113,6 +119,10 @@ class StateBackup:
             scheduler.tasks = self.scheduled_tasks
             scheduler.events = self.scheduled_events
             scheduler._save()
+        guardian = getattr(self.main_link, "system_guardian", None)
+        if guardian and self.guardian_state is not None:
+            guardian.state = self.guardian_state
+            guardian._save(force=True)
 
 
 class LocalWebhook:
@@ -198,7 +208,7 @@ def test_build_assets(reporter: Reporter) -> None:
         reporter.fail("portable build", "dist_portable/JarwisOmega is missing")
         return
     reporter.pass_("portable exe exists")
-    for name in ("index.html", "index.css", "app.js", "hologram_globe.webm"):
+    for name in ("index.html", "index.css", "app.js", "mobile.html", "mobile.css", "mobile.js", "hologram_globe.webm", "hologram_globe_mini.gif"):
         source = ROOT / name
         bundled = internal / name
         if not bundled.exists():
@@ -215,14 +225,31 @@ def test_static_and_api(client: Any, reporter: Reporter, external: bool) -> None
         "/",
         "/index.css",
         "/app.js",
+        "/mobile",
+        "/mobile.css",
+        "/mobile.js",
         "/hologram_globe.webm",
         "/hologram_globe.mp4",
+        "/hologram_globe_mini.gif",
         "/music/youtube-lite?query=Jarwis",
         "/api/health",
         "/api/version",
         "/api/capabilities",
         "/api/capability/overview",
         "/api/capability/self-test",
+        "/api/ultimate/status",
+        "/api/model/router/status?task_type=vision&prompt=ekrana%20bak",
+        "/api/full-capacity/status",
+        "/api/control-center",
+        "/api/self-test/full",
+        "/api/usage/overview",
+        "/api/usage/summary",
+        "/api/security/overview",
+        "/api/files/insights?path=.&limit=8",
+        "/api/files/cleaner/unused-report?days=20&min_mb=50&limit=5",
+        "/api/automation/templates",
+        "/api/devices",
+        "/api/mobile/templates",
         "/api/profile",
         "/api/memory",
         "/api/briefing/daily",
@@ -319,6 +346,7 @@ def test_post_flows(client: Any, reporter: Reporter) -> None:
         "cooldown_sec": 9999,
     }
     check_response(reporter, "POST /api/automation/rule", client.post("/api/automation/rule", json=rule))
+    check_response(reporter, "POST /api/automation/template install", client.post("/api/automation/templates/code-focus/install"))
 
     check_response(reporter, "POST /api/system/schedule notify", client.post("/api/system/schedule", json={"action": "notify", "delay_sec": 999999, "params": {"message": "test"}}))
     check_response(reporter, "POST /api/stt/settings", client.post("/api/stt/settings", json={"language": "tr", "transcription_mode": "balanced"}))
@@ -372,6 +400,163 @@ def test_post_flows(client: Any, reporter: Reporter) -> None:
         check_response(reporter, f"POST /api/wellness/log/{kind}", client.post(f"/api/wellness/log/{kind}", json=payload))
     check_response(reporter, "POST /api/speech/tone", client.post("/api/speech/tone", json={"text": "Bugun iyi ama stresli."}))
     check_response(reporter, "POST /api/media/story", client.post("/api/media/story", json={"prompt": "Jarvis test", "genre": "sci-fi"}))
+    full_capacity = check_response(
+        reporter,
+        "POST /api/full-capacity/apply dry-run",
+        client.post("/api/full-capacity/apply", json={"dry_run": True, "download_stt_model": False, "enable_autostart": False}),
+    )
+    if full_capacity.get("status", {}).get("full_capacity_ready") is not None:
+        reporter.pass_("full capacity status computed")
+    else:
+        reporter.fail("full capacity status computed", "missing status")
+
+
+def test_mobile_bridge(client: Any, reporter: Reporter) -> None:
+    start = check_response(
+        reporter,
+        "POST /api/devices/pair/start",
+        client.post("/api/devices/pair/start", json={"label": "Comprehensive Mobile Test"}),
+    )
+    pairing_id = start.get("pairing_id")
+    pin = start.get("pin")
+    if not pairing_id or not pin:
+        reporter.fail("mobile pairing payload", "pairing_id or pin missing")
+        return
+    reporter.pass_("mobile pairing payload")
+
+    confirmed = check_response(
+        reporter,
+        "POST /api/devices/pair/confirm",
+        client.post(
+            "/api/devices/pair/confirm",
+            json={
+                "pairing_id": pairing_id,
+                "pin": pin,
+                "device_name": "Comprehensive Phone",
+                "platform": "test",
+                "capabilities": ["commands", "events", "clipboard", "file_upload", "websocket"],
+            },
+        ),
+    )
+    device_id = confirmed.get("device_id")
+    secret = confirmed.get("secret")
+    if not device_id or not secret:
+        reporter.fail("mobile device credentials", "device_id or secret missing")
+        return
+    reporter.pass_("mobile device credentials")
+
+    devices = check_response(reporter, "GET /api/devices after pair", client.get("/api/devices"))
+    if any(row.get("id") == device_id for row in devices.get("devices", [])):
+        reporter.pass_("paired mobile device listed")
+    else:
+        reporter.fail("paired mobile device listed", "device id not found")
+
+    query = f"?device_id={device_id}&secret={secret}"
+    control = check_response(reporter, "GET /api/mobile/control-center", client.get(f"/api/mobile/control-center{query}"))
+    if control.get("cards"):
+        reporter.pass_("mobile control-center cards")
+    else:
+        reporter.fail("mobile control-center cards", "cards missing")
+
+    templates = check_response(reporter, "GET /api/mobile/templates depth", client.get("/api/mobile/templates"))
+    if len(templates.get("templates", [])) >= 4:
+        reporter.pass_("mobile templates available")
+    else:
+        reporter.fail("mobile templates available", "expected at least 4 templates")
+
+    auth = {"device_id": device_id, "secret": secret}
+    check_response(
+        reporter,
+        "POST /api/mobile/templates install",
+        client.post("/api/mobile/templates/nfc-focus-mode/install", json=auth),
+    )
+    event = check_response(
+        reporter,
+        "POST /api/mobile/event",
+        client.post("/api/mobile/event", json={**auth, "type": "nfc", "payload": {"tag": "focus"}}),
+    )
+    if isinstance(event.get("automations"), list):
+        reporter.pass_("mobile event automation result")
+    else:
+        reporter.fail("mobile event automation result", "automations list missing")
+
+    command = check_response(
+        reporter,
+        "POST /api/mobile/command",
+        client.post("/api/mobile/command", json={**auth, "action": "control_center", "params": {}}),
+    )
+    if command.get("result", {}).get("cards"):
+        reporter.pass_("mobile command control-center result")
+    else:
+        reporter.fail("mobile command control-center result", "cards missing")
+
+    clipboard = check_response(
+        reporter,
+        "POST /api/mobile/clipboard",
+        client.post("/api/mobile/clipboard", json={**auth, "text": "comprehensive clipboard"}),
+    )
+    if clipboard.get("clipboard", {}).get("text") == "comprehensive clipboard":
+        reporter.pass_("mobile clipboard persisted")
+    else:
+        reporter.fail("mobile clipboard persisted", "text mismatch")
+
+    upload = check_response(
+        reporter,
+        "POST /api/mobile/file",
+        client.post(
+            "/api/mobile/file",
+            json={
+                **auth,
+                "filename": "mobile-test.txt",
+                "content_b64": base64.b64encode(b"jarwis mobile upload").decode("ascii"),
+            },
+        ),
+    )
+    upload_path_raw = upload.get("file", {}).get("path") or ""
+    upload_path = Path(upload_path_raw) if upload_path_raw else None
+    if upload_path and upload_path.is_file() and upload_path.read_bytes() == b"jarwis mobile upload":
+        reporter.pass_("mobile file upload persisted")
+        upload_path.unlink(missing_ok=True)
+        for parent in (upload_path.parent, upload_path.parent.parent):
+            try:
+                parent.rmdir()
+            except OSError:
+                pass
+    else:
+        reporter.fail("mobile file upload persisted", "uploaded file missing or content mismatch")
+
+    pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII="
+    screen = check_response(
+        reporter,
+        "POST /api/mobile/screen/analyze",
+        client.post(
+            "/api/mobile/screen/analyze",
+            json={
+                **auth,
+                "prompt": "Bu test ekraninda ne var?",
+                "image_mime": "image/png",
+                "screenshot_b64": pixel,
+            },
+        ),
+    )
+    if isinstance(screen.get("actions"), list):
+        reporter.pass_("mobile screen analysis action schema")
+    else:
+        reporter.fail("mobile screen analysis action schema", "actions list missing")
+
+    try:
+        with client.websocket_connect(f"/ws/device/{device_id}?secret={secret}") as ws:
+            hello = ws.receive_json()
+            ws.send_json({"type": "ping"})
+            pong = ws.receive_json()
+            if hello.get("type") == "hello" and pong.get("type") == "pong":
+                reporter.pass_("WS /ws/device/{device_id}")
+            else:
+                reporter.fail("WS /ws/device/{device_id}", f"unexpected messages: {hello} {pong}")
+    except Exception as exc:
+        reporter.fail("WS /ws/device/{device_id}", str(exc))
+
+    check_response(reporter, "DELETE /api/devices/{id}", client.delete(f"/api/devices/{device_id}"))
 
 
 def test_voice_and_stt_depth(client: Any, reporter: Reporter) -> None:
@@ -392,6 +577,21 @@ def test_voice_and_stt_depth(client: Any, reporter: Reporter) -> None:
     models = check_response(reporter, "GET /api/stt/models depth", client.get("/api/stt/models"))
     installed = [model for model in models.get("models", []) if model.get("installed")]
     if installed:
+        active_model = installed[0].get("id")
+        check_response(
+            reporter,
+            "POST /api/stt/settings installed model",
+            client.post(
+                "/api/stt/settings",
+                json={
+                    "selected_model": active_model,
+                    "preferred_engine": str(active_model).split(":", 1)[0],
+                    "compute_device": "cpu",
+                    "transcription_mode": "low_latency",
+                    "language": "tr",
+                },
+            ),
+        )
         load = check_response(reporter, "POST /api/stt/runtime/load", client.post("/api/stt/runtime/load"), statuses={200})
         if load.get("runtime", {}).get("loaded"):
             reporter.pass_("local STT runtime loaded")
@@ -477,6 +677,7 @@ def main() -> None:
         client = TestClient(main_link.app)
         test_static_and_api(client, reporter, external=args.external)
         test_post_flows(client, reporter)
+        test_mobile_bridge(client, reporter)
         test_voice_and_stt_depth(client, reporter)
         test_websockets(client, reporter)
 

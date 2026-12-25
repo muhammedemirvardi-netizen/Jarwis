@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#06111f" />
+  <title>JARWIS Mobil Eşlikçi</title>
+  <link rel="stylesheet" href="mobile.css" />
+  <script src="mobile.js" defer></script>
+</head>
+<body>
+  <main class="mobile-shell">
+    <header class="hero">
+      <div>
+        <span class="eyebrow">JARWIS</span>
+        <h1>Mobil Eşlikçi</h1>
+      </div>
+      <span id="link-state" class="state-pill">çevrimdışı</span>
+    </header>
+
+    <section id="pair-card" class="panel">
+      <h2>Telefonu Eşleştir</h2>
+      <p class="muted">PIN'i PC'deki Kontrol Merkezi'nden üret, eşleşme ID'si ve PIN'i buraya girerek bu telefonu güvenli cihaz olarak kaydet.</p>
+      <input id="device-name" class="input" placeholder="Cihaz adı" autocomplete="off" />
+      <div class="grid-2">
+        <button type="button" onclick="startPairing()">PIN üret</button>
+        <button type="button" onclick="confirmPairing()">Eşleştir</button>
+      </div>
+      <div class="grid-2">
+        <input id="pairing-id" class="input" placeholder="Eşleşme ID'si" autocomplete="off" />
+        <input id="pairing-pin" class="input" placeholder="PIN" autocomplete="off" />
+      </div>
+      <button type="button" class="ghost danger-text" onclick="forgetDevice()">Bu telefondaki eşleşmeyi sil</button>
+      <pre id="pair-output" class="output"></pre>
+    </section>
+
+    <section id="control-card" class="panel hidden">
+      <div class="section-head">
+        <h2>Kontrol Merkezi</h2>
+        <button type="button" class="ghost" onclick="refreshControl()">Yenile</button>
+      </div>
+      <div id="control-grid" class="control-grid"></div>
+      <div class="quick-grid">
+        <button type="button" onclick="sendCommand('guardian_apply')">Guardian</button>
+        <button type="button" onclick="sendCommand('ram_clean')">RAM</button>
+        <button type="button" onclick="sendCommand('temp_clean')">Temp</button>
+        <button type="button" onclick="sendCommand('full_capacity_apply')">Tam Kapasite</button>
+        <button type="button" onclick="sendCommand('panic',{lock:false})">Panik</button>
+        <button type="button" onclick="sendEvent('presence',{state:'away'})">Uzaklaştım</button>
+        <button type="button" onclick="sendEvent('location',{zone:'home'})">Eve Geldim</button>
+        <button type="button" onclick="sendEvent('nfc',{tag:'focus'})">NFC Odak</button>
+        <button type="button" onclick="sendEvent('mic_ready',{})">Mikrofon Hazır</button>
+      </div>
+    </section>
+
+    <section id="action-card" class="panel hidden">
+      <h2>Değişken Aksiyon</h2>
+      <input id="notify-text" class="input" placeholder="PC bildirimi" autocomplete="off" />
+      <button type="button" onclick="sendCustomNotify()">Bildirim gönder</button>
+      <input id="open-url" class="input" placeholder="https://..." autocomplete="off" />
+      <button type="button" onclick="openCustomUrl()">URL aç</button>
+      <input id="event-type" class="input" placeholder="Olay tipi: presence, location, nfc..." autocomplete="off" />
+      <textarea id="event-payload" class="textarea" placeholder='{"state":"away"}'></textarea>
+      <button type="button" onclick="sendCustomEvent()">Özel olay gönder</button>
+    </section>
+
+    <section id="bridge-card" class="panel hidden">
+      <h2>Pano ve Dosya</h2>
+      <textarea id="clip-text" class="textarea" placeholder="Telefondan PC köprüsüne metin gönder"></textarea>
+      <button type="button" onclick="sendClipboard()">Panoyu gönder</button>
+      <input id="file-input" class="input" type="file" />
+      <button type="button" onclick="sendFile()">Dosya gönder</button>
+    </section>
+
+    <section id="template-card" class="panel hidden">
+      <div class="section-head">
+        <h2>Mobil Otomasyonlar</h2>
+        <button type="button" class="ghost" onclick="loadTemplates()">Yenile</button>
+      </div>
+      <div id="template-list" class="template-list"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h2>Canlı Log</h2>
+        <button type="button" class="ghost" onclick="clearLog()">Temizle</button>
+      </div>
+      <pre id="log" class="output log"></pre>
+    </section>
+  </main>
+</body>
+</html>

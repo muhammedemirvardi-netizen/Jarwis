@@ -52,6 +52,45 @@ def save_chat_history(payload: dict[str, Any]) -> dict[str, Any]:
         return history
 
 
+def merge_chat_history(payload: dict[str, Any]) -> dict[str, Any]:
+    with _LOCK:
+        current = load_chat_history()
+        incoming = _sanitize_history(payload)
+        sessions: dict[str, dict[str, Any]] = {item["id"]: item for item in current.get("sessions", [])}
+        for session in incoming.get("sessions", []):
+            existing = sessions.get(session["id"])
+            if not existing:
+                sessions[session["id"]] = session
+                continue
+            existing_messages = _merge_messages(existing.get("messages", []), session.get("messages", []))
+            newer = session if float(session.get("updated_at") or 0) >= float(existing.get("updated_at") or 0) else existing
+            sessions[session["id"]] = {
+                "id": session["id"],
+                "title": newer.get("title") or existing.get("title") or "Yeni Sohbet",
+                "messages": existing_messages,
+                "created_at": min(
+                    _safe_timestamp(existing.get("created_at"), time.time()),
+                    _safe_timestamp(session.get("created_at"), time.time()),
+                ),
+                "updated_at": max(
+                    _safe_timestamp(existing.get("updated_at"), time.time()),
+                    _safe_timestamp(session.get("updated_at"), time.time()),
+                ),
+            }
+        active_chat_id = str(incoming.get("active_chat_id") or current.get("active_chat_id") or "").strip()
+        merged = {
+            "version": 1,
+            "active_chat_id": active_chat_id,
+            "sessions": list(sessions.values()),
+            "created_at": min(
+                _safe_timestamp(current.get("created_at"), time.time()),
+                _safe_timestamp(incoming.get("created_at"), time.time()),
+            ),
+            "updated_at": time.time(),
+        }
+        return save_chat_history(merged)
+
+
 def _empty_history() -> dict[str, Any]:
     now = time.time()
     return {
@@ -118,6 +157,18 @@ def _sanitize_message(raw: dict[str, Any], fallback_ts: float) -> dict[str, Any]
     if source:
         message["source"] = source
     return message
+
+
+def _merge_messages(*message_groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    for group in message_groups:
+        for raw in group:
+            message = _sanitize_message(raw, time.time()) if isinstance(raw, dict) else {}
+            if not message:
+                continue
+            key = f"{message.get('role')}|{message.get('created_at'):.3f}|{message.get('content')}"
+            merged[key] = message
+    return sorted(merged.values(), key=lambda item: float(item.get("created_at") or 0))[-MAX_MESSAGES_PER_SESSION:]
 
 
 def _safe_id(value: Any) -> str:

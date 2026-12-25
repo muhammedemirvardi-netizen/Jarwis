@@ -1,0 +1,4 @@
+[OK] scripts\package_portable.ps1
+[OK] scripts\clean_build_output.ps1
+[OK] scripts\cleanup_artifacts.ps1
+[OK] scripts\build_installer.ps1

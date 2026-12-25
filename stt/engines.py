@@ -16,6 +16,10 @@ from .downloads import ModelDownloadManager
 from .hardware import HardwareDetector
 from .settings import STTSettings
 
+IS_WINDOWS = os.name == "nt"
+CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
+SW_HIDE = 0
+
 
 @dataclass
 class LoadedEngine:
@@ -51,6 +55,19 @@ class RuntimeSTTEngine:
 
 class FasterWhisperRuntime(RuntimeSTTEngine):
     def __init__(self, model_name_or_path: str, device: str, compute_type: str, cpu_threads: int = 0) -> None:
+        try:
+            import av  # type: ignore
+
+            _orig_av_open = av.open
+            if not getattr(_orig_av_open, "_jarwis_metadata_patched", False):
+                def _compat_av_open(*args: Any, **kwargs: Any) -> Any:
+                    kwargs.pop("metadata_errors", None)
+                    return _orig_av_open(*args, **kwargs)
+
+                _compat_av_open._jarwis_metadata_patched = True  # type: ignore[attr-defined]
+                av.open = _compat_av_open
+        except Exception:
+            pass
         WhisperModel = importlib.import_module("faster_whisper").WhisperModel
 
         kwargs: dict[str, Any] = {"device": device, "compute_type": compute_type}
@@ -101,7 +118,15 @@ class WhisperCppRuntime(RuntimeSTTEngine):
             ]
             if self.cpu_threads > 0:
                 cmd.extend(["-t", str(self.cpu_threads)])
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+                creationflags=CREATE_NO_WINDOW,
+                startupinfo=_hidden_startupinfo(),
+            )
             json_path = out if out.exists() else out.with_suffix(".json")
             if proc.returncode != 0:
                 raise RuntimeError((proc.stderr or proc.stdout or "whisper.cpp failed").strip())
@@ -181,3 +206,12 @@ def write_wav(path: Path, pcm: bytes, sample_rate: int) -> None:
         handle.setsampwidth(2)
         handle.setframerate(sample_rate)
         handle.writeframes(pcm)
+
+
+def _hidden_startupinfo() -> subprocess.STARTUPINFO | None:
+    if not IS_WINDOWS:
+        return None
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = SW_HIDE
+    return startupinfo

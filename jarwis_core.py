@@ -33,19 +33,19 @@ if IS_WINDOWS := (sys.platform == "win32"):
 
 APP_NAME = "JarwisOmega"
 CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
+SW_HIDE = 0
 
 
 DEFAULT_GAMES: dict[str, list[str]] = {
-    "Valorant": ["VALORANT-Win64-Shipping.exe", "RiotClientServices.exe"],
-    "League of Legends": ["League of Legends.exe", "LeagueClientUx.exe"],
+    "Valorant": ["VALORANT-Win64-Shipping.exe"],
+    "League of Legends": ["League of Legends.exe"],
     "Counter-Strike 2": ["cs2.exe"],
-    "Roblox": ["RobloxPlayerBeta.exe", "RobloxPlayerLauncher.exe"],
+    "Roblox": ["RobloxPlayerBeta.exe"],
     "Fortnite": ["FortniteClient-Win64-Shipping.exe"],
     "Minecraft": ["Minecraft.Windows.exe", "javaw.exe"],
     "GTA V": ["GTA5.exe"],
     "Apex Legends": ["r5apex.exe"],
     "PUBG": ["TslGame.exe"],
-    "Steam Game": ["steam.exe"],
 }
 
 BACKGROUND_PRIORITY_TARGETS = {
@@ -80,23 +80,28 @@ ULTIMATE_PERFORMANCE_GUID = "e9a42b02-d5df-448d-aa00-03f14749eb61"
 PERFORMANCE_STATE_FILE = "performance_state.json"
 PROCESS_SCAN_INTERVAL_SEC = 2
 GUARDIAN_STATE_FILE = "guardian_state.json"
-GUARDIAN_SCAN_INTERVAL_SEC = 15
+GUARDIAN_SCAN_INTERVAL_SEC = 60
 GUARDIAN_OPTIMIZE_INTERVAL_SEC = 300
 GUARDIAN_USAGE_LIMIT = 160
+GUARDIAN_POLICY_VERSION = 2
 SCHEDULED_TASKS_FILE = "scheduled_tasks.json"
 
 GUARDIAN_POLICY_DEFAULTS = {
-    "enabled": True,
-    "always_performance": True,
+    "enabled": False,
+    "always_performance": False,
     "trim_safe_services": True,
     "lower_background_processes": True,
-    "cpu_guard": True,
+    "cpu_guard": False,
     "cpu_guard_threshold": 35,
     "cpu_hog_min_percent": 8,
+    "memory_guard": True,
+    "memory_hog_min_mb": 1536,
+    "memory_hog_power_boost": True,
     "close_safe_cpu_hogs": True,
-    "learn_usage_patterns": True,
+    "learn_usage_patterns": False,
     "battery_health_guard": True,
     "battery_limit_percent": 80,
+    "laptop_power_only_on_game": True,
 }
 
 PROCESS_LEARNING_NOISE = {
@@ -164,6 +169,76 @@ CPU_GUARD_PROTECTED_NAMES = {
     "pythonw.exe",
 }
 
+NETWORK_TUNNEL_PROCESS_NAMES = {
+    "cloudflare warp.exe",
+    "clash-verge.exe",
+    "clash.exe",
+    "cyberghost.exe",
+    "expressvpn.exe",
+    "expressvpnservice.exe",
+    "goodbyedpi-ui.exe",
+    "goodbyedpi.exe",
+    "goodbyedpi64.exe",
+    "hiddify.exe",
+    "mullvad-daemon.exe",
+    "mullvad.exe",
+    "nekoray.exe",
+    "nordvpn-service.exe",
+    "nordvpn.exe",
+    "openvpn-gui.exe",
+    "openvpn.exe",
+    "outline.exe",
+    "protonvpn.exe",
+    "protonvpnservice.exe",
+    "sing-box.exe",
+    "surfshark.exe",
+    "tailscale.exe",
+    "tailscaled.exe",
+    "tunnelbear.exe",
+    "v2ray.exe",
+    "v2rayn.exe",
+    "warp-cli.exe",
+    "warp-svc.exe",
+    "windscribe.exe",
+    "windscribeengine.exe",
+    "winws.exe",
+    "wireguard.exe",
+    "xray.exe",
+    "zapret.exe",
+    "zerotier-one_x64.exe",
+    "zerotier_desktop_ui.exe",
+}
+
+NETWORK_TUNNEL_NAME_HINTS = (
+    "cloudflarewarp",
+    "clash",
+    "cyberghost",
+    "expressvpn",
+    "goodbyedpi",
+    "hiddify",
+    "mullvad",
+    "nekoray",
+    "nordvpn",
+    "openvpn",
+    "outline",
+    "protonvpn",
+    "proxy",
+    "singbox",
+    "surfshark",
+    "tailscale",
+    "tunnelbear",
+    "v2ray",
+    "vpn",
+    "warp",
+    "windivert",
+    "windscribe",
+    "winws",
+    "wireguard",
+    "xray",
+    "zapret",
+    "zerotier",
+)
+
 DEFAULT_AUTOMATION_PROFILES = [
     {
         "id": "valorant-default",
@@ -189,25 +264,53 @@ DEFAULT_AUTOMATION_PROFILES = [
         "on_start": [{"type": "optimize_game_mode"}],
         "on_stop": [{"type": "restore_balanced"}],
     },
+    {
+        "id": "cs2-default",
+        "name": "Counter-Strike 2 FPS Mode",
+        "enabled": True,
+        "process_names": DEFAULT_GAMES["Counter-Strike 2"],
+        "on_start": [{"type": "optimize_game_mode"}],
+        "on_stop": [{"type": "restore_balanced"}],
+    },
+    {
+        "id": "fortnite-default",
+        "name": "Fortnite FPS Mode",
+        "enabled": True,
+        "process_names": DEFAULT_GAMES["Fortnite"],
+        "on_start": [{"type": "optimize_game_mode"}],
+        "on_stop": [{"type": "restore_balanced"}],
+    },
+    {
+        "id": "minecraft-default",
+        "name": "Minecraft FPS Mode",
+        "enabled": True,
+        "process_names": DEFAULT_GAMES["Minecraft"],
+        "on_start": [{"type": "optimize_game_mode"}],
+        "on_stop": [{"type": "restore_balanced"}],
+    },
 ]
+
+AUTOMATION_BLOCKED_EXTERNAL_ACTIONS = {"launch_lossless_scaling"}
+AUTOMATION_NOTIFICATION_ACTIONS = {
+    "notify",
+    "set_alarm",
+    "schedule_action",
+    "open_music",
+    "open_url",
+    "run_program",
+}
 
 MUSIC_PROVIDERS = {"youtube", "youtube_music", "spotify"}
 
 
 def data_dir() -> Path:
-    """Return a writable, app-owned data directory."""
-    local = Path(__file__).resolve().parent / "data"
-    try:
-        local.mkdir(exist_ok=True)
-        probe = local / ".write-test"
-        probe.write_text("ok", encoding="utf-8")
-        probe.unlink(missing_ok=True)
-        return local
-    except OSError:
-        base = os.environ.get("APPDATA") or str(Path.home())
-        fallback = Path(base) / APP_NAME
-        fallback.mkdir(parents=True, exist_ok=True)
-        return fallback
+    """Return the per-Windows-user app data directory."""
+    username = os.environ.get("USERNAME") or os.environ.get("USER") or "default"
+    username = re.sub(r"[^A-Za-z0-9_.-]+", "_", username).strip("._") or "default"
+    base = os.environ.get("APPDATA") or str(Path.home())
+    path = Path(base) / APP_NAME / username
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def load_json(path: Path, default: Any) -> Any:
@@ -233,7 +336,18 @@ def run_quiet(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess
         errors="replace",
         timeout=timeout,
         creationflags=CREATE_NO_WINDOW,
+        startupinfo=hidden_startupinfo(),
     )
+
+
+def hidden_startupinfo() -> subprocess.STARTUPINFO | None:
+    """Hide child console windows for background Windows system commands."""
+    if not IS_WINDOWS:
+        return None
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = SW_HIDE
+    return startupinfo
 
 
 class RAMManager:
@@ -252,13 +366,14 @@ class RAMManager:
             "last_result": self.last_result,
         }
 
-    def clean_standby(self) -> bool:
-        return self.force_clean()
+    def clean_standby(self, exclude_names: set[str] | None = None) -> bool:
+        return self.force_clean(exclude_names=exclude_names)
 
-    def force_clean(self) -> bool:
+    def force_clean(self, exclude_names: set[str] | None = None) -> bool:
         before = psutil.virtual_memory().available
         trimmed = 0
         failed = 0
+        excluded = {name.lower() for name in (exclude_names or set())}
 
         if IS_WINDOWS:
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -275,7 +390,8 @@ class RAMManager:
 
             for proc in psutil.process_iter(["pid", "name"]):
                 pid = proc.info.get("pid") or 0
-                if pid <= 4:
+                proc_name = str(proc.info.get("name") or "").lower()
+                if pid <= 4 or (excluded and proc_name in excluded):
                     continue
                 handle = None
                 try:
@@ -330,7 +446,11 @@ class TempCleaner:
         for path in self._temp_paths():
             if not path.exists():
                 continue
-            for item in path.rglob("*"):
+            try:
+                items = list(path.rglob("*"))
+            except OSError:
+                continue
+            for item in items:
                 try:
                     if item.is_file():
                         total += item.stat().st_size
@@ -350,7 +470,11 @@ class TempCleaner:
         for path in self._temp_paths():
             if not path.exists() or not path.is_dir():
                 continue
-            for item in path.iterdir():
+            try:
+                items = list(path.iterdir())
+            except OSError:
+                continue
+            for item in items:
                 try:
                     if item.is_dir():
                         shutil.rmtree(item, ignore_errors=True)
@@ -392,15 +516,28 @@ class ServiceOptimizer:
     def __init__(self) -> None:
         self.last_result: dict[str, Any] = {}
         self.enabled = IS_WINDOWS
+        self.allow_service_trim = False
 
     def trim_safe_services(self) -> dict[str, Any]:
+        if not self.allow_service_trim:
+            self.last_result = {
+                "success": True,
+                "skipped": True,
+                "reason": "safe_mode_service_trim_disabled",
+                "timestamp": time.time(),
+            }
+            return self.last_result
         if not IS_WINDOWS:
             self.last_result = {"success": False, "reason": "windows_only"}
             return self.last_result
 
         stopped = []
         failed = []
+        skipped_protected = []
         for service in sorted(SAFE_SERVICE_TRIM_ON_GAME):
+            if is_protected_network_tunnel(service):
+                skipped_protected.append(service)
+                continue
             try:
                 result = run_quiet(["sc", "stop", service], timeout=8)
                 text = (result.stdout + result.stderr).lower()
@@ -415,6 +552,7 @@ class ServiceOptimizer:
             "success": True,
             "stopped_or_idle": stopped,
             "failed": failed,
+            "skipped_protected": skipped_protected,
             "timestamp": time.time(),
         }
         return self.last_result
@@ -568,12 +706,22 @@ class AutomationEngine:
         self.scheduler = scheduler
         self.path = data_dir() / "automations.json"
         payload = load_json(self.path, {"profiles": DEFAULT_AUTOMATION_PROFILES, "rules": []})
+        payload, self._migrated_unsafe_actions = sanitize_automation_payload(payload)
         self.profiles: list[dict[str, Any]] = payload.get("profiles", DEFAULT_AUTOMATION_PROFILES)
         self.rules: list[dict[str, Any]] = payload.get("rules", [])
         self.last_events: list[dict[str, Any]] = []
         self.media_sessions: dict[str, list[int]] = {}
         self._last_rule_runs: dict[str, float] = {}
         self._save()
+        if self._migrated_unsafe_actions:
+            _record_automation_log(
+                "automation_safety_migration",
+                {
+                    "success": True,
+                    "result": "skipped",
+                    "message": f"{self._migrated_unsafe_actions} otomatik Steam/harici başlatma aksiyonu temizlendi.",
+                },
+            )
 
     def _save(self) -> None:
         save_json(self.path, {"profiles": self.profiles, "rules": self.rules})
@@ -634,10 +782,12 @@ class AutomationEngine:
         if not isinstance(rule, dict):
             raise ValueError("rule must be an object")
         rule_id = str(rule.get("id") or slugify(rule.get("name") or "rule"))
+        priority = max(1, min(int(rule.get("priority", 5) or 5), 10))
         normalized = {
             "id": rule_id,
             "name": str(rule.get("name") or rule_id),
             "enabled": bool(rule.get("enabled", True)),
+            "priority": priority,
             "cooldown_sec": int(rule.get("cooldown_sec", 60)),
             "when": rule.get("when") or {},
             "actions": normalize_actions(rule.get("actions", [])),
@@ -661,10 +811,10 @@ class AutomationEngine:
                     return profile
         return None
 
-    def run_actions(self, profile: dict[str, Any], event: str) -> list[dict[str, Any]]:
+    def run_actions(self, profile: dict[str, Any], event: str, dry_run: bool = False) -> list[dict[str, Any]]:
         results = []
         for action in profile.get(event, []):
-            results.append(self.execute_action(action, profile, event))
+            results.append(self.execute_action(action, profile, event, dry_run=dry_run))
         self.last_events = (results + self.last_events)[:20]
         return results
 
@@ -689,7 +839,7 @@ class AutomationEngine:
                 stopped.append({"pid": pid, "error": type(exc).__name__})
         return {"success": True, "stopped": stopped}
 
-    def execute_action(self, action: dict[str, Any], profile: dict[str, Any], event: str) -> dict[str, Any]:
+    def execute_action(self, action: dict[str, Any], profile: dict[str, Any], event: str, dry_run: bool = False) -> dict[str, Any]:
         kind = action.get("type")
         result = {
             "profile": profile.get("name"),
@@ -697,7 +847,12 @@ class AutomationEngine:
             "type": kind,
             "success": True,
             "timestamp": time.time(),
+            "dry_run": bool(dry_run),
         }
+        if dry_run:
+            result["result"] = "skipped"
+            result["message"] = f"Would {describe_action(action)}"
+            return result
         try:
             if kind == "open_url":
                 url = str(action.get("url") or "")
@@ -747,14 +902,37 @@ class AutomationEngine:
                 message = str(action.get("message") or "Alarm süresi doldu kanka.")
                 task = self.scheduler.schedule("notify", delay_sec=delay_sec, params={"message": message})
                 result["task"] = task
+            elif kind == "start_focus_session":
+                from focus_manager import FocusManager
+
+                payload = {
+                    "work_minutes": action.get("work_minutes", 25),
+                    "break_minutes": action.get("break_minutes", 5),
+                    "cycles": action.get("cycles", 4),
+                    "block_sites": action.get("block_sites", True),
+                }
+                result["focus"] = FocusManager().start(payload)
             elif kind == "launch_lossless_scaling":
+                if event != "manual" and not bool(action.get("allow_automation")):
+                    result["result"] = "skipped"
+                    result["message"] = "Steam/Lossless Scaling otomatik başlatma güvenlik nedeniyle atlandı."
+                    return result
                 webbrowser.open("steam://run/993090")
                 result["message"] = "Lossless Scaling launch requested through Steam"
             elif kind == "run_program":
                 path = str(action.get("path") or "")
                 if not path:
                     raise ValueError("run_program requires path")
-                subprocess.Popen([path], cwd=str(Path(path).parent), creationflags=CREATE_NO_WINDOW)
+                subprocess.Popen(
+                    [path],
+                    cwd=str(Path(path).parent),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    creationflags=CREATE_NO_WINDOW,
+                    startupinfo=hidden_startupinfo(),
+                )
                 result["path"] = path
             elif kind == "set_process_priority":
                 name = str(action.get("name") or "")
@@ -777,7 +955,10 @@ class AutomationEngine:
                     boosted.extend(set_named_process_priority(str(process_name), "high"))
                 result["background_lowered"] = set_background_priorities()
                 result["processes_boosted"] = boosted
-                result["power"] = set_ultimate_performance(None)
+                if bool(action.get("set_power_plan") or action.get("high_performance")):
+                    result["power"] = set_ultimate_performance(None)
+                else:
+                    result["power"] = {"success": True, "skipped": True, "reason": "power_change_requires_explicit_request"}
                 result["message"] = "safe FPS optimization applied"
             elif kind == "restore_balanced":
                 result["power"] = set_power_plan("SCHEME_BALANCED")
@@ -792,26 +973,108 @@ class AutomationEngine:
         except Exception as exc:
             result["success"] = False
             result["error"] = str(exc)
+        _record_automation_log(kind, result)
         return result
 
-    def evaluate_rules(self, context: dict[str, Any]) -> list[dict[str, Any]]:
+    def evaluate_rules(self, context: dict[str, Any], dry_run: bool = False) -> list[dict[str, Any]]:
         fired = []
         now_ts = time.time()
+        matched: list[dict[str, Any]] = []
         for rule in self.rules:
             if not rule.get("enabled", True):
                 continue
             rule_id = str(rule.get("id"))
             cooldown = int(rule.get("cooldown_sec", 60))
-            if now_ts - self._last_rule_runs.get(rule_id, 0) < cooldown:
+            if not dry_run and now_ts - self._last_rule_runs.get(rule_id, 0) < cooldown:
                 continue
             if not condition_matches(rule.get("when") or {}, context):
                 continue
-            self._last_rule_runs[rule_id] = now_ts
+            matched.append(rule)
+        active_effects: dict[tuple[str, str], dict[str, Any]] = {}
+        for index, rule in enumerate(sorted(matched, key=lambda row: (int(row.get("priority", 5)), str(row.get("name") or "")), reverse=True)):
+            if not dry_run:
+                self._last_rule_runs[str(rule.get("id"))] = now_ts
             profile = {"name": rule.get("name")}
-            results = [self.execute_action(action, profile, "rule") for action in rule.get("actions", [])]
+            results = []
+            for action in rule.get("actions", []):
+                conflict = self._conflicting_action(active_effects, action)
+                if conflict:
+                    skipped = {
+                        "profile": profile.get("name"),
+                        "event": "rule",
+                        "type": action.get("type"),
+                        "success": True,
+                        "result": "skipped",
+                        "timestamp": time.time(),
+                        "dry_run": bool(dry_run),
+                        "conflict": conflict,
+                        "message": f"Skipped lower priority action because {conflict.get('winner_rule')} already set {conflict.get('key')}.",
+                    }
+                    _record_automation_log(action.get("type"), skipped)
+                    results.append(skipped)
+                    continue
+                outcome = self.execute_action(action, profile, "rule", dry_run=dry_run)
+                effect_key, effect_value = action_effect(action)
+                if effect_key:
+                    active_effects[effect_key] = {
+                        "value": effect_value,
+                        "winner_rule": rule.get("name") or rule.get("id"),
+                        "priority": int(rule.get("priority", 5)),
+                        "key": "/".join(effect_key),
+                    }
+                results.append(outcome)
+                if not dry_run:
+                    time.sleep(0.3)
             self.last_events = (results + self.last_events)[:20]
             fired.extend(results)
         return fired
+
+    def simulate_rule(self, rule_id: str) -> dict[str, Any]:
+        """Run a rule in dry-run mode without touching the system."""
+        for rule in self.rules:
+            if str(rule.get("id")) == str(rule_id):
+                profile = {"name": rule.get("name")}
+                steps = [self.execute_action(action, profile, "simulate", dry_run=True) for action in rule.get("actions", [])]
+                return {"success": True, "rule": rule, "steps": steps}
+        return {"success": False, "error": "rule_not_found", "id": rule_id}
+
+    def conflict_warnings(self) -> list[dict[str, Any]]:
+        """Return known action conflicts between enabled rules."""
+        warnings: list[dict[str, Any]] = []
+        enabled = [rule for rule in self.rules if rule.get("enabled", True)]
+        for left_index, left in enumerate(enabled):
+            for right in enabled[left_index + 1 :]:
+                if not same_trigger(left.get("when") or {}, right.get("when") or {}):
+                    continue
+                conflicts = []
+                for action_a in left.get("actions", []):
+                    for action_b in right.get("actions", []):
+                        key_a, value_a = action_effect(action_a)
+                        key_b, value_b = action_effect(action_b)
+                        if key_a and key_a == key_b and value_a != value_b:
+                            conflicts.append({
+                                "target": "/".join(key_a),
+                                "left": value_a,
+                                "right": value_b,
+                            })
+                if conflicts:
+                    winner = left if int(left.get("priority", 5)) >= int(right.get("priority", 5)) else right
+                    warnings.append({
+                        "rules": [left.get("name") or left.get("id"), right.get("name") or right.get("id")],
+                        "winner": winner.get("name") or winner.get("id"),
+                        "conflicts": conflicts,
+                    })
+        return warnings
+
+    @staticmethod
+    def _conflicting_action(active_effects: dict[tuple[str, str], dict[str, Any]], action: dict[str, Any]) -> dict[str, Any] | None:
+        key, value = action_effect(action)
+        if not key or key not in active_effects:
+            return None
+        active = active_effects[key]
+        if active.get("value") == value:
+            return None
+        return active
 
 
 class GameOptimizer:
@@ -823,6 +1086,7 @@ class GameOptimizer:
         self.active_processes: dict[str, dict[str, Any]] = {}
         self.last_optimization: dict[str, Any] = {}
         self._previous_power_scheme: str | None = None
+        self._previous_priorities: dict[int, Any] = {}
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -863,6 +1127,12 @@ class GameOptimizer:
         for key in current - previous:
             info = found[key]
             self.automation.run_actions(info["profile"], "on_start")
+            try:
+                from game_session_tracker import default_tracker
+
+                default_tracker().start_session(key, str(info["profile"].get("name") or info["name"]), str(info["name"]))
+            except Exception:
+                pass
 
         for key in previous - current:
             old = self.active_processes.get(key)
@@ -870,6 +1140,16 @@ class GameOptimizer:
                 self.automation.run_actions(old["profile"], "on_stop")
 
         self.active_processes = found
+        try:
+            from game_session_tracker import default_tracker
+
+            default_tracker().sample(
+                set(current),
+                fps_turbo_active=bool(self.last_optimization),
+                guardian_active=True,
+            )
+        except Exception:
+            pass
         return self.status()
 
     def apply_game_mode(self, game_info: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -884,14 +1164,27 @@ class GameOptimizer:
             name = proc.info.get("name") or ""
             if name in target_names:
                 try:
+                    if proc.pid not in self._previous_priorities:
+                        self._previous_priorities[proc.pid] = proc.nice()
                     set_process_priority(proc, "high")
                     high.append(name)
                 except Exception:
                     pass
 
-        lowered = set_background_priorities()
+        lowered = []
+        for proc in psutil.process_iter(["pid", "name"]):
+            name = proc.info.get("name") or ""
+            if name not in BACKGROUND_PRIORITY_TARGETS or is_protected_network_tunnel(name):
+                continue
+            try:
+                if proc.pid not in self._previous_priorities:
+                    self._previous_priorities[proc.pid] = proc.nice()
+                set_process_priority(proc, "below")
+                lowered.append(name)
+            except Exception:
+                continue
         power = set_ultimate_performance(self)
-        services = self.service_optimizer.trim_safe_services() if IS_WINDOWS else {}
+        services = {"success": True, "skipped": True, "reason": "safe_mode_service_trim_disabled"}
         self.last_optimization = {
             "success": True,
             "games_boosted": sorted(set(high)),
@@ -908,7 +1201,18 @@ class GameOptimizer:
         target = self._previous_power_scheme or "SCHEME_BALANCED"
         try:
             run_quiet(["powercfg", "/setactive", target], timeout=8)
-            return {"success": True, "scheme": target}
+            restored = []
+            failed = []
+            for pid, priority in list(self._previous_priorities.items()):
+                try:
+                    proc = psutil.Process(pid)
+                    proc.nice(priority)
+                    restored.append(pid)
+                except Exception:
+                    failed.append(pid)
+            self._previous_priorities.clear()
+            self._previous_power_scheme = None
+            return {"success": True, "scheme": target, "priorities_restored": restored, "priority_restore_failed": failed}
         except Exception as exc:
             return {"success": False, "error": type(exc).__name__}
 
@@ -972,26 +1276,13 @@ class PerformanceTurboManager:
         }
 
         result["steps"].append({"name": "power", "result": set_ultimate_performance(self.game_optimizer)})
-        result["steps"].append({"name": "game_mode_registry", "result": apply_current_user_game_tweaks()})
-        result["steps"].append({"name": "mmcss_registry", "result": apply_machine_gaming_tweaks()})
-
-        lowered = set_background_priorities()
-        result["steps"].append({"name": "background_priority", "result": {"lowered": lowered}})
-
-        service_result = self.service_optimizer.trim_safe_services()
-        result["steps"].append({"name": "services", "result": service_result})
-
-        try:
-            ram_ok = self.ram_manager.force_clean()
-            result["steps"].append({"name": "ram_trim", "result": {"success": ram_ok, **self.ram_manager.last_result}})
-        except Exception as exc:
-            result["warnings"].append(f"ram_trim:{type(exc).__name__}")
-
-        try:
-            freed = self.temp_cleaner.clean_all()
-            result["steps"].append({"name": "temp_clean", "result": {"success": True, "mb_freed": freed}})
-        except Exception as exc:
-            result["warnings"].append(f"temp_clean:{type(exc).__name__}")
+        result["steps"].append({"name": "safe_mode", "result": {
+            "registry_tweaks": False,
+            "service_trim": False,
+            "ram_trim": False,
+            "temp_clean": False,
+            "reason": "gaming_mode_keeps_system_state_reversible",
+        }})
 
         try:
             game_result = self.game_optimizer.apply_game_mode()
@@ -999,7 +1290,7 @@ class PerformanceTurboManager:
         except Exception as exc:
             result["warnings"].append(f"game_boost:{type(exc).__name__}")
 
-        result["estimate"] = estimate_fps_gain(result)
+        result["estimate"] = {"measured": False, "message": "FPS kazancı ölçülmedi; oyun içi ölçüm gerekir."}
         result["duration_ms"] = int((time.time() - started) * 1000)
         self.state["active"] = True
         self.state["last_result"] = result
@@ -1029,8 +1320,17 @@ class SystemGuardian:
         self.state_path = data_dir() / GUARDIAN_STATE_FILE
         payload = load_json(self.state_path, {})
         policy = dict(GUARDIAN_POLICY_DEFAULTS)
-        policy.update(payload.get("policy", {}))
+        payload_policy = payload.get("policy", {}) if isinstance(payload.get("policy"), dict) else {}
+        if int(payload.get("policy_version") or 0) < GUARDIAN_POLICY_VERSION:
+            payload_policy.update({
+                "enabled": False,
+                "always_performance": False,
+                "cpu_guard": False,
+                "learn_usage_patterns": False,
+            })
+        policy.update(payload_policy)
         self.state: dict[str, Any] = {
+            "policy_version": GUARDIAN_POLICY_VERSION,
             "policy": policy,
             "usage": payload.get("usage", {}),
             "events": payload.get("events", [])[:30],
@@ -1072,6 +1372,8 @@ class SystemGuardian:
                 policy[key] = max(10, min(100, int(patch[key])))
             elif key == "cpu_hog_min_percent":
                 policy[key] = max(1, min(95, int(patch[key])))
+            elif key == "memory_hog_min_mb":
+                policy[key] = max(256, min(65536, int(patch[key])))
             else:
                 policy[key] = bool(patch[key])
         self._save(force=True)
@@ -1085,6 +1387,9 @@ class SystemGuardian:
 
         if policy.get("cpu_guard", True):
             self.state["last_cpu_guard"] = self._run_cpu_guard()
+
+        if policy.get("memory_guard", True):
+            self.state["last_memory_guard"] = self._run_memory_guard()
 
         self.state["battery"] = self._battery_health_status(now_ts)
 
@@ -1101,13 +1406,18 @@ class SystemGuardian:
         steps: list[dict[str, Any]] = []
 
         if policy.get("always_performance", True):
-            steps.append({"name": "power", "result": set_ultimate_performance(self)})
+            if guardian_power_plan_allowed(policy, reason):
+                steps.append({"name": "power", "result": set_ultimate_performance(self)})
+            else:
+                steps.append({"name": "power", "result": {"success": True, "skipped": True, "reason": "laptop_scheduled_guard"}})
         if policy.get("lower_background_processes", True):
             steps.append({"name": "background_priority", "result": set_background_priorities()})
         if policy.get("trim_safe_services", True):
             steps.append({"name": "safe_services", "result": self.service_optimizer.trim_safe_services()})
         if policy.get("cpu_guard", True):
             steps.append({"name": "cpu_guard", "result": self._run_cpu_guard()})
+        if policy.get("memory_guard", True):
+            steps.append({"name": "memory_guard", "result": self._run_memory_guard()})
 
         result = {
             "success": True,
@@ -1155,7 +1465,7 @@ class SystemGuardian:
             name = str(item.get("name") or "")
             lowered = name.lower()
             pid = int(item.get("pid") or 0)
-            if not proc or not pid or pid == current_pid or lowered in protected:
+            if not proc or not pid or pid == current_pid or lowered in protected or is_protected_network_tunnel(name):
                 continue
             if lowered in background_names:
                 try:
@@ -1176,6 +1486,53 @@ class SystemGuardian:
                 "CPU yiyen güvenli arka plan işlemleri kısıldı.",
                 {"throttled": result["throttled"], "closed": result["closed"], "system_cpu": result["system_cpu"]},
             )
+        return result
+
+    def _run_memory_guard(self) -> dict[str, Any]:
+        policy = self.state["policy"]
+        min_mb = float(policy.get("memory_hog_min_mb", 1536))
+        current_pid = os.getpid()
+        protected = {name.lower() for name in CPU_GUARD_PROTECTED_NAMES}
+        result: dict[str, Any] = {
+            "success": True,
+            "min_mb": min_mb,
+            "lowered": [],
+            "top_hogs": [],
+            "timestamp": time.time(),
+        }
+        rows: list[dict[str, Any]] = []
+        for proc in psutil.process_iter(["pid", "name", "memory_info"]):
+            try:
+                pid = int(proc.info.get("pid") or 0)
+                name = str(proc.info.get("name") or "")
+                if not pid or pid == current_pid or name.lower() in protected or is_default_game_process(name) or is_protected_network_tunnel(name):
+                    continue
+                rss = getattr(proc.info.get("memory_info"), "rss", 0) or 0
+                memory_mb = rss / (1024 * 1024)
+                if memory_mb < min_mb:
+                    continue
+                rows.append({"pid": pid, "name": name, "memory_mb": round(memory_mb, 1), "process": proc})
+            except Exception:
+                continue
+        rows.sort(key=lambda item: item["memory_mb"], reverse=True)
+        result["top_hogs"] = [{k: v for k, v in item.items() if k != "process"} for item in rows[:8]]
+        if rows and policy.get("memory_hog_power_boost", True):
+            if guardian_power_plan_allowed(policy, "memory_hog"):
+                result["power"] = set_ultimate_performance(self)
+            else:
+                result["power"] = {"success": True, "skipped": True, "reason": "laptop_power_guard"}
+        background_names = {name.lower() for name in BACKGROUND_PRIORITY_TARGETS}
+        for item in rows[:8]:
+            proc = item.get("process")
+            if not proc or str(item.get("name") or "").lower() not in background_names:
+                continue
+            try:
+                set_process_priority(proc, "below")
+                result["lowered"].append({k: v for k, v in item.items() if k != "process"})
+            except Exception:
+                continue
+        if result["lowered"]:
+            self._event("memory_guard", "Yüksek RAM kullanan güvenli süreçlerin önceliği düşürüldü.", {"lowered": result["lowered"]})
         return result
 
     def _learn_usage(self, now_ts: float) -> None:
@@ -1252,6 +1609,7 @@ class SystemGuardian:
         if not force and now_ts - self._last_save < 60:
             return
         self._last_save = now_ts
+        self.state["policy_version"] = GUARDIAN_POLICY_VERSION
         save_json(self.state_path, self.state)
 
     def status(self) -> dict[str, Any]:
@@ -1263,11 +1621,13 @@ class SystemGuardian:
         return {
             "active": bool(self.state["policy"].get("enabled", True)),
             "monitor": "guardian",
+            "policy_version": self.state.get("policy_version", GUARDIAN_POLICY_VERSION),
             "scan_interval_sec": GUARDIAN_SCAN_INTERVAL_SEC,
             "optimize_interval_sec": GUARDIAN_OPTIMIZE_INTERVAL_SEC,
             "policy": self.state.get("policy", {}),
             "last_optimization": self.state.get("last_optimization", {}),
             "last_cpu_guard": self.state.get("last_cpu_guard", {}),
+            "last_memory_guard": self.state.get("last_memory_guard", {}),
             "battery": self.state.get("battery"),
             "usage_top": usage,
             "events": self.state.get("events", [])[:10],
@@ -1470,12 +1830,47 @@ def shell_command_is_dangerous(command: str) -> bool:
     return any(hint in lowered for hint in SHELL_DENY_HINTS)
 
 
+def shell_command_targets_protected_network_tunnel(command: str) -> bool:
+    lowered = f" {str(command or '').lower()} "
+    destructive = (
+        " taskkill",
+        " stop-process",
+        " kill ",
+        " tskill",
+        " sc stop",
+        " net stop",
+        " wmic process",
+    )
+    if not any(token in lowered for token in destructive):
+        return False
+    compact = re.sub(r"[\s_.\\/:\"'-]+", "", lowered)
+    return any(hint in compact for hint in NETWORK_TUNNEL_NAME_HINTS)
+
+
+def shell_command_prefers_cmd(command: str) -> bool:
+    """Detect common cmd.exe syntax that PowerShell aliases parse incorrectly."""
+    if not IS_WINDOWS:
+        return False
+    text = str(command or "").strip()
+    if re.match(r'^start\s+(?:""|\'\')\s+', text, re.IGNORECASE):
+        return True
+    if re.match(r"^start\s+/(min|max|b|wait)\b", text, re.IGNORECASE):
+        return True
+    return False
+
+
 def run_shell_command(command: str, shell: str = "powershell", timeout: int = 30, allow_dangerous: bool = False) -> dict[str, Any]:
     command = str(command or "").strip()
     if not command:
         raise ValueError("command is required")
     if len(command) > 3000:
         raise ValueError("command is too long")
+    if shell_command_targets_protected_network_tunnel(command):
+        return {
+            "success": False,
+            "blocked": True,
+            "reason": "network_tunnel_protected",
+        }
     if shell_command_is_dangerous(command) and not allow_dangerous:
         return {
             "success": False,
@@ -1483,12 +1878,17 @@ def run_shell_command(command: str, shell: str = "powershell", timeout: int = 30
             "reason": "dangerous_command_requires_explicit_allow",
         }
 
-    shell = (shell or "powershell").strip().lower()
+    requested_shell = (shell or "powershell").strip().lower()
+    auto_routed = False
+    shell = requested_shell
+    if shell not in {"cmd", "cmd.exe"} and shell_command_prefers_cmd(command):
+        shell = "cmd"
+        auto_routed = True
     if shell in {"cmd", "cmd.exe"}:
         args = ["cmd", "/d", "/s", "/c", command]
         shell_name = "cmd"
     else:
-        args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command]
+        args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", command]
         shell_name = "powershell"
 
     started = time.time()
@@ -1501,10 +1901,13 @@ def run_shell_command(command: str, shell: str = "powershell", timeout: int = 30
             errors="replace",
             timeout=max(1, min(int(timeout or 30), 120)),
             creationflags=CREATE_NO_WINDOW,
+            startupinfo=hidden_startupinfo(),
         )
         return {
             "success": result.returncode == 0,
             "shell": shell_name,
+            "requested_shell": requested_shell,
+            "auto_routed": auto_routed,
             "code": result.returncode,
             "stdout": result.stdout[-4000:],
             "stderr": result.stderr[-4000:],
@@ -1711,8 +2114,13 @@ def set_named_process_priority(name: str, level: str) -> list[dict[str, Any]]:
     changed = []
     if not name:
         return changed
+    if str(level or "").lower() in {"below", "low"} and is_protected_network_tunnel(name):
+        return [{"name": name, "level": level, "skipped": True, "protected": True, "reason": "network_tunnel_protected"}]
     for proc in psutil.process_iter(["pid", "name"]):
         if (proc.info.get("name") or "").lower() != name.lower():
+            continue
+        if str(level or "").lower() in {"below", "low"} and is_protected_network_tunnel(proc.info.get("name")):
+            changed.append({"pid": proc.info.get("pid"), "name": proc.info.get("name"), "level": level, "skipped": True, "protected": True, "reason": "network_tunnel_protected"})
             continue
         try:
             set_process_priority(proc, level)
@@ -1726,8 +2134,13 @@ def kill_named_process(name: str) -> list[dict[str, Any]]:
     killed = []
     if not name:
         return killed
+    if is_protected_network_tunnel(name):
+        return [{"name": name, "skipped": True, "protected": True, "reason": "network_tunnel_protected"}]
     for proc in psutil.process_iter(["pid", "name"]):
         if (proc.info.get("name") or "").lower() != name.lower():
+            continue
+        if is_protected_network_tunnel(proc.info.get("name")):
+            killed.append({"pid": proc.info.get("pid"), "name": proc.info.get("name"), "skipped": True, "protected": True, "reason": "network_tunnel_protected"})
             continue
         try:
             proc.terminate()
@@ -1768,6 +2181,15 @@ def service_control(service: str, action: str) -> dict[str, Any]:
         return {"success": False, "error": "service_required"}
     if action not in {"start", "stop"}:
         return {"success": False, "error": "invalid_action"}
+    if action == "stop" and is_protected_network_tunnel(service):
+        return {
+            "success": True,
+            "service": service,
+            "action": action,
+            "skipped": True,
+            "protected": True,
+            "reason": "network_tunnel_protected",
+        }
     try:
         result = run_quiet(["sc", action, service], timeout=10)
         return {
@@ -1913,10 +2335,12 @@ def set_autostart(enabled: bool, command: str = "") -> dict[str, Any]:
 def build_automation_context(game_status: dict[str, Any] | None = None) -> dict[str, Any]:
     mem = psutil.virtual_memory()
     status = game_status or {}
+    now = time.localtime()
     active_processes = {p.info.get("name", "").lower() for p in psutil.process_iter(["name"]) if p.info.get("name")}
     return {
         "ram_percent": mem.percent,
         "cpu_percent": psutil.cpu_percent(interval=None),
+        "time": {"hour": now.tm_hour, "minute": now.tm_min, "weekday": now.tm_wday},
         "game": {
             "active": bool(status.get("game_active")),
             "active_games": status.get("active_games", []),
@@ -1943,6 +2367,11 @@ def condition_matches(condition: dict[str, Any], context: dict[str, Any]) -> boo
         return bool(context.get("game", {}).get("active"))
     if kind == "automation_active":
         return bool(context.get("automation", {}).get("active"))
+    if kind == "time_at":
+        current = context.get("time") or {}
+        return int(current.get("hour", -1)) == int(condition.get("hour", -2)) and int(current.get("minute", -1)) == int(condition.get("minute", -2))
+    if kind == "mobile_event":
+        return str(context.get("mobile_event") or "") == str(condition.get("event") or "")
     return False
 
 
@@ -1956,6 +2385,21 @@ def endpoint_to_text(endpoint: Any) -> str:
             return f"{endpoint[0]}:{endpoint[1]}"
         except Exception:
             return str(endpoint)
+
+
+def _compact_process_key(name: Any) -> str:
+    raw = os.path.basename(str(name or "").strip().replace("\\", "/")).lower()
+    if raw.endswith(".exe"):
+        raw = raw[:-4]
+    return re.sub(r"[\s_.-]+", "", raw)
+
+
+def is_protected_network_tunnel(name: Any) -> bool:
+    compact = _compact_process_key(name)
+    if not compact:
+        return False
+    normalized = os.path.basename(str(name or "").strip().replace("\\", "/")).lower()
+    return normalized in NETWORK_TUNNEL_PROCESS_NAMES or any(hint in compact for hint in NETWORK_TUNNEL_NAME_HINTS)
 
 
 def set_process_priority(proc: psutil.Process, level: str) -> None:
@@ -1975,7 +2419,7 @@ def set_background_priorities() -> list[str]:
         return lowered
     for proc in psutil.process_iter(["pid", "name"]):
         name = proc.info.get("name") or ""
-        if name not in BACKGROUND_PRIORITY_TARGETS:
+        if name not in BACKGROUND_PRIORITY_TARGETS or is_protected_network_tunnel(name):
             continue
         try:
             set_process_priority(proc, "below")
@@ -1994,6 +2438,16 @@ def active_power_scheme_guid() -> str | None:
         return match.group(1) if match else None
     except Exception:
         return None
+
+
+def guardian_power_plan_allowed(policy: dict[str, Any], reason: str = "scheduled") -> bool:
+    if not IS_WINDOWS:
+        return False
+    if not policy.get("laptop_power_only_on_game", True):
+        return True
+    if battery_snapshot() is None:
+        return True
+    return str(reason or "").lower() in {"manual", "full_capacity", "game", "memory_hog", "user", "explicit"}
 
 
 def set_high_performance(owner: Any | None = None) -> dict[str, Any]:
@@ -2081,6 +2535,115 @@ def normalize_actions(actions: Any) -> list[dict[str, Any]]:
     return normalized
 
 
+def sanitize_automation_payload(payload: Any) -> tuple[dict[str, Any], int]:
+    """Remove unsafe external app launches from persisted automatic automations."""
+    if not isinstance(payload, dict):
+        payload = {"profiles": DEFAULT_AUTOMATION_PROFILES, "rules": []}
+
+    removed = 0
+    default_process_names = {
+        str(profile.get("id")): list(profile.get("process_names") or [])
+        for profile in DEFAULT_AUTOMATION_PROFILES
+        if isinstance(profile, dict) and profile.get("id")
+    }
+
+    def clean_actions(actions: Any) -> list[dict[str, Any]]:
+        nonlocal removed
+        cleaned: list[dict[str, Any]] = []
+        for action in normalize_actions(actions):
+            kind = str(action.get("type") or "")
+            if kind in AUTOMATION_BLOCKED_EXTERNAL_ACTIONS and not bool(action.get("allow_automation")):
+                removed += 1
+                continue
+            cleaned.append(action)
+        return cleaned
+
+    profiles = payload.get("profiles")
+    if not isinstance(profiles, list):
+        profiles = DEFAULT_AUTOMATION_PROFILES
+    safe_profiles: list[dict[str, Any]] = []
+    for profile in profiles:
+        if not isinstance(profile, dict):
+            continue
+        profile = dict(profile)
+        if str(profile.get("id") or "") in default_process_names:
+            profile["process_names"] = default_process_names[str(profile.get("id"))]
+        profile["on_start"] = clean_actions(profile.get("on_start", []))
+        profile["on_stop"] = clean_actions(profile.get("on_stop", []))
+        safe_profiles.append(profile)
+
+    rules = payload.get("rules")
+    if not isinstance(rules, list):
+        rules = []
+    safe_rules: list[dict[str, Any]] = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        rule = dict(rule)
+        rule["actions"] = clean_actions(rule.get("actions", []))
+        if not rule["actions"]:
+            rule["enabled"] = False
+            rule["actions"] = [{"type": "notify", "message": "Güvensiz otomatik harici başlatma temizlendi."}]
+        safe_rules.append(rule)
+
+    return {"profiles": safe_profiles, "rules": safe_rules}, removed
+
+
+def action_effect(action: dict[str, Any]) -> tuple[tuple[str, str] | None, str]:
+    """Return a comparable side-effect key and value for conflict checks."""
+    kind = str(action.get("type") or "")
+    if kind == "optimize_game_mode":
+        return ("power", "plan"), "high_performance"
+    if kind == "restore_balanced":
+        return ("power", "plan"), "balanced"
+    if kind == "set_power_plan":
+        return ("power", "plan"), str(action.get("plan") or action.get("scheme") or "")
+    if kind in {"start_service", "stop_service"}:
+        return ("service", str(action.get("service") or "").lower()), "start" if kind == "start_service" else "stop"
+    if kind == "set_process_priority":
+        return ("process_priority", str(action.get("name") or "").lower()), str(action.get("level") or "below")
+    return None, ""
+
+
+def same_trigger(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    """Return whether two automation rules can fire from the same trigger."""
+    return json.dumps(left or {}, sort_keys=True, ensure_ascii=False) == json.dumps(right or {}, sort_keys=True, ensure_ascii=False)
+
+
+def describe_action(action: dict[str, Any]) -> str:
+    """Create a concise dry-run description for an automation action."""
+    kind = str(action.get("type") or "action")
+    if kind == "open_music":
+        return f"open {action.get('provider', 'youtube')} music for '{action.get('query', '')}'"
+    if kind == "open_url":
+        return f"open URL {action.get('url', '')}"
+    if kind == "set_alarm":
+        return f"set an alarm after {action.get('minutes') or action.get('delay_sec')} minutes/seconds"
+    if kind == "set_process_priority":
+        return f"set {action.get('name', '')} priority to {action.get('level', 'below')}"
+    if kind in {"start_service", "stop_service"}:
+        return f"{kind.replace('_', ' ')} {action.get('service', '')}"
+    if kind == "kill_process":
+        return f"kill process {action.get('name', '')}"
+    if kind == "run_program":
+        return f"run program {action.get('path', '')}"
+    return kind.replace("_", " ")
+
+
+def _record_automation_log(kind: Any, result: dict[str, Any]) -> None:
+    """Best-effort bridge from automation execution to the visual action log."""
+    try:
+        from jarwis_services import ActionLog, NotificationCenter
+
+        status = "skipped" if result.get("result") == "skipped" else ("success" if result.get("success") else "fail")
+        message = str(result.get("message") or result.get("error") or describe_action({"type": kind}))
+        ActionLog().add("automation", message, status, "automation")
+        if status == "success" and not result.get("dry_run") and str(kind or "") in AUTOMATION_NOTIFICATION_ACTIONS:
+            NotificationCenter().push(message, "automation", {"type": str(kind or "")})
+    except Exception:
+        pass
+
+
 def build_music_url(provider: str, query: str, low_bandwidth: bool = False, base_url: str = "") -> str:
     provider = (provider or "youtube").strip().lower()
     if provider not in MUSIC_PROVIDERS:
@@ -2138,6 +2701,7 @@ def open_url_background(url: str) -> dict[str, Any]:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     creationflags=CREATE_NO_WINDOW,
+                    startupinfo=hidden_startupinfo(),
                 )
                 return {"success": True, "mode": "background-browser", "browser": browser.name, "pid": proc.pid, "url": url}
             except Exception:
@@ -2174,11 +2738,14 @@ def automation_capabilities() -> dict[str, Any]:
             "cpu_above",
             "game_active",
             "automation_active",
+            "time_at",
+            "mobile_event",
         ],
         "actions": [
             {"type": "open_music", "params": ["provider", "query", "low_bandwidth", "background", "stop_on_exit"]},
             {"type": "stop_music", "params": []},
             {"type": "set_alarm", "params": ["minutes", "delay_sec", "message"]},
+            {"type": "start_focus_session", "params": ["work_minutes", "break_minutes", "cycles", "block_sites"]},
             {"type": "schedule_action", "params": ["action", "delay_sec", "run_at", "params"]},
             {"type": "open_url", "params": ["url"]},
             {"type": "run_program", "params": ["path"]},
@@ -2188,7 +2755,6 @@ def automation_capabilities() -> dict[str, Any]:
             {"type": "start_service", "params": ["service"]},
             {"type": "optimize_game_mode", "params": []},
             {"type": "restore_balanced", "params": []},
-            {"type": "launch_lossless_scaling", "params": []},
             {"type": "notify", "params": ["message"]},
         ],
         "scheduled_actions": [
@@ -2202,4 +2768,6 @@ def automation_capabilities() -> dict[str, Any]:
             "notify",
             "cancel_shutdown",
         ],
+        "rule_priority": {"min": 1, "max": 10, "default": 5},
+        "dry_run_supported": True,
     }

@@ -22,21 +22,26 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-copy /Y index.html index.css app.js hologram_globe.webm hologram_globe.mp4 "dist_portable\JarwisOmega\_internal\" >nul
+copy /Y index.html index.css app.js mobile.html mobile.css mobile.js automation_templates.json hologram_globe.webm hologram_globe.mp4 hologram_globe_mini.gif "dist_portable\JarwisOmega\_internal\" >nul
 python scripts\smoke_test.py --require-build
 if errorlevel 1 (
   echo [HATA] Smoke test basarisiz. Paket yayinlanmadi.
   pause
   exit /b 1
 )
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package_portable.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_installer.ps1
 if errorlevel 1 (
-  echo [HATA] Portable ZIP olusturulamadi.
+  echo [HATA] Installer EXE olusturulamadi.
+  pause
+  exit /b 1
+)
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$root=(Resolve-Path '.').Path; foreach($name in 'build_portable','dist_portable','build_installer_payload','build_installer_bootstrap','build_installer.sed'){ $p=Join-Path $root $name; if(Test-Path -LiteralPath $p){ Remove-Item -LiteralPath $p -Recurse -Force } }"
+if errorlevel 1 (
+  echo [HATA] Gecici build dosyalari temizlenemedi.
   pause
   exit /b 1
 )
 echo.
-echo [OK] Yeni exe: dist_portable\JarwisOmega\JarwisOmega.exe
-echo [OK] Python gerektirmeyen portable klasor: dist_portable\JarwisOmega
-echo [OK] Dagitim ZIP'i: release\JarwisOmega_Portable.zip
+echo [OK] Tek dosya installer: release\JarwisOmega_Setup.exe
+echo [OK] Gecici build klasorleri temizlendi. Kullaniciya sadece bu EXE verilir.
 pause

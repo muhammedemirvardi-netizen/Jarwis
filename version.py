@@ -1,10 +1,10 @@
-"""Central version metadata for JARWIS OMEGA."""
+"""Central version metadata for JARWIS."""
 
-APP_NAME = "JARWIS OMEGA"
-APP_VERSION = "7.0.1"
-APP_CODENAME = "Foundation"
+APP_NAME = "JARWIS"
+APP_VERSION = "1.0"
+APP_CODENAME = "Release"
 APP_CHANNEL = "standalone"
-API_VERSION = "7.0"
+API_VERSION = "1.0"
 
 
 def version_payload() -> dict:

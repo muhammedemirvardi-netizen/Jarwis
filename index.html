@@ -3,8 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="JARWIS OMEGA v7.0.1 — Cybernetic AI Assistant" />
-  <title>JARWIS OMEGA v7.0.1</title>
+  <meta name="description" content="JARWIS v1.0 — Akıllı Masaüstü Yapay Zeka Asistanı" />
+  <title>JARWIS v1.0</title>
+  <link rel="icon" href="jarwis_logo.ico" sizes="any" />
+  <link rel="icon" href="jarwis_logo.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -26,11 +28,11 @@
   <aside id="sidebar" class="sidebar">
     <div class="sidebar__brand">
       <div class="brand-mark">
-        <span class="brand-mark__core"></span>
+        <img class="brand-logo" src="jarwis_logo.svg" alt="" aria-hidden="true" />
       </div>
       <div class="brand-text">
         <span class="brand-name">JARWIS</span>
-        <span class="brand-ver">OMEGA · v7.0.1</span>
+        <span class="brand-ver">v1.0</span>
       </div>
     </div>
 
@@ -81,7 +83,13 @@
       <div class="telemetry-row telemetry-row--plain">
         <span>Turbo</span><span id="tel-turbo-val" class="telemetry-val">—</span>
       </div>
+      <button type="button" class="automation-mini-btn telemetry-action" onclick="diagnoseSlowness()">Tanıla</button>
     </div>
+
+    <button id="btn-activity-log" class="btn-config" type="button" onclick="openActivityLogPanel()">
+      <span>▦</span>
+      Etkinlik Günlüğü
+    </button>
 
     <button id="btn-config" class="btn-config" type="button" onclick="toggleConfig()">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
@@ -99,14 +107,22 @@
         </button>
         <div>
           <p id="topbar-title" class="topbar__title">Genel Sohbet</p>
-          <p class="topbar__sub">Yerel çekirdek · Cybernetic Core</p>
+          <p class="topbar__sub">Yerel çekirdek · Siber çekirdek</p>
         </div>
       </div>
       <div class="topbar__right">
+        <button id="btn-focus-panel" class="topbar-icon-btn" type="button" title="Odak Modu" onclick="openFocusPanel()">◎</button>
+        <button id="btn-clipboard-panel" class="topbar-icon-btn" type="button" title="Pano" onclick="openClipboardPanel()">▣</button>
+        <button id="btn-usage-panel" class="topbar-icon-btn" type="button" title="Zamanım" onclick="openUsagePanel()">◷</button>
+        <button id="btn-theme-toggle" class="topbar-icon-btn" type="button" title="Tema değiştir" onclick="toggleTheme()">☾</button>
+        <button id="btn-notifications" class="topbar-icon-btn notification-btn" type="button" title="Bildirimler" onclick="toggleNotifications()">
+          🔔
+          <span id="notification-badge" class="notification-badge" style="display:none">0</span>
+        </button>
         <span id="model-badge" class="model-badge">JARWIS AI</span>
         <div id="link-status" class="link-indicator link-indicator--offline">
           <span class="link-dot"></span>
-          <span id="link-label">Offline</span>
+          <span id="link-label">Çevrimdışı</span>
         </div>
       </div>
     </header>
@@ -141,12 +157,13 @@
         <div id="chat-container" class="chat-container">
 
           <div id="welcome-panel" class="welcome-panel">
-            <h1 class="welcome-title">JARWIS OMEGA</h1>
+            <h1 class="welcome-title">JARWIS</h1>
             <p class="welcome-sub">Merhaba kanka — sistem köprüsü aktif. Ne yapmamı istersin?</p>
             <div class="welcome-chips">
               <button type="button" class="chip" onclick="quickAction('RAM\'i temizle ve belleği optimize et')">⚡ RAM Temizle</button>
               <button type="button" class="chip" onclick="quickAction('Temp dosyalarını temizle')">🧹 Temp Temizle</button>
               <button type="button" class="chip" onclick="localAction('performance','turbo_on',{level:'aggressive'})">🎮 FPS Turbo</button>
+              <button type="button" class="chip" onclick="quickAction('Ekrana bak ve bu ekranda ne yapmam gerektiğini uygula')">👁 Ekrana Bak</button>
               <button type="button" class="chip" onclick="localAction('game','launch_framegen')">🪄 Frame Gen</button>
               <button type="button" class="chip" onclick="quickAction('Bağlantılarımı ve güvenliği analiz et')">🛡️ Güvenlik</button>
             </div>
@@ -157,10 +174,24 @@
     </section>
 
     <footer class="input-footer">
+      <div id="voice-capture" class="voice-capture" hidden>
+        <div class="voice-capture__meter" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="voice-capture__copy">
+          <strong id="voice-capture-title">Dinliyorum</strong>
+          <span id="voice-capture-draft">Konuş kanka...</span>
+        </div>
+        <div id="voice-capture-mood" class="voice-capture__mood">Nötr</div>
+        <button class="btn-icon voice-capture__stop" type="button" title="Durdur" onclick="stopVoiceInput()">✕</button>
+      </div>
       <div class="input-bar-wrap">
+        <button id="btn-prompt-picker" class="btn-icon" type="button" title="İstem Kütüphanesi" onclick="openPromptPicker()">⚡</button>
+        <button id="btn-screen-pilot" class="btn-icon" type="button" title="Ekrana bak ve yönet" onclick="startScreenPilotFromInput()">👁</button>
         <button id="btn-voice" class="btn-icon" type="button" title="Sesle konuş" onclick="toggleVoice()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></svg>
         </button>
+        <button id="btn-gemini-live" class="btn-icon btn-gemini-live" type="button" title="Gemini Live &amp; Ekran İzleme modunu başlat" aria-pressed="false" onclick="toggleGeminiLiveMode()">🔴 Live · Ekran</button>
         <div class="input-field-wrap">
           <textarea
             id="chat-input"
@@ -175,6 +206,7 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
         </button>
         <button id="btn-cancel" class="btn-cancel btn-icon" type="button" style="display:none" title="İptal" onclick="cancelGeneration()">⏹</button>
+        <button id="btn-scratch" class="btn-icon" type="button" title="Hızlı Not" onclick="openScratchPad()">✎</button>
       </div>
       <p class="input-hint"><kbd>Enter</kbd> gönder · <kbd>Shift</kbd>+<kbd>Enter</kbd> yeni satır</p>
     </footer>
@@ -188,12 +220,26 @@
   <header class="config-drawer__header">
     <div>
       <h2 class="config-drawer__title">API Yapılandırması</h2>
-      <p class="config-drawer__sub">Sağlayıcı ve model ayarları</p>
+      <p class="config-drawer__sub">Bulut API anahtarı veya yerel model bağlantısı</p>
     </div>
     <button class="btn-icon" type="button" onclick="toggleConfig()" aria-label="Kapat">✕</button>
   </header>
+  <nav class="config-tabs" aria-label="Ayar bölümleri">
+    <button type="button" class="config-tab is-active" data-config-tab="core" onclick="setConfigTab('core')">AI</button>
+    <button type="button" class="config-tab" data-config-tab="voice" onclick="setConfigTab('voice')">Ses</button>
+    <button type="button" class="config-tab" data-config-tab="system" onclick="setConfigTab('system')">Sistem</button>
+    <button type="button" class="config-tab" data-config-tab="automation" onclick="setConfigTab('automation')">Otomasyon</button>
+    <button type="button" class="config-tab" data-config-tab="advanced" onclick="setConfigTab('advanced')">Gelişmiş</button>
+    <button type="button" class="config-tab" data-config-tab="logs" onclick="setConfigTab('logs')">Log</button>
+  </nav>
 
   <div class="config-body">
+    <div class="config-group">
+      <label class="config-label" for="cfg-language">Dil</label>
+      <select id="cfg-language" class="config-select" onchange="changeLanguageFromUi()"></select>
+      <div class="security-note">Arayüz dili anında değişir ve bu PC profiline kaydedilir. Eksik paketler API anahtarınla yerel çekirdekte hazırlanır.</div>
+    </div>
+
     <div class="config-group">
       <label class="config-label" for="cfg-provider">AI Sağlayıcı</label>
       <select id="cfg-provider" class="config-select" onchange="onProviderChange()">
@@ -212,50 +258,133 @@
         <option value="sambanova">SambaNova</option>
         <option value="novita">Novita AI</option>
         <option value="nvidia">NVIDIA NIM</option>
-        <option value="custom">Custom OpenAI-Compatible</option>
+        <option value="custom">Özel OpenAI uyumlu</option>
+        <option value="local">Yerel model</option>
       </select>
     </div>
 
-    <div class="config-group">
+    <div id="cfg-model-group" class="config-group">
       <label class="config-label" for="cfg-model">Model</label>
       <select id="cfg-model" class="config-select"></select>
+      <div class="security-note">Akıllı Gemini modu görev tipine göre modeli seçer. Manuel Gemini seçeneklerinde seçtiğin model öncelikli kullanılır, hata/limit durumunda fallback devam eder.</div>
     </div>
 
-    <div class="config-group">
+    <div id="cfg-custom-model-group" class="config-group">
       <label class="config-label" for="cfg-custom-model">Özel Model ID</label>
       <input id="cfg-custom-model" class="config-input" type="text" placeholder="Listede yoksa model adını yaz" autocomplete="off" />
     </div>
 
-    <div class="config-group">
+    <div id="cfg-api-key-group" class="config-group">
       <label class="config-label" for="cfg-api-key">API Anahtarı</label>
       <div class="api-key-wrap">
         <input id="cfg-api-key" class="config-input" type="password" placeholder="AIza... veya sk-..." autocomplete="off" />
         <button class="btn-icon" type="button" onclick="toggleKeyVisibility()" title="Göster/Gizle">👁</button>
       </div>
+      <div class="security-note" data-i18n="security.api_keys_encrypted">API anahtarların yerel olarak ve şifreli saklanır. Seçtiğin yapay zeka sağlayıcısı dışında hiçbir sunucuya gönderilmez.</div>
     </div>
 
-    <div class="config-group">
-      <label class="config-label" for="cfg-api-base">OpenAI Compatible Base URL</label>
+    <div class="config-group mobile-pair-panel">
+      <label class="config-label">Telefon Eşleştirme</label>
+      <div class="mobile-pair-summary">Telefon QR'ı okuttuğunda PC URL, PIN, model ve kayıtlı API anahtarı otomatik aktarılır.</div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="startMobilePairing('mobile-pairing-output')">PIN / QR üret</button>
+        <button type="button" class="automation-mini-btn" onclick="loadMobileDevices('mobile-pairing-output')">Cihazlar</button>
+        <button type="button" class="automation-mini-btn" onclick="forceChatSync('mobile-pairing-output')">Sohbeti senkronla</button>
+      </div>
+      <div id="mobile-pairing-output" class="control-center-output">Henüz PIN üretilmedi.</div>
+    </div>
+
+    <div class="config-group mobile-pair-panel" id="telegram-remote-panel">
+      <label class="config-label">Telegram Uzaktan Erişim</label>
+      <div class="mobile-pair-summary">@BotFather'dan aldığın Bot Token'ı girip aktifleştir; ardından Eşleştirme Kodu üretip Telegram'dan botuna <code>/pair KOD</code> yaz.</div>
+      <div class="api-key-wrap" style="margin-bottom:8px;">
+        <input id="tg-bot-token" class="config-input" type="password" placeholder="123456789:ABCdef... (BotFather Token)" autocomplete="off" />
+      </div>
+      <label class="toggle-line">
+        <input id="tg-enabled" type="checkbox" />
+        <span>Telegram Botunu Aktifleştir (arka planda dinle)</span>
+      </label>
+      <label class="toggle-line">
+        <input id="tg-notify-startup" type="checkbox" />
+        <span>JARWIS açıldığında Telegram'dan bildirim gönder</span>
+      </label>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="saveTelegramConfig()">Kaydet &amp; Başlat</button>
+        <button type="button" class="automation-mini-btn" onclick="generateTelegramPairCode()">Eşleştirme Kodu Üret</button>
+        <button type="button" class="automation-mini-btn" onclick="loadTelegramStatus()">Durum Yenile</button>
+      </div>
+      <div id="telegram-status-output" class="control-center-output">Telegram durumu yükleniyor...</div>
+    </div>
+
+    <div id="cfg-api-base-group" class="config-group">
+      <label class="config-label" for="cfg-api-base">OpenAI uyumlu temel URL</label>
       <input id="cfg-api-base" class="config-input" type="url" placeholder="https://api.provider.com/v1" autocomplete="off" />
+      <div id="cfg-api-base-note" class="security-note">OpenAI uyumlu API adresi.</div>
     </div>
 
     <input id="cfg-link-url" type="hidden" value="http://127.0.0.1:8888" />
 
     <div class="config-group">
-      <label class="config-label" for="cfg-system-prompt">Sistem Prompt</label>
+      <label class="config-label" for="cfg-system-prompt">Sistem yönergesi</label>
       <textarea id="cfg-system-prompt" class="config-textarea" rows="5" placeholder="JARWIS kişiliği..."></textarea>
-      <button type="button" class="btn-load-prompt" onclick="loadDefaultPrompt()">Varsayılan prompt'u yükle</button>
+      <button type="button" class="btn-load-prompt" onclick="loadDefaultPrompt()">Varsayılan yönergeyi yükle</button>
+    </div>
+
+    <div class="config-group system-tools-panel">
+      <label class="config-label">Sistem Araçları</label>
+      <label class="toggle-line">
+        <input id="cfg-owner-mode" type="checkbox" onchange="toggleOwnerModeFromUi()" />
+        <span>Sahip Modu: onaysız direkt yönetim</span>
+      </label>
+      <label class="toggle-line">
+        <input id="cfg-confirm-actions" type="checkbox" onchange="toggleOwnerModeFromUi()" />
+        <span>Sahip Modu kapalıyken yüksek risk onayı iste</span>
+      </label>
+      <label class="toggle-line">
+        <input id="cfg-developer-mode" type="checkbox" onchange="toggleOwnerModeFromUi()" />
+        <span>Geliştirici/test araçlarını göster</span>
+      </label>
+      <div id="owner-mode-status" class="security-note">Sahip Modu durumu okunuyor.</div>
+      <input id="cfg-update-url" class="config-input" type="url" placeholder="Güncelleme manifest URL'si" autocomplete="off" />
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="checkForUpdates(true)">Güncelleme kontrol et</button>
+        <button type="button" class="automation-mini-btn" onclick="loadBackupStatus()">Yedek durumu</button>
+      </div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="exportBackup()">Yedek oluştur</button>
+        <button type="button" class="automation-mini-btn" onclick="selectBackupImport()">Yedekten geri yükle</button>
+      </div>
+      <input id="backup-import-file" type="file" accept=".zip,application/zip" style="display:none" onchange="importBackupFile(this.files && this.files[0])" />
+      <div id="backup-status" class="control-center-output">Yedek durumu okunmadı.</div>
+    </div>
+
+    <div class="config-group stt-panel">
+      <label class="config-label" for="cfg-gemini-voice">Jarwis Ses Seçimi</label>
+      <div class="security-note">Canlı sesli mod ve sesli yanıtlarda kullanılacak sabit sesi seç (değişim Live yeniden başlatılınca uygulanır).</div>
+      <div class="automation-row" style="margin-top:8px;">
+        <select id="cfg-gemini-voice" class="config-select" onchange="saveGeminiVoiceSetting()">
+          <option value="Kore">Kore — Kadın (Net, Doğal)</option>
+          <option value="Aoede">Aoede — Kadın (Sıcak, Yumuşak)</option>
+          <option value="Zephyr">Zephyr — Kadın (Enerjik)</option>
+          <option value="Leda">Leda — Kadın (Sakin)</option>
+          <option value="Charon">Charon — Erkek (Derin, Tok)</option>
+          <option value="Orus">Orus — Erkek (Net, Profesyonel)</option>
+          <option value="Fenrir">Fenrir — Erkek (Güçlü)</option>
+          <option value="Puck">Puck — Erkek (Dinamik)</option>
+        </select>
+      </div>
     </div>
 
     <div class="config-group stt-panel">
       <label class="config-label">Yerel Ses Tanıma</label>
+      <div class="security-note" data-i18n="stt.offline_notice">Konuşma tanıma tamamen cihazında ve çevrimdışı çalışır. Ses hiçbir sunucuya gönderilmez.</div>
       <div class="stt-status-grid">
         <div class="stt-indicator">
           <span class="stt-indicator__label">GPU</span>
           <strong id="stt-gpu-indicator">Taranıyor</strong>
         </div>
         <div class="stt-indicator">
-          <span class="stt-indicator__label">Fallback</span>
+          <span class="stt-indicator__label">Yedek</span>
           <strong id="stt-cpu-fallback">CPU hazır</strong>
         </div>
         <div class="stt-indicator">
@@ -263,14 +392,18 @@
           <strong id="stt-runtime-status">Beklemede</strong>
         </div>
       </div>
+      <div id="stt-offline-card" class="stt-offline-card">
+        <strong>Çevrimdışı STT</strong>
+        <span>Model durumu okunuyor...</span>
+      </div>
       <div id="stt-recommendation" class="stt-recommendation">Donanım analizi bekleniyor.</div>
-      <button type="button" class="btn-load-prompt" onclick="applyRecommendedStt()">Bu PC için önerileni kullan</button>
+      <div class="security-note">JARWIS önerilen modeli otomatik seçer ve eksikse arka planda kurulum kuyruğuna alır.</div>
       <div class="automation-row">
-        <select id="stt-active-model" class="config-select"></select>
+        <select id="stt-active-model" class="config-select" style="display:none"></select>
         <select id="stt-mode" class="config-select" onchange="saveSttSettings(false)">
-          <option value="low_latency">Low Latency</option>
-          <option value="balanced">Balanced</option>
-          <option value="high_accuracy">High Accuracy</option>
+          <option value="low_latency">Düşük gecikme</option>
+          <option value="balanced">Dengeli</option>
+          <option value="high_accuracy">Yüksek doğruluk</option>
         </select>
       </div>
       <div class="automation-row">
@@ -279,7 +412,6 @@
       </div>
       <div id="stt-performance" class="stt-performance">Tahmini performans hazırlanıyor.</div>
       <div class="automation-row">
-        <button type="button" class="automation-mini-btn" onclick="saveSttSettings(true)">STT kaydet</button>
         <button type="button" class="automation-mini-btn" onclick="loadSttRuntime()">Modeli yükle</button>
         <button type="button" class="automation-mini-btn" onclick="startSttRealtime()">Canlı başlat</button>
         <button type="button" class="automation-mini-btn" onclick="stopSttRealtime()">Durdur</button>
@@ -288,7 +420,153 @@
       <div id="stt-download-list" class="stt-download-list"></div>
     </div>
 
-    <div class="config-group">
+    <div class="config-group full-capacity-panel">
+      <label class="config-label">Tam Kapasite Modu</label>
+      <div id="full-capacity-summary" class="full-capacity-summary">Durum okunuyor...</div>
+      <div id="full-capacity-stt-card" class="stt-offline-card">
+        <strong>STT</strong>
+        <span>Çevrimdışı durum hazırlanıyor...</span>
+      </div>
+      <div id="full-capacity-checks" class="full-capacity-checks"></div>
+      <div class="automation-row">
+        <label class="toggle-line">
+          <input id="full-capacity-autostart" type="checkbox" />
+          <span>Windows ile başlat</span>
+        </label>
+        <label class="toggle-line">
+          <input id="full-capacity-performance" type="checkbox" />
+          <span>Yüksek performans güç planı</span>
+        </label>
+      </div>
+      <div class="automation-row">
+        <input id="full-capacity-cpu-threshold" class="config-input" type="number" min="10" max="100" step="1" value="35" title="CPU guard eşiği" />
+        <input id="full-capacity-battery-limit" class="config-input" type="number" min="50" max="100" step="1" value="80" title="Pil sağlık limiti" />
+      </div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadFullCapacityStatus()">Durumu yenile</button>
+        <button type="button" class="automation-mini-btn full-capacity-apply" onclick="applyFullCapacity()">Tam kapasiteyi uygula</button>
+      </div>
+    </div>
+
+    <div class="config-group control-center-panel">
+      <label class="config-label">JARWIS Kontrol Merkezi</label>
+      <div id="control-center-summary" class="control-center-summary">Kontrol merkezi yükleniyor...</div>
+      <div id="control-center-grid" class="control-center-grid"></div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadControlCenter()">Yenile</button>
+        <button type="button" class="automation-mini-btn" data-dev-only onclick="runFullSelfTest()">Öz test</button>
+        <button type="button" class="automation-mini-btn" onclick="restartJarwisAsAdmin()">Admin başlat</button>
+      </div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="startMobilePairing()">Mobil PIN</button>
+        <button type="button" class="automation-mini-btn" onclick="loadMobileDevices()">Cihazlar</button>
+        <button type="button" class="automation-mini-btn" onclick="openMobileCompanion()">Mobil arayüz</button>
+      </div>
+      <button type="button" class="btn-load-prompt" onclick="loadFileInsights()">İndirilenler dosya analizini çalıştır</button>
+      <div id="automation-template-list" class="automation-template-list"></div>
+      <div id="control-center-output" class="control-center-output"></div>
+    </div>
+
+    <div class="config-group live-expansion-panel">
+      <label class="config-label">Canlı Genişleme Merkezi</label>
+      <div id="live-expansion-summary" class="control-center-summary">Canlı genişleme yükleniyor...</div>
+      <div id="live-expansion-groups" class="live-expansion-groups"></div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadLiveExpansion()">Yenile</button>
+        <button type="button" class="automation-mini-btn" onclick="applyLiveExpansionAll()">Hepsini işle</button>
+      </div>
+      <div id="live-expansion-excluded" class="control-center-output"></div>
+      <div class="automation-row">
+        <textarea id="live-policy-keep" class="config-textarea" rows="2" placeholder="Korunacak processler: Discord.exe, Spotify.exe"></textarea>
+        <textarea id="live-policy-kill" class="config-textarea" rows="2" placeholder="Kapatma adayları: boş bırakmak güvenlidir"></textarea>
+      </div>
+      <textarea id="live-policy-priority" class="config-textarea" rows="2" placeholder="Önceliği düşürülecek processler: OneDrive.exe, msedgewebview2.exe"></textarea>
+      <div class="automation-row">
+        <label class="toggle-line">
+          <input id="live-policy-apply-keep" type="checkbox" checked />
+          <span>Keep list otomatik kapatma öncesi korunsun</span>
+        </label>
+        <button type="button" class="automation-mini-btn" onclick="saveLivePerformancePolicy()">Policy kaydet</button>
+      </div>
+      <div id="live-expansion-policy-output" class="control-center-output">Policy okunmadı.</div>
+      <div id="live-expansion-list" class="live-expansion-list">Özellikler yükleniyor...</div>
+    </div>
+
+    <div class="config-group live-expansion-panel">
+      <label class="config-label">Reklamlık Özellik Kalite Paneli</label>
+      <div id="showcase-summary" class="control-center-summary">Showcase kalite raporu yükleniyor...</div>
+      <div id="showcase-groups" class="live-expansion-groups"></div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadShowcaseFeatures()">Kaliteyi yenile</button>
+      </div>
+      <div id="showcase-list" class="live-expansion-list">Showcase özellikleri yükleniyor...</div>
+    </div>
+
+    <div class="config-group advanced-brain-panel">
+      <label class="config-label">Gelişmiş JARWIS Beyni</label>
+      <div id="advanced-brain-status" class="control-center-output">Gelişmiş beyin durumu okunuyor...</div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadAdvancedBrainStatus()">Durumu yenile</button>
+        <button type="button" class="automation-mini-btn" onclick="undoLastRollback()">Son işlemi geri al</button>
+        <button type="button" class="automation-mini-btn" onclick="loadLivingEvents()">Canlı olaylar</button>
+        <button type="button" class="automation-mini-btn" onclick="clearLivingEvents()">Olayları temizle</button>
+      </div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadOwnerHelperStatus()">Sahip Yardımcısı</button>
+        <button type="button" class="automation-mini-btn" onclick="installOwnerHelper()">Yardımcıyı kur</button>
+        <button type="button" class="automation-mini-btn" onclick="runOwnerHelper()">Admin Jarvis aç</button>
+      </div>
+      <textarea id="automation-natural-text" class="config-textarea" rows="3" placeholder="Örn: VS Code açılınca focus başlat, performans moduna al ve 45 dakika alarm kur"></textarea>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="buildNaturalAutomation(false)">Planla</button>
+        <button type="button" class="automation-mini-btn" onclick="buildNaturalAutomation(true)">Kur</button>
+        <button type="button" class="automation-mini-btn" onclick="runScreenPilotLoopFromUi()">Ekran Pilot döngüsü</button>
+      </div>
+      <div class="automation-row">
+        <input id="steam-app-name" class="config-input" type="text" placeholder="Steam oyun adı veya appid" autocomplete="off" />
+        <button type="button" class="automation-mini-btn" onclick="openSteamGame()">Steam aç</button>
+        <button type="button" class="automation-mini-btn" onclick="installSteamGame()">Steam indir</button>
+      </div>
+      <div class="automation-row">
+        <input id="spotify-query" class="config-input" type="text" placeholder="Spotify araması" autocomplete="off" />
+        <button type="button" class="automation-mini-btn" onclick="openSpotifySearch()">Spotify aç</button>
+      </div>
+      <div id="advanced-brain-output" class="control-center-output"></div>
+    </div>
+
+    <div class="config-group advanced-tools-panel">
+      <label class="config-label">Üst Düzey Araçlar</label>
+      <div id="ultimate-tools-status" class="control-center-output">Araçlar hazır.</div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="loadPcHealth()">PC Sağlık</button>
+        <button type="button" class="automation-mini-btn" onclick="scanSmartFiles()">Dosya Tara</button>
+        <button type="button" class="automation-mini-btn" onclick="dryCleanTemp()">Temp Simüle</button>
+        <button type="button" class="automation-mini-btn" onclick="scanStartupItems()">Başlangıç</button>
+      </div>
+      <div class="automation-row">
+        <button type="button" class="automation-mini-btn" onclick="scanProcessMap()">Bağımlılık Haritası</button>
+        <button type="button" class="automation-mini-btn" onclick="scanFrozenApps()">Donma Tara</button>
+        <button type="button" class="automation-mini-btn" onclick="loadPlugins()">Pluginler</button>
+      </div>
+      <div class="automation-row">
+        <input id="knowledge-question" class="config-input" type="text" placeholder="Bilgi kasasına sor: Bu projede API nerede?" autocomplete="off" />
+        <button type="button" class="automation-mini-btn" onclick="indexKnowledgeBase()">İndeksle</button>
+        <button type="button" class="automation-mini-btn" onclick="queryKnowledgeBase()">Sor</button>
+      </div>
+      <div class="automation-row">
+        <input id="browser-task-text" class="config-input" type="text" placeholder="Tarayıcı görevi: YouTube'da düşük kalite müzik aç" autocomplete="off" />
+        <button type="button" class="automation-mini-btn" onclick="runBrowserTask(true)">Simüle</button>
+        <button type="button" class="automation-mini-btn" onclick="runBrowserTask(false)">Çalıştır</button>
+      </div>
+      <div class="automation-row">
+        <input id="task-chain-text" class="config-input" type="text" placeholder="Görev zinciri: bilgisayarım yavaş, dosyaları da tara" autocomplete="off" />
+        <button type="button" class="automation-mini-btn" onclick="planTaskChain()">Planla</button>
+        <button type="button" class="automation-mini-btn" onclick="simulateTaskChain()">Simüle</button>
+      </div>
+      <div id="ultimate-tools-output" class="control-center-output"></div>
+    </div>
+
+    <div class="config-group automation-config-panel">
       <label class="config-label">Sistem Otomasyonları</label>
       <div class="automation-builder">
         <select id="auto-target" class="config-select" onchange="onAutomationTargetChange()">
@@ -305,9 +583,10 @@
         <input id="auto-custom-processes" class="config-input" type="text" placeholder="Örn: Code.exe, Photoshop.exe" autocomplete="off" style="display:none" />
         <input id="auto-music-query" class="config-input" type="text" placeholder="Şarkı, sanatçı veya playlist" autocomplete="off" />
         <input id="auto-alarm-minutes" class="config-input" type="number" min="0" step="1" placeholder="Alarm dakika opsiyonel: örn 45" autocomplete="off" />
-        <input id="auto-alarm-message" class="config-input" type="text" placeholder="Alarm mesajı opsiyonel" autocomplete="off" />
-        <input id="auto-open-url" class="config-input" type="url" placeholder="Açılacak URL opsiyonel: https://..." autocomplete="off" />
-        <input id="auto-notify" class="config-input" type="text" placeholder="Bildirim opsiyonel: JARWIS ne desin?" autocomplete="off" />
+        <input id="auto-alarm-message" class="config-input automation-advanced-field" type="text" placeholder="Alarm mesajı opsiyonel" autocomplete="off" />
+        <input id="auto-open-url" class="config-input automation-advanced-field" type="url" placeholder="Açılacak URL opsiyonel: https://..." autocomplete="off" />
+        <input id="auto-notify" class="config-input automation-advanced-field" type="text" placeholder="Bildirim opsiyonel: JARWIS ne desin?" autocomplete="off" />
+        <input id="auto-priority" class="config-input automation-advanced-field" type="number" min="1" max="10" step="1" value="5" title="Otomasyon önceliği 1-10" />
         <div class="automation-row">
           <select id="auto-music-provider" class="config-select">
             <option value="youtube">YouTube</option>
@@ -325,12 +604,15 @@
             <span>Performans modu</span>
           </label>
           <label class="toggle-line">
-            <input id="auto-framegen" type="checkbox" />
+            <input id="auto-framegen" type="checkbox" disabled />
             <span>Frame Gen</span>
           </label>
         </div>
         <button type="button" class="btn-load-prompt" onclick="createProcessAutomation()">Otomasyon kur</button>
+        <button type="button" class="btn-load-prompt" onclick="loadAutomationTemplateLibrary()">Şablon Kütüphanesi</button>
+        <div id="automation-conflict-warnings" class="control-center-output">Çakışma uyarısı yok.</div>
         <div id="automation-profile-list" class="automation-profile-list"></div>
+        <div id="automation-rule-list" class="automation-profile-list"></div>
       </div>
       <button type="button" class="btn-load-prompt" onclick="installSmartAutomations()">Akıllı otomasyonları kur</button>
       <button type="button" class="btn-load-prompt" onclick="enableWindowsStartup()">Windows ile başlat</button>
@@ -338,15 +620,36 @@
     </div>
 
     <div class="config-group capability-panel">
-      <label class="config-label">Yapability Merkezi</label>
+      <label class="config-label">Yetenek Merkezi</label>
+      <div id="ultimate-status-card" class="ultimate-status-card">Ultimate durum okunuyor...</div>
       <div id="capability-counts" class="capability-counts">Yükleniyor</div>
       <div id="capability-grid" class="capability-grid"></div>
       <div class="automation-row">
         <button type="button" class="automation-mini-btn" onclick="loadCapabilityHub()">Yenile</button>
+        <button type="button" class="automation-mini-btn" onclick="loadUltimateStatus()">Ultimate durum</button>
         <button type="button" class="automation-mini-btn" onclick="testCapabilityHub()">Tek tek test et</button>
-        <button type="button" class="automation-mini-btn" onclick="createDailyBriefing()">Briefing</button>
+        <button type="button" class="automation-mini-btn" onclick="createDailyBriefing()">Günlük özet</button>
       </div>
       <div id="capability-test-output" class="capability-test-output"></div>
+    </div>
+
+    <div class="config-group hotkey-panel">
+      <label class="config-label">Klavye Kısayolları</label>
+      <div id="hotkey-list" class="hotkey-list">Kısayollar yükleniyor...</div>
+      <button type="button" class="btn-load-prompt" onclick="loadHotkeys()">Kısayolları yenile</button>
+    </div>
+
+    <div class="config-group activity-log-panel">
+      <label class="config-label">JARWIS Etkinlik Günlüğü</label>
+      <div class="activity-filters">
+        <button type="button" class="automation-mini-btn" onclick="loadActivityLog('all')">Tümü</button>
+        <button type="button" class="automation-mini-btn" onclick="loadActivityLog('automation')">Otomasyon</button>
+        <button type="button" class="automation-mini-btn" onclick="loadActivityLog('system')">Sistem</button>
+        <button type="button" class="automation-mini-btn" onclick="loadActivityLog('guardian')">Guardian</button>
+        <button type="button" class="automation-mini-btn" onclick="loadActivityLog('errors')">Hatalar</button>
+      </div>
+      <div id="activity-log-list" class="activity-log-list">Log yükleniyor...</div>
+      <button type="button" class="btn-load-prompt" onclick="clearActivityLog()">Log'u temizle</button>
     </div>
   </div>
 
@@ -361,6 +664,131 @@
   <span id="action-toast-icon">⚡</span>
   <span id="action-toast-msg">İşlem yapılıyor...</span>
 </div>
+
+<div id="notification-panel" class="notification-panel">
+  <div class="notification-panel__head">
+    <strong>Bildirimler</strong>
+    <button type="button" class="automation-mini-btn" onclick="clearNotifications()">Tümünü temizle</button>
+  </div>
+  <div id="notification-list" class="notification-list">Bildirim yok.</div>
+</div>
+
+<section id="focus-panel" class="feature-panel">
+  <header class="feature-panel__head">
+    <strong>Odak Modu</strong>
+    <button type="button" class="btn-icon" onclick="closeFeaturePanels()">✕</button>
+  </header>
+  <div class="focus-timer">
+    <div id="focus-countdown" class="focus-timer__circle">25:00</div>
+    <strong id="focus-phase">Hazır</strong>
+    <span id="focus-cycle">Döngü 0 / 4</span>
+  </div>
+  <div class="automation-row">
+    <input id="focus-work-min" class="config-input" type="number" min="1" value="25" title="Odak dakikası" />
+    <input id="focus-break-min" class="config-input" type="number" min="1" value="5" title="Mola dakikası" />
+  </div>
+  <div class="automation-row">
+    <input id="focus-cycles" class="config-input" type="number" min="1" max="12" value="4" title="Döngü sayısı" />
+    <label class="toggle-line"><input id="focus-block-sites" type="checkbox" checked /> Siteleri engelle</label>
+  </div>
+  <div class="automation-row">
+    <button type="button" class="automation-mini-btn" onclick="startFocusMode()">Başlat</button>
+    <button type="button" class="automation-mini-btn" onclick="pauseFocusMode()">Duraklat</button>
+    <button type="button" class="automation-mini-btn" onclick="stopFocusMode()">Durdur</button>
+  </div>
+  <label class="config-label">Engel Listesi</label>
+  <div class="automation-row">
+    <input id="focus-site-input" class="config-input" type="text" placeholder="instagram.com" />
+    <button type="button" class="automation-mini-btn" onclick="addFocusSite()">Ekle</button>
+  </div>
+  <div id="focus-blocklist" class="chip-list"></div>
+  <div id="focus-weekly" class="control-center-output">Haftalık istatistikler yükleniyor...</div>
+</section>
+
+<section id="clipboard-panel" class="feature-panel feature-panel--wide">
+  <header class="feature-panel__head">
+    <strong>Pano</strong>
+    <button type="button" class="btn-icon" onclick="closeFeaturePanels()">✕</button>
+  </header>
+  <div class="automation-row">
+    <input id="clipboard-search" class="config-input" type="search" placeholder="Panoda ara..." oninput="renderClipboardPanel()" />
+    <button type="button" class="automation-mini-btn" onclick="clearClipboardUnpinned()">Sabitlenmeyenleri temizle</button>
+  </div>
+  <div id="clipboard-list" class="feature-list">Pano yükleniyor...</div>
+</section>
+
+<section id="usage-panel" class="feature-panel feature-panel--wide">
+  <header class="feature-panel__head">
+    <strong>Zamanım</strong>
+    <button type="button" class="btn-icon" onclick="closeFeaturePanels()">✕</button>
+  </header>
+  <div class="activity-filters">
+    <button type="button" class="automation-mini-btn" onclick="loadUsageTab('today')">Bugün</button>
+    <button type="button" class="automation-mini-btn" onclick="loadUsageTab('week')">Hafta</button>
+    <button type="button" class="automation-mini-btn" onclick="loadUsageTab('insights')">İçgörüler</button>
+    <button type="button" class="automation-mini-btn" onclick="loadGamingHistory()">Oyun</button>
+  </div>
+  <div id="usage-content" class="feature-list">Kullanım yükleniyor...</div>
+</section>
+
+<section id="prompt-panel" class="feature-panel feature-panel--wide">
+  <header class="feature-panel__head">
+    <strong>İstem Kütüphanesi</strong>
+    <button type="button" class="btn-icon" onclick="closeFeaturePanels()">✕</button>
+  </header>
+  <div class="automation-row">
+    <input id="prompt-search" class="config-input" type="search" placeholder="İstem ara..." oninput="renderPromptPicker()" />
+    <button type="button" class="automation-mini-btn" onclick="saveCurrentMessageAsPrompt()">Mevcut mesajı kaydet</button>
+  </div>
+  <div id="prompt-tabs" class="activity-filters"></div>
+  <div id="prompt-list" class="feature-list">İstemler yükleniyor...</div>
+</section>
+
+<section id="scratch-panel" class="scratch-panel">
+  <header class="feature-panel__head">
+    <strong>Hızlı Not</strong>
+    <button type="button" class="btn-icon" onclick="closeScratchPad(true)">✕</button>
+  </header>
+  <span id="scratch-timestamp" class="panel-muted">Taslak</span>
+  <textarea id="scratch-text" class="config-textarea scratch-text" placeholder="Aklına geleni yaz..."></textarea>
+  <div class="automation-row">
+    <button type="button" class="automation-mini-btn" onclick="saveScratchToMemory()">Hafızaya kaydet</button>
+    <button type="button" class="automation-mini-btn" onclick="saveScratchAsTask()">Göreve çevir</button>
+    <button type="button" class="automation-mini-btn" onclick="discardScratch()">Vazgeç</button>
+  </div>
+  <button type="button" class="btn-load-prompt" onclick="askJarwisAboutScratch()">Bunu JARWIS'e sor</button>
+  <div id="scratch-recent" class="chip-list"></div>
+</section>
+
+<link rel="stylesheet" href="/jarvis_hud.css" />
+<button id="jarvis-hud-toggle" type="button">J.A.R.V.I.S. HUD</button>
+<aside id="jarvis-hud-overlay" class="hud-hidden" aria-label="JARVIS Hologram HUD">
+  <div class="jarvis-hud-head">
+    <span class="jarvis-hud-title">J.A.R.V.I.S. // MARK VII HUD</span>
+    <button type="button" class="jarvis-hud-btn jarvis-hud-btn-danger" onclick="jarvisHudCommand('barge')">Sözü Kes</button>
+  </div>
+  <div class="jarvis-hud-ring-wrap">
+    <canvas id="jarvis-hud-canvas" width="64" height="64"></canvas>
+    <div class="jarvis-hud-metrics">
+      <div class="jarvis-hud-chip"><span>Protokol</span><strong id="hud-proto-val">STANDBY</strong></div>
+      <div class="jarvis-hud-chip"><span>Radar</span><strong id="hud-radar-val">CLEAR</strong></div>
+      <div class="jarvis-hud-chip"><span>Durum / Yorgunluk</span><strong id="hud-mood-val">steady</strong></div>
+      <div class="jarvis-hud-chip"><span>Epizodik Hafıza</span><strong id="hud-mem-val">0 ep</strong></div>
+    </div>
+  </div>
+  <div class="jarvis-hud-actions">
+    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('brifing ver')">Brifing</button>
+    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('savaş protokolü')">Savaş Modu</button>
+    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('radar tara')">Radar</button>
+    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('odayı loş yap')">Loş Mod</button>
+  </div>
+  <div class="jarvis-hud-cmd-row">
+    <input id="jarvis-hud-input" type="text" placeholder="Jarvis'e hızlı komut..." />
+    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand()">Gönder</button>
+  </div>
+  <div id="jarvis-hud-log">HUD hazır efendim.</div>
+</aside>
+<script src="/jarvis_hud.js"></script>
 
 </body>
 </html>
