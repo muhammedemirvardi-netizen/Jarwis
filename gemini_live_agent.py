@@ -932,6 +932,22 @@ class GeminiLiveDesktopAgent:
                                         "reason": f"voice_{utt_kind}",
                                         "text": user_transcript[:120],
                                     })
+                            # Fast-path deterministic automations (e.g. "mix'imi aç", "Ahmet'e mesaj at...")
+                            try:
+                                from quick_automations import QuickAutomationManager
+
+                                _qa_res = await asyncio.to_thread(QuickAutomationManager().try_handle_text, user_transcript)
+                                if _qa_res is not None:
+                                    self._emit(
+                                        "tool_action",
+                                        {
+                                            "message": str(_qa_res.get("message") or "Hızlı otomasyon çalıştırıldı."),
+                                            "success": bool(_qa_res.get("success")),
+                                            "action": str(_qa_res.get("kind") or "quick_automation"),
+                                        },
+                                    )
+                            except Exception:
+                                pass
                             # Fast-path one-phrase voice macro execution (e.g. "oyun zamanı", "ders çalışıyorum")
                             try:
                                 from voice_macros import VoiceMacroManager
@@ -1151,6 +1167,18 @@ class GeminiLiveDesktopAgent:
             if skydive_overlay is not None and not skydive_overlay.is_takeover_active():
                 skydive_overlay.set_hud_status(HUD_ACTIVE_TITLE, "acting")
             return await self._execute_screen_sequence(args)
+        if name == "quick_automate":
+            try:
+                from quick_automations import QuickAutomationManager
+
+                cmd_text = str(args.get("command") or "").strip()
+                res = await asyncio.to_thread(QuickAutomationManager().try_handle_text, cmd_text)
+                if res is None:
+                    return {"success": False, "matched": False, "error": "Eşleşen hızlı otomasyon bulunamadı."}
+                self._emit("tool_action", {"message": str(res.get("message") or cmd_text), "success": bool(res.get("success")), "action": str(res.get("kind") or "quick_automation")})
+                return res
+            except Exception as exc:
+                return {"success": False, "error": str(exc)[:200]}
         if name == "run_voice_macro":
             try:
                 from voice_macros import VoiceMacroManager
@@ -1554,6 +1582,13 @@ class GeminiLiveDesktopAgent:
         success = bool(result.get("success")) and result.get("verified", True) is not False
         if not success and skydive_overlay is not None and not skydive_overlay.is_takeover_active():
             skydive_overlay.set_hud_status(HUD_ACTIVE_TITLE, "idle")
+        if success:
+            try:
+                from quick_automations import QuickAutomationManager
+
+                QuickAutomationManager().record_youtube_url(url)
+            except Exception:
+                pass
         self._emit(
             "tool_action",
             {
@@ -1748,6 +1783,18 @@ class GeminiLiveDesktopAgent:
                         "Kullanıcı 'nerede', 'göster', 'işaretle', 'nasıl yaparım' dediğinde kullan."
                     ),
                     parameters=highlight_schema,
+                    behavior=types.Behavior.NON_BLOCKING,
+                ),
+                types.FunctionDeclaration(
+                    name="quick_automate",
+                    description="Anlık otomasyonları AI beklemeden çalıştır: kayıtlı/son YouTube Mix'i aç ('mix'imi aç', 'şarkıyı aç') veya WhatsApp/Telegram/Discord üzerinden kişiye mesaj yaz/gönder ('Ahmet'e WhatsApp'tan nasılsın yaz').",
+                    parameters=types.Schema(
+                        type=types.Type.OBJECT,
+                        properties={
+                            "command": types.Schema(type=string, description="Doğal Türkçe otomasyon komutu."),
+                        },
+                        required=["command"],
+                    ),
                     behavior=types.Behavior.NON_BLOCKING,
                 ),
                 types.FunctionDeclaration(

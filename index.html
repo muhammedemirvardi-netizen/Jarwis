@@ -359,6 +359,22 @@
     </div>
 
     <div class="config-group stt-panel">
+      <label class="config-label">Hızlı Otomasyonlar (Mix &amp; Mesaj)</label>
+      <div class="security-note">"Mix'imi aç" / "şarkıyı aç" deyince kayıtlı veya tarayıcı geçmişindeki son YouTube Mix'i açar; "Ahmet'e WhatsApp'tan nasılsın yaz" deyince sohbeti açıp mesaj kutusuna doğrudan yazar.</div>
+      <div class="automation-row" style="margin-top:8px;">
+        <input id="qa-mix-url" class="config-input" type="url" placeholder="Kayıtlı YouTube Mix / Playlist linki" />
+        <button type="button" class="automation-mini-btn" onclick="saveQuickMixUrl()">Mix Kaydet</button>
+        <button type="button" class="automation-mini-btn" onclick="openQuickMixNow()">▶ Aç</button>
+      </div>
+      <div class="automation-row" style="margin-top:6px;">
+        <input id="qa-contact-name" class="config-input" type="text" placeholder="Kişi adı (ör. Ahmet)" />
+        <input id="qa-contact-phone" class="config-input" type="text" placeholder="Tel (ör. 905551234567)" />
+        <button type="button" class="automation-mini-btn" onclick="saveQuickContact()">Kişi Kaydet</button>
+      </div>
+      <div id="qa-status-output" class="control-center-output">Yükleniyor...</div>
+    </div>
+
+    <div class="config-group stt-panel">
       <label class="config-label">Sesli Rutinler / Makrolar</label>
       <div class="security-note">Tek bir Türkçe ifadeyle (ör. "oyun zamanı", "ders çalışıyorum") çok adımlı rutin çalıştır.</div>
       <div id="macros-list" class="control-center-output" style="margin-top:8px;">Rutinler yükleniyor...</div>

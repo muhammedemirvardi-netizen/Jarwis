@@ -4638,6 +4638,57 @@ async def macros_run(request: Request):
     return res
 
 
+@app.get("/api/quick-automations/status")
+async def quick_automations_status():
+    from quick_automations import QuickAutomationManager
+
+    return {"success": True, **QuickAutomationManager().status()}
+
+
+@app.post("/api/quick-automations/mix")
+async def quick_automations_set_mix(request: Request):
+    from quick_automations import QuickAutomationManager
+
+    body = await _json_dict(request)
+    try:
+        data = QuickAutomationManager().set_mix_url(
+            str(body.get("url") or ""),
+            str(body.get("title") or "Kayıtlı Mix"),
+        )
+        return {"success": True, **data}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/quick-automations/contact")
+async def quick_automations_save_contact(request: Request):
+    from quick_automations import QuickAutomationManager
+
+    body = await _json_dict(request)
+    try:
+        data = QuickAutomationManager().save_contact(
+            str(body.get("name") or ""),
+            str(body.get("phone") or ""),
+        )
+        return {"success": True, **data}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/quick-automations/run")
+async def quick_automations_run(request: Request):
+    from quick_automations import QuickAutomationManager
+
+    body = await _json_dict(request)
+    text = str(body.get("text") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Komut metni gerekli.")
+    res = await asyncio.to_thread(QuickAutomationManager().try_handle_text, text)
+    if res is None:
+        return {"success": False, "matched": False, "message": "Eşleşen hızlı otomasyon yok."}
+    return res
+
+
 @app.post("/api/voice/stream")
 async def voice_stream(request: Request):
     if not (MODULES_LOADED and voice_engine and voice_engine.available()):

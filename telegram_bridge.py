@@ -738,6 +738,7 @@ class TelegramBridge:
                 "/ss — Anlık ekran görüntüsü al\n"
                 "/video [saniye] — Kısa ekran videosu kaydet ve gönder (ör. /video 4)\n"
                 "/macro <ad> — Kayıtlı sesli rutini çalıştır\n"
+                "/mix [url] — Kayıtlı Mix'i aç veya URL kaydet\n"
                 "/screen <komut> — Ekran Pilotu ile UI kontrolü\n"
                 "/cmd <komut> — PowerShell komutu çalıştır\n"
                 "/ram — Hızlı RAM temizliği\n"
@@ -769,10 +770,39 @@ class TelegramBridge:
             self._send_screen_video(chat_id, duration_sec=dur)
             return
 
+        if lower == "/mix" or lower.startswith("/mix "):
+            arg = text[4:].strip()
+            try:
+                from quick_automations import QuickAutomationManager
+
+                qa = QuickAutomationManager()
+                if arg.startswith(("http://", "https://")):
+                    qa.set_mix_url(arg, "Telegram Kayıtlı Mix")
+                    self.send_text(chat_id, f"✅ Mix linkin kaydedildi:\n{arg}")
+                else:
+                    res = qa.open_saved_mix()
+                    self.send_text(chat_id, f"🎵 {res.get('message', 'Mix açıldı.')}")
+                    self._send_screenshot(chat_id, caption="📸 YouTube Mix")
+            except Exception as exc:
+                self.send_text(chat_id, f"⚠️ Mix hatası: {exc}")
+            return
+
         if lower.startswith("/macro "):
             macro_q = text[7:].strip()
             self._run_voice_macro(chat_id, macro_q)
             return
+
+        # Fast-path deterministic automations (saved YouTube Mix, quick WhatsApp/Telegram/Discord message)
+        try:
+            from quick_automations import QuickAutomationManager
+
+            qa_res = QuickAutomationManager().try_handle_text(text)
+            if qa_res is not None:
+                self.send_text(chat_id, f"⚡ {qa_res.get('message', 'Otomasyon çalıştırıldı.')}")
+                self._send_screenshot(chat_id, caption="📸 Otomasyon sonrası ekran")
+                return
+        except Exception:
+            pass
 
         # Fast-path match for saved one-phrase Turkish routines
         try:

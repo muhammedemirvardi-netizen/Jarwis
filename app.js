@@ -531,6 +531,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     syncFirstRunState(),
     syncVoiceState(),
     loadVoiceMacros(),
+    loadQuickAutomations(),
     pollProactiveSuggestions(),
     syncSttState(),
     loadCapabilityHub(),
@@ -1151,6 +1152,87 @@ async function saveGeminiVoiceSetting() {
     }
   } catch {
     showToast('⚠️', 'Ses ayarı kaydedilemedi.');
+  }
+}
+
+async function loadQuickAutomations() {
+  const host = $('qa-status-output');
+  if (!host || !State.linkOnline) return;
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/quick-automations/status`, { timeout: 5000 });
+    if (!r.ok) return;
+    const d = await r.json();
+    if ($('qa-mix-url') && d.saved_mix_url) $('qa-mix-url').value = d.saved_mix_url;
+    const cCount = d.contacts ? Object.keys(d.contacts).length : 0;
+    const mixLabel = d.saved_mix_url
+      ? `Kayıtlı Mix: ${escapeHtml(d.saved_mix_title || d.saved_mix_url)}`
+      : 'Kayıtlı Mix yok (ilk "Mix\'imi aç" komutunda tarayıcı geçmişinden otomatik bulunur).';
+    host.innerHTML = `${mixLabel}<br>Kayıtlı hızlı kişi: <strong>${cCount}</strong>`;
+  } catch {}
+}
+
+async function saveQuickMixUrl() {
+  const url = ($('qa-mix-url')?.value || '').trim();
+  if (!url) {
+    showToast('⚠️', 'Önce bir YouTube linki yapıştır.');
+    return;
+  }
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/quick-automations/mix`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, title: 'Kayıtlı Mix' }),
+      timeout: 5000,
+    });
+    if (r.ok) {
+      showToast('🎵', 'YouTube Mix linki kaydedildi!');
+      await loadQuickAutomations();
+    } else {
+      showToast('⚠️', 'Geçerli bir https:// linki gir.');
+    }
+  } catch {
+    showToast('⚠️', 'Mix linki kaydedilemedi.');
+  }
+}
+
+async function openQuickMixNow() {
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/quick-automations/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: "mix'imi aç" }),
+      timeout: 8000,
+    });
+    const d = await r.json();
+    showToast('🎵', d.message || 'Mix açıldı.');
+    await loadQuickAutomations();
+  } catch {}
+}
+
+async function saveQuickContact() {
+  const name = ($('qa-contact-name')?.value || '').trim();
+  const phone = ($('qa-contact-phone')?.value || '').trim();
+  if (!name || !phone) {
+    showToast('⚠️', 'Kişi adı ve telefon numarası gerekli.');
+    return;
+  }
+  try {
+    const r = await fetchWithTimeout(`${linkBase()}/api/quick-automations/contact`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, phone }),
+      timeout: 5000,
+    });
+    if (r.ok) {
+      if ($('qa-contact-name')) $('qa-contact-name').value = '';
+      if ($('qa-contact-phone')) $('qa-contact-phone').value = '';
+      showToast('👤', `${name} hızlı mesaj kişilerine eklendi.`);
+      await loadQuickAutomations();
+    } else {
+      showToast('⚠️', 'Kişi kaydedilemedi (numara en az 10 haneli olmalı).');
+    }
+  } catch {
+    showToast('⚠️', 'Kişi kaydedilemedi.');
   }
 }
 
