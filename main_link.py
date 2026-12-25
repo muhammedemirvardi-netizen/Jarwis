@@ -4571,8 +4571,7 @@ async def voice_select(request: Request):
         settings = load_settings()
         voice_cfg = settings.get("voice") if isinstance(settings.get("voice"), dict) else {}
         voice_cfg["gemini_voice_name"] = name
-        settings["voice"] = voice_cfg
-        save_settings(settings)
+        update_settings({"voice": voice_cfg})
     return {"success": True, "gemini_voice_name": name}
 
 
