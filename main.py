@@ -784,7 +784,7 @@ def main():
             self._press_time = 0.0
             self._last_global = QPoint()
             self._last_time = 0.0
-            self._drag_threshold = 7
+            self._drag_threshold = 12
             self._dismiss_velocity = 1250
             self._edge_dismiss_margin = 18
             self._animation_group = None
@@ -979,13 +979,44 @@ def main():
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawEllipse(int(dot_x - dot_size / 2), int(dot_y - dot_size / 2), int(dot_size), int(dot_size))
 
-        def show_bottom_left(self):
+        def _stop_animation(self):
+            group = self._animation_group
+            self._animation_group = None
+            if group is not None:
+                try:
+                    group.finished.disconnect()
+                except Exception:
+                    pass
+                try:
+                    group.stop()
+                except Exception:
+                    pass
+                try:
+                    group.deleteLater()
+                except Exception:
+                    pass
+            self._animating = False
+            self._dragging = False
+
+        def _reset_to_bottom_left(self):
             screen = QApplication.primaryScreen()
             geo = screen.availableGeometry() if screen else self.frameGeometry()
             margin = 18
             self.resize(156, 156)
             self._apply_round_mask()
             self.move(geo.left() + margin, geo.bottom() - self.height() - margin)
+
+        def force_hide(self):
+            self._stop_animation()
+            if self._movie is not None and self._movie.isValid():
+                self._movie.stop()
+            self.setWindowOpacity(1.0)
+            self._reset_to_bottom_left()
+            self.hide()
+
+        def show_bottom_left(self):
+            self._stop_animation()
+            self._reset_to_bottom_left()
             self.setWindowOpacity(1.0)
             if self._movie_label is None:
                 self._setup_video_surface()
@@ -1123,12 +1154,12 @@ def main():
             self._animating = True
             group = QParallelAnimationGroup(self)
             grow = QPropertyAnimation(self, b"geometry", group)
-            grow.setDuration(430)
+            grow.setDuration(260)
             grow.setStartValue(self.geometry())
             grow.setEndValue(self._expand_rect(54))
             grow.setEasingCurve(QEasingCurve.Type.OutCubic)
             fade = QPropertyAnimation(self, b"windowOpacity", group)
-            fade.setDuration(430)
+            fade.setDuration(260)
             fade.setStartValue(1.0)
             fade.setEndValue(0.0)
             fade.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -1136,9 +1167,7 @@ def main():
             group.addAnimation(fade)
 
             def finish():
-                self._animating = False
-                self.hide()
-                self.setWindowOpacity(1.0)
+                self.force_hide()
                 self.clicked.emit()
 
             group.finished.connect(finish)
@@ -1312,7 +1341,7 @@ def main():
 
         def reveal(self):
             self._restoring = True
-            self.mini_globe.hide()
+            self.mini_globe.force_hide()
             self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
             self.showNormal()
             self.raise_()
@@ -1355,7 +1384,7 @@ def main():
 
         def quit_from_tray(self):
             self._allow_quit = True
-            self.mini_globe.hide()
+            self.mini_globe.force_hide()
             QApplication.quit()
 
         def changeEvent(self, event):
@@ -1365,7 +1394,7 @@ def main():
 
         def closeEvent(self, event):
             if self._allow_quit or not getattr(self, "tray", None):
-                self.mini_globe.hide()
+                self.mini_globe.force_hide()
                 event.accept()
                 return
             event.ignore()
