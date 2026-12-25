@@ -15,12 +15,12 @@ from jarwis_services import ActionLog, NotificationCenter
 
 DEFAULT_POLICY = {
     "enabled": True,
-    "poll_sec": 10,
+    "poll_sec": 6,
     "notify_high_cpu": True,
     "notify_disk_low": True,
     "notify_process_changes": True,
-    "cpu_threshold": 88,
-    "ram_threshold": 92,
+    "cpu_threshold": 82,
+    "ram_threshold": 82,
     "disk_free_gb_threshold": 8,
 }
 
@@ -136,7 +136,7 @@ class LivingJarvis:
             self._last_processes = current
         return [item for item in emitted if item]
 
-    def _rate_event(self, event_type: str, message: str, payload: dict[str, Any], cooldown_sec: int = 180) -> dict[str, Any]:
+    def _rate_event(self, event_type: str, message: str, payload: dict[str, Any], cooldown_sec: int = 108) -> dict[str, Any]:
         now = time.time()
         if now - self._last_event_at.get(event_type, 0) < cooldown_sec:
             return {}

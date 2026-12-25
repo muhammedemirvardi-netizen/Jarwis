@@ -385,7 +385,7 @@ async def _lifespan(application: FastAPI):
                     pass
 
         global proactive_assistant
-        proactive_assistant = ProactiveAssistant(on_suggestion=_on_proactive_suggestion, poll_interval_sec=10.0)
+        proactive_assistant = ProactiveAssistant(on_suggestion=_on_proactive_suggestion, poll_interval_sec=6.0)
         proactive_assistant.start()
     except Exception:
         pass

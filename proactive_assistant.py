@@ -45,6 +45,11 @@ ERROR_TITLE_RE = re.compile(
     re.IGNORECASE,
 )
 
+OPPORTUNITY_TITLE_RE = re.compile(
+    r"(giriş yap|oturum aç|sign in|log in|login|setup|kurulum|installer|yükle|download|indirilenler)",
+    re.IGNORECASE,
+)
+
 
 def _foreground_window_title() -> str:
     if os.name != "nt":
@@ -70,10 +75,10 @@ class ProactiveAssistant:
     def __init__(
         self,
         on_suggestion: Callable[[dict[str, Any]], None] | None = None,
-        poll_interval_sec: float = 10.0,
+        poll_interval_sec: float = 6.0,
     ) -> None:
         self._enabled = True
-        self._poll_interval = max(4.0, float(poll_interval_sec))
+        self._poll_interval = max(3.0, float(poll_interval_sec))
         self._on_suggestion = on_suggestion
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -84,6 +89,7 @@ class ProactiveAssistant:
         self._seen_games: set[str] = set()
         self._high_cpu_streak = 0
         self._last_error_title = ""
+        self._last_opportunity_title = ""
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -176,10 +182,10 @@ class ProactiveAssistant:
             return []
         emitted: list[dict[str, Any]] = []
 
-        # 1) RAM pressure check
+        # 1) RAM pressure check (+40% more proactive: lower threshold & shorter cooldown)
         try:
             vm = psutil.virtual_memory()
-            if vm.percent >= 85.0 and self._can_emit("high_ram", 600.0):
+            if vm.percent >= 78.0 and self._can_emit("high_ram", 360.0):
                 emitted.append(
                     self._push(
                         category="ram",
@@ -196,9 +202,9 @@ class ProactiveAssistant:
         # 2) Sustained high CPU check
         try:
             cpu = psutil.cpu_percent(interval=0.1)
-            if cpu >= 90.0:
+            if cpu >= 82.0:
                 self._high_cpu_streak += 1
-                if self._high_cpu_streak >= 2 and self._can_emit("high_cpu", 600.0):
+                if self._high_cpu_streak >= 2 and self._can_emit("high_cpu", 360.0):
                     self._high_cpu_streak = 0
                     emitted.append(
                         self._push(
@@ -224,7 +230,7 @@ class ProactiveAssistant:
                     running_games.add(name)
             new_games = running_games - self._seen_games
             self._seen_games = running_games
-            if new_games and self._can_emit("game_launch", 300.0):
+            if new_games and self._can_emit("game_launch", 180.0):
                 game_label = sorted(new_games)[0].replace(".exe", "").replace("-win64-shipping", "")
                 emitted.append(
                     self._push(
@@ -243,7 +249,7 @@ class ProactiveAssistant:
         try:
             title = _foreground_window_title()
             if title and title != self._last_error_title and ERROR_TITLE_RE.search(title):
-                if self._can_emit("error_window", 180.0):
+                if self._can_emit("error_window", 110.0):
                     self._last_error_title = title
                     short_title = title[:80]
                     emitted.append(
@@ -258,6 +264,24 @@ class ProactiveAssistant:
                     )
             elif not title or not ERROR_TITLE_RE.search(title):
                 self._last_error_title = ""
+
+            # 5) Helpful shortcut suggestion for sign-in / setup / download windows
+            if title and title != self._last_opportunity_title and OPPORTUNITY_TITLE_RE.search(title):
+                if self._can_emit("opportunity_window", 210.0):
+                    self._last_opportunity_title = title
+                    short_title = title[:70]
+                    emitted.append(
+                        self._push(
+                            category="tip",
+                            title="Hızlı ipucu",
+                            message=f"\"{short_title}\" açık. İstersen hızlı kısayol veya kurulum için yardımcı olabilirim.",
+                            action_type="analyze_screen",
+                            action_label="Yardım Al",
+                            payload={"window_title": short_title},
+                        )
+                    )
+            elif not title or not OPPORTUNITY_TITLE_RE.search(title):
+                self._last_opportunity_title = ""
         except Exception:
             pass
 
