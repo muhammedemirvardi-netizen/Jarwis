@@ -583,7 +583,7 @@ class ScreenIndexer:
             from PIL import ImageGrab
 
             img = ImageGrab.grab(bbox=(rx1, ry1, rx2, ry2), all_screens=True)
-            img.convert("RGB").save(img_path, format="JPEG", quality=82)
+            img.convert("RGB").save(img_path, format="JPEG", quality=74)
         except Exception:
             return []
         raw_items = self._ocr.recognize_image_file(img_path)
@@ -680,6 +680,6 @@ def get_screen_indexer() -> ScreenIndexer:
     global _GLOBAL_INDEXER
     with _GLOBAL_LOCK:
         if _GLOBAL_INDEXER is None:
-            _GLOBAL_INDEXER = ScreenIndexer(poll_sec=0.55)
+            _GLOBAL_INDEXER = ScreenIndexer(poll_sec=0.35)
             _GLOBAL_INDEXER.start()
         return _GLOBAL_INDEXER

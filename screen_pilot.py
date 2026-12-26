@@ -357,10 +357,10 @@ class ScreenPilot:
                 orig_w, orig_h = full_img.size
                 if orig_w <= 0 or orig_h <= 0:
                     return {"point": None, "method": "none", "error": "empty_capture"}
-                if full_img.width > 1920 or full_img.height > 1920:
-                    full_img.thumbnail((1920, 1920), getattr(Image, "Resampling", Image).LANCZOS)
+                if full_img.width > 1280 or full_img.height > 1280:
+                    full_img.thumbnail((1280, 1280), getattr(Image, "Resampling", Image).LANCZOS)
                 buf = BytesIO()
-                full_img.save(buf, format="JPEG", quality=85)
+                full_img.save(buf, format="JPEG", quality=76)
                 full_img_bytes = buf.getvalue()
 
             from google import genai
@@ -1741,7 +1741,7 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                     animate_cursor_to = None  # type: ignore[assignment]
                     mark_agent_cursor = None  # type: ignore[assignment]
                     show_click_ripple = None  # type: ignore[assignment]
-                move_mouse(x, y, smooth=True)
+                move_mouse(x, y, smooth=False)
                 try:
                     if show_click_ripple is not None:
                         show_click_ripple(
@@ -1766,7 +1766,7 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                         time.sleep(0.03)
                     click_mouse("right" if kind == "right_click" else "left")
                     if kind == "double_click":
-                        time.sleep(0.045)
+                        time.sleep(0.025)
                         click_mouse("left")
                 finally:
                     for vk in reversed(held_vks):
@@ -1873,7 +1873,7 @@ def click_mouse(button: str = "left") -> None:
     else:
         down, up = 0x0002, 0x0004
     user32.mouse_event(down, 0, 0, 0, 0)
-    time.sleep(0.016)
+    time.sleep(0.006)
     user32.mouse_event(up, 0, 0, 0, 0)
 
 
@@ -1947,7 +1947,7 @@ def paste_text(text: str) -> None:
     previous = get_clipboard_text()
     set_clipboard_text(text)
     press_hotkey(["ctrl", "v"])
-    time.sleep(0.025)
+    time.sleep(0.012)
     if previous is not None:
         set_clipboard_text(previous)
 

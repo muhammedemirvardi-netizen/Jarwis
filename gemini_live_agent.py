@@ -29,8 +29,8 @@ except Exception:
 
 
 LIVE_MODEL = "gemini-3.8-live"
-SCREEN_FRAME_INTERVAL_SEC = 0.18
-SCREEN_IDLE_INTERVAL_SEC = 0.60
+SCREEN_FRAME_INTERVAL_SEC = 0.14
+SCREEN_IDLE_INTERVAL_SEC = 0.50
 ECHO_TAIL_SEC = 0.38
 TOOL_DEDUP_WINDOW_SEC = 3.0
 HUD_ACTIVE_TITLE = "Jarvis şu an bilgisayarını kullanıyor"
@@ -1203,7 +1203,7 @@ class GeminiLiveDesktopAgent:
                     _idx = get_screen_indexer()
                     # Trigger immediate re-index so next click uses fresh RAM element map
                     _idx.trigger_reindex()
-                    max_wait = 0.50 if primary_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.25
+                    max_wait = 0.35 if primary_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.18
                     await asyncio.to_thread(_idx.wait_for_screen_change, getattr(self, "_pre_action_thumb", None), max_wait)
                 except Exception:
                     if primary_name in {"open_application", "open_url", "browser_search", "steam_install"}:
@@ -1493,7 +1493,7 @@ class GeminiLiveDesktopAgent:
                 # (Gemini Live raw x,y alone drifts by 50-250px on small/windowed buttons).
                 if cap_bytes is None and hasattr(self.screen_pilot, "capture_bytes"):
                     try:
-                        _full = await asyncio.to_thread(self.screen_pilot.capture_bytes, 0, 1920, 80)
+                        _full = await asyncio.to_thread(self.screen_pilot.capture_bytes, 0, 1280, 72)
                         cap_bytes = _full.get("raw_bytes")
                         if _full.get("virtual_screen"):
                             coordinate_screen = dict(_full["virtual_screen"])
