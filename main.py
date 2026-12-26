@@ -735,6 +735,16 @@ def main():
     else:
         _debug_log("H4", "main.py:main", "using_existing_link", {"port": LINK_PORT})
 
+    # Warm heavy imports in parallel while PyQt6 initializes
+    def _preimport_live_deps():
+        for mod in ("google.genai", "sounddevice", "screen_indexer"):
+            try:
+                __import__(mod)
+            except Exception:
+                pass
+
+    threading.Thread(target=_preimport_live_deps, daemon=True, name="jarwis-preimport").start()
+
     _prepare_qt_dll_search()
     from PyQt6.QtWidgets import QApplication, QLabel, QMainWindow, QVBoxLayout, QWidget, QSystemTrayIcon, QMenu, QStyle
     from PyQt6.QtCore import (

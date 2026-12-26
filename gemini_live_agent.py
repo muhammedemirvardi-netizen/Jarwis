@@ -233,9 +233,19 @@ class GeminiLiveDesktopAgent:
         if self.screen_pilot is None:
             raise RuntimeError("Ekran Pilotu yüklenemedi.")
         if self._task and not self._task.done():
-            if self._status.get("active") and first_text.strip():
-                await self.submit_text(first_text)
+            # Join an already-running or pre-warming Live session instead of restarting or timing out.
+            if self._status.get("state") == "connecting" and self._ready is not None and not self._ready.is_set():
+                try:
+                    await asyncio.wait_for(self._ready.wait(), timeout=25)
+                except asyncio.TimeoutError as exc:
+                    raise RuntimeError("Gemini Live bağlantısı zaman aşımına uğradı.") from exc
+                if self._status.get("last_error"):
+                    raise RuntimeError(str(self._status["last_error"]))
             if self._status.get("active"):
+                if first_text.strip():
+                    await self.submit_text(first_text)
+                elif not wait_for_command:
+                    await self.submit_text("Kullanıcı JARWIS diyerek uyandırdı. Kısa bir Türkçe selam ver ve görevini bekle.")
                 return self.status()
             try:
                 await asyncio.wait_for(self._task, timeout=3)
@@ -390,18 +400,16 @@ class GeminiLiveDesktopAgent:
                         audio_output_task = asyncio.create_task(self._audio_output_loop(), name="jarwis-gemini-live-audio-output")
                         screen_input_task = asyncio.create_task(self._screen_input_loop(session, types), name="jarwis-gemini-live-screen-input")
                         audio_input_task = asyncio.create_task(self._audio_input_loop(session, types), name="jarwis-gemini-live-audio-input")
-                        assert self._screen_input_ready is not None
+                        assert self._screen_input_ready is not None and self._audio_input_ready is not None
                         try:
-                            await asyncio.wait_for(self._screen_input_ready.wait(), timeout=10)
+                            await asyncio.gather(
+                                asyncio.wait_for(self._screen_input_ready.wait(), timeout=10),
+                                asyncio.wait_for(self._audio_input_ready.wait(), timeout=10),
+                            )
                         except asyncio.TimeoutError as exc:
-                            raise RuntimeError("Gemini Live ekran paylaşımını 10 saniyede başlatamadı.") from exc
+                            raise RuntimeError("Gemini Live ekran veya mikrofon paylaşımını 10 saniyede başlatamadı.") from exc
                         if self._screen_input_error:
                             raise RuntimeError(self._screen_input_error)
-                        assert self._audio_input_ready is not None
-                        try:
-                            await asyncio.wait_for(self._audio_input_ready.wait(), timeout=10)
-                        except asyncio.TimeoutError as exc:
-                            raise RuntimeError("Gemini Live mikrofonu 10 saniyede başlatamadı.") from exc
                         if self._audio_input_error:
                             raise RuntimeError(self._audio_input_error)
                         if self._stop_event and self._stop_event.is_set():

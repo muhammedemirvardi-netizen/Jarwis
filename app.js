@@ -2039,6 +2039,27 @@ function isGeminiLiveStopPhrase(text) {
 
 async function startGeminiLiveMode(firstCommand = '', waitForCommand = false) {
   if (!State.linkOnline || State.geminiLiveStarting || State.geminiLiveActive) return false;
+  // Fast attach: if the backend already pre-warmed Gemini Live on boot, adopt it instantly!
+  try {
+    const statusResp = await fetchWithTimeout(`${linkBase()}/api/gemini-live/status?after_id=0`, { timeout: 2500 });
+    if (statusResp.ok) {
+      const st = await statusResp.json().catch(() => ({}));
+      if (st.active) {
+        State.geminiLiveActive = true;
+        State.geminiLiveStarting = false;
+        State.geminiLiveStopRequested = false;
+        State.geminiLiveScreenShared = !!st.screen_shared;
+        State.geminiLiveAudioOutputReady = !!st.audio_output_ready;
+        State.geminiLiveState = st.state || 'listening';
+        setVoiceInputActive(true, 'Gemini Live dinliyor...');
+        setStatus('active', 'Gemini Live hazır');
+        syncGeminiLiveButton();
+        scheduleGeminiLivePoll(50);
+        if (firstCommand) await sendGeminiLiveInput(firstCommand);
+        return true;
+      }
+    }
+  } catch {}
   const sttWasActive = State.voiceActive || State.wakeListening || State.wakePassiveRequested || State.wakeCommandMode || realtimeVoiceOneShot;
   if (sttWasActive) await stopSttRealtime(true);
   State.wakeCommandMode = false;

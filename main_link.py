@@ -420,6 +420,19 @@ async def _lifespan(application: FastAPI):
         gesture_controller = GestureController()
     except Exception:
         pass
+    # Pre-warm Gemini Live IMMEDIATELY on backend boot so it connects BEFORE the UI window finishes loading!
+    if GEMINI_LIVE_LOADED and gemini_live_agent and os.environ.get("JARWIS_DISABLE_LIVE_PREWARM") != "1":
+        async def _prewarm_gemini_live() -> None:
+            try:
+                await gemini_live_agent.start(wait_for_command=True)
+                print("[JARWIS] Gemini Live pre-warmed and ready!")
+            except Exception as exc:
+                _debug_log("H18", "main_link.py:_prewarm_gemini_live", "skipped", {"error": str(exc)[:200]})
+
+        try:
+            asyncio.create_task(_prewarm_gemini_live(), name="jarwis-gemini-live-prewarm")
+        except Exception:
+            pass
     print(f"[JARWIS] Local core online http://{RUNTIME_HOST}:{RUNTIME_PORT} token={STARTUP_TOKEN[:8]}...")
     try:
         yield
