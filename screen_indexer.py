@@ -404,7 +404,7 @@ class ScreenIndexer:
                 best_score = score
                 best_el = el
 
-        if best_el is None or best_score < 0.62:
+        if best_el is None or best_score < 0.58:
             return None
         self._cache_hits += 1
         return {
@@ -454,7 +454,7 @@ class ScreenIndexer:
             if score > best_score:
                 best_score = score
                 best_el = el
-        if best_el is None or best_score < 0.62:
+        if best_el is None or best_score < 0.58:
             return None
         return {
             "point": (best_el.x_norm, best_el.y_norm),

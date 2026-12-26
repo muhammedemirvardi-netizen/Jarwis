@@ -1451,6 +1451,62 @@ class GeminiLiveDesktopAgent:
                     raw_action["_screen_bounds"] = list(hit["bounds"])
                 if _idx is not None and target_text:
                     _idx.clear_failure(target_text)
+            elif target_text and hasattr(self.screen_pilot, "refine_click_point_detailed"):
+                # Pinpoint Tier 3 Vision box_2d grounding when local Tiers 0-2 miss
+                # (Gemini Live raw x,y alone drifts by 50-250px on small/windowed buttons).
+                if cap_bytes is None and hasattr(self.screen_pilot, "capture_bytes"):
+                    try:
+                        _full = await asyncio.to_thread(self.screen_pilot.capture_bytes, 0, 1920, 80)
+                        cap_bytes = _full.get("raw_bytes")
+                        if _full.get("virtual_screen"):
+                            coordinate_screen = dict(_full["virtual_screen"])
+                            coordinate_screen["image_width"] = _full.get("width") or coordinate_screen.get("width")
+                            coordinate_screen["image_height"] = _full.get("height") or coordinate_screen.get("height")
+                    except Exception:
+                        cap_bytes = None
+                refine_detail = await asyncio.to_thread(
+                    self.screen_pilot.refine_click_point_detailed,
+                    target_text,
+                    args.get("x"),
+                    args.get("y"),
+                    cap_bytes,
+                    reason,
+                )
+                refined = refine_detail.get("point")
+                if refined is not None:
+                    raw_action["x"], raw_action["y"] = refined
+                    raw_action.pop("box_2d", None)
+                    click_method = str(refine_detail.get("method") or "vision_box2d")
+                    vs = coordinate_screen or {}
+                    vs_l, vs_t = int(vs.get("left") or 0), int(vs.get("top") or 0)
+                    vs_w, vs_h = max(1, int(vs.get("width") or 1)), max(1, int(vs.get("height") or 1))
+                    if isinstance(refine_detail.get("bounds"), (list, tuple)) and len(refine_detail["bounds"]) == 4:
+                        raw_action["_screen_bounds"] = list(refine_detail["bounds"])
+                    elif isinstance(refine_detail.get("box_2d"), (list, tuple)) and len(refine_detail["box_2d"]) == 4:
+                        by1, bx1, by2, bx2 = (float(v) for v in refine_detail["box_2d"])
+                        raw_action["_screen_bounds"] = [
+                            vs_l + int(round((bx1 / 1000.0) * (vs_w - 1))),
+                            vs_t + int(round((by1 / 1000.0) * (vs_h - 1))),
+                            vs_l + int(round((bx2 / 1000.0) * (vs_w - 1))),
+                            vs_t + int(round((by2 / 1000.0) * (vs_h - 1))),
+                        ]
+                elif refine_detail.get("method") == "vision_not_found":
+                    self._emit(
+                        "tool_action",
+                        {
+                            "message": f"Hedef ekranda bulunamadı: {target_text}",
+                            "success": False,
+                            "action": action_type,
+                            "method": "vision_not_found",
+                        },
+                    )
+                    return {
+                        "success": False,
+                        "screen_verified": False,
+                        "error": f"'{target_text}' öğesi ekranda net olarak bulunamadı; yanlış yere tıklamamak için iptal edildi.",
+                    }
+                elif has_valid_xy:
+                    click_method = "live_direct_fallback"
             elif has_valid_xy and not skip_local:
                 click_method = "live_direct"
                 if _idx is not None and target_text:
