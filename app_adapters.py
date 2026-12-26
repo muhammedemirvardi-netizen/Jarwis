@@ -198,9 +198,16 @@ def open_app(name: str, browser: bool = False) -> dict[str, Any]:
         process_hints.extend(["opera", "launcher"])
     elif normalized == "discord":
         process_hints.extend(["discord"])
-    verified = _wait_for_any_process(before, process_hints)
+    verified = _wait_for_any_process(before, process_hints, timeout=6.0)
     proc_names = [f"{Path(hint).stem}.exe" for hint in process_hints if hint]
-    activated = _wait_and_activate_process_window(proc_names, timeout=5.0) if verified else False
+    activated = _wait_and_activate_process_window(proc_names, timeout=3.5) if verified else False
+    # Fallback for Electron / single-instance / .lnk apps (e.g. Antigravity) whose process
+    # name differs from shortcut name or was already running in the background.
+    if not verified or not activated:
+        title_hit = _activate_window_by_title_hints([target, resolved.stem, normalized], timeout=2.5)
+        if title_hit:
+            verified = True
+            activated = True
     return {
         "success": verified,
         "target": str(resolved),
@@ -208,6 +215,56 @@ def open_app(name: str, browser: bool = False) -> dict[str, Any]:
         "activated": activated,
         "error": None if verified else "process_not_detected",
     }
+
+
+def _activate_window_by_title_hints(hints: list[str], timeout: float = 2.5) -> bool:
+    """Restore and focus any visible window whose title contains one of the app name hints."""
+    if os.name != "nt":
+        return False
+    needles = [str(h or "").strip().lower() for h in hints if len(str(h or "").strip()) >= 3]
+    if not needles:
+        return False
+    deadline = time.time() + max(0.3, float(timeout))
+    while time.time() < deadline:
+        try:
+            import win32con
+            import win32gui
+
+            matches: list[tuple[int, int]] = []
+            cur_pid = os.getpid()
+
+            def _visit(hwnd: int, _extra: object) -> bool:
+                try:
+                    if not win32gui.IsWindowVisible(hwnd):
+                        return True
+                    title = str(win32gui.GetWindowText(hwnd) or "").strip()
+                    if not title:
+                        return True
+                    _, pid = win32gui.GetWindowThreadProcessId(hwnd)
+                    if pid == cur_pid:
+                        return True
+                    tl = title.lower()
+                    if any(n in tl for n in needles):
+                        rect = win32gui.GetWindowRect(hwnd)
+                        area = max(0, rect[2] - rect[0]) * max(0, rect[3] - rect[1])
+                        if area >= 6400:
+                            matches.append((area, int(hwnd)))
+                except Exception:
+                    return True
+                return True
+
+            win32gui.EnumWindows(_visit, None)
+            if matches:
+                matches.sort(reverse=True)
+                hwnd = matches[0][1]
+                if win32gui.IsIconic(hwnd):
+                    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+                win32gui.SetForegroundWindow(hwnd)
+                return True
+        except Exception:
+            pass
+        time.sleep(0.15)
+    return False
 
 
 def open_browser_url(name: str, url: str) -> dict[str, Any]:

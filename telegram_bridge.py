@@ -1076,10 +1076,25 @@ class TelegramBridge:
                     screen = {"left": bbox[0], "top": bbox[1], "width": bbox[2] - bbox[0], "height": bbox[3] - bbox[1]}
                     raw_act = dict(params)
                     if not raw_act.get("type"):
-                        raw_act["type"] = "key" if raw_act.get("key") else "hotkey" if raw_act.get("keys") else "type" if raw_act.get("text") else "scroll" if "amount" in raw_act else "none"
+                        raw_act["type"] = "key" if raw_act.get("key") else "hotkey" if raw_act.get("keys") else "click" if raw_act.get("target_text") else "type" if raw_act.get("text") else "scroll" if "amount" in raw_act else "none"
+                    _idx = None
+                    _pre_thumb = None
+                    try:
+                        from screen_indexer import get_screen_indexer
+
+                        _idx = get_screen_indexer()
+                        _pre_thumb = _idx.capture_thumb()
+                    except Exception:
+                        pass
+                    # 3-tier instant local resolution if target_text click is requested from Telegram
+                    if raw_act.get("type") in {"click", "double_click", "right_click"} and raw_act.get("target_text") and _idx is not None:
+                        tgt = str(raw_act["target_text"]).strip()
+                        hit = _idx.resolve_target(tgt) or _idx.scan_ocr_region_live(tgt)
+                        if hit and hit.get("point") is not None:
+                            raw_act["x"], raw_act["y"] = hit["point"]
                     if skydive_overlay is not None:
                         skydive_overlay.clear_takeover()
-                        skydive_overlay.set_hud_status(f"Jarvis şu an bilgisayarını kullanıyor · {raw_act.get('key') or raw_act.get('type')}", "acting")
+                        skydive_overlay.set_hud_status(f"Jarvis şu an bilgisayarını kullanıyor · {raw_act.get('key') or raw_act.get('target_text') or raw_act.get('type')}", "acting")
                     actions = normalize_pc_actions([raw_act], screen)
                     if not actions:
                         self.send_text(chat_id, f"⚠️ Geçersiz ekran komutu: `{params}`")
@@ -1090,8 +1105,11 @@ class TelegramBridge:
                     ok_flag = bool(executed and executed[0].get("success"))
                     if skydive_overlay is not None:
                         skydive_overlay.set_hud_status("Jarvis şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
-                    self.send_text(chat_id, f"{'✅' if ok_flag else '⚠️'} Kısayol/işlem {'uygulandı' if ok_flag else 'başarısız'}: `{raw_act.get('key') or raw_act.get('keys') or raw_act.get('type')}`")
-                    time.sleep(0.35)
+                    self.send_text(chat_id, f"{'✅' if ok_flag else '⚠️'} Kısayol/işlem {'uygulandı' if ok_flag else 'başarısız'}: `{raw_act.get('key') or raw_act.get('keys') or raw_act.get('target_text') or raw_act.get('type')}`")
+                    if _idx is not None:
+                        _idx.wait_for_screen_change(_pre_thumb, max_wait_sec=0.55)
+                    else:
+                        time.sleep(0.25)
                     self._send_screenshot(chat_id, caption="📸 İşlem sonrası ekran")
                 except Exception as exc:
                     if skydive_overlay is not None:
@@ -1102,12 +1120,21 @@ class TelegramBridge:
             if key == "screen.pilot":
                 self._send_chat_action(chat_id, "typing")
                 prompt = str(params.get("prompt") or params.get("text") or "").strip()
+                _idx = None
+                _pre_thumb = None
+                try:
+                    from screen_indexer import get_screen_indexer
+
+                    _idx = get_screen_indexer()
+                    _pre_thumb = _idx.capture_thumb()
+                except Exception:
+                    pass
                 if skydive_overlay is not None:
                     skydive_overlay.clear_takeover()
                     skydive_overlay.set_hud_status(f"Jarvis şu an bilgisayarını kullanıyor · {prompt[:30]}", "acting")
                 res = self._local_post(
                     "/api/screen-pilot/loop",
-                    {"prompt": prompt, "cycles": 6, "interval_sec": 0.4, "verify_each_action": True, "execute": True},
+                    {"prompt": prompt, "cycles": 6, "interval_sec": 0.25, "verify_each_action": True, "execute": True},
                     timeout=90,
                 )
                 ok_flag = bool(res.get("success")) and not res.get("error")
@@ -1115,7 +1142,10 @@ class TelegramBridge:
                     skydive_overlay.set_hud_status("Jarvis şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
                 summary = res.get("answer") or res.get("message") or res.get("error") or ("Tamamlandı" if ok_flag else "İşlem doğrulanamadı")
                 self.send_text(chat_id, f"{'✅' if ok_flag else '⚠️'} Ekran Pilotu: {summary}")
-                time.sleep(0.35)
+                if _idx is not None:
+                    _idx.wait_for_screen_change(_pre_thumb, max_wait_sec=0.55)
+                else:
+                    time.sleep(0.25)
                 self._send_screenshot(chat_id, caption="📸 İşlem sonrası ekran")
                 continue
 

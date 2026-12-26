@@ -274,8 +274,34 @@ class ScreenPilot:
         except (TypeError, ValueError):
             pass
 
-        # 1. Windows UI Automation exact bounding box match (only when target_text is explicit)
-        if needle and not _target_mentions_jarwis(needle, fallback_reason):
+        # 0. Anti-loop check: if local match failed 2x in same window, jump straight to Vision.
+        skip_local = False
+        try:
+            from screen_indexer import get_screen_indexer
+
+            _indexer = get_screen_indexer()
+            skip_local = _indexer.should_skip_local_for_target(needle) if needle else False
+        except Exception:
+            _indexer = None
+
+        # 0b. Tier 0: Pre-indexed RAM screen map (~1-5 ms, zero network, foreground-window aware)
+        if needle and not skip_local and _indexer is not None and not _target_mentions_jarwis(needle, fallback_reason):
+            try:
+                pre_hit = _indexer.resolve_target(needle, approx_x=safe_ax, approx_y=safe_ay)
+                if pre_hit is not None:
+                    return {
+                        "point": pre_hit["point"],
+                        "method": pre_hit["method"],
+                        "matched_name": pre_hit.get("text", ""),
+                        "matched_window": pre_hit.get("window", ""),
+                        "bounds": pre_hit.get("bounds"),
+                        "score": pre_hit.get("score"),
+                    }
+            except Exception:
+                pass
+
+        # 1. Tier 1: Live Windows UI Automation exact bounding box match (actual foreground window)
+        if needle and not skip_local and not _target_mentions_jarwis(needle, fallback_reason):
             try:
                 uia_match = find_ui_element_point(needle, approx_x=safe_ax, approx_y=safe_ay)
                 if uia_match is not None:
@@ -294,7 +320,23 @@ class ScreenPilot:
         else:
             uia_err = ""
 
-        # 2. Full-resolution Gemini Vision native box_2d [ymin, xmin, ymax, xmax] (0..1000)
+        # 2. Tier 2: Live built-in Windows OCR on foreground window (works on non-fullscreen/canvas/games)
+        if needle and not skip_local and _indexer is not None and not _target_mentions_jarwis(needle, fallback_reason):
+            try:
+                ocr_hit = _indexer.scan_ocr_region_live(needle, approx_x=safe_ax, approx_y=safe_ay)
+                if ocr_hit is not None:
+                    return {
+                        "point": ocr_hit["point"],
+                        "method": ocr_hit["method"],
+                        "matched_name": ocr_hit.get("text", ""),
+                        "matched_window": ocr_hit.get("window", ""),
+                        "bounds": ocr_hit.get("bounds"),
+                        "score": ocr_hit.get("score"),
+                    }
+            except Exception:
+                pass
+
+        # 3. Tier 3: Full-resolution Gemini Vision native box_2d [ymin, xmin, ymax, xmax] (0..1000)
         try:
             settings = load_settings(include_secrets=True)
             ai = settings.get("ai") or {}
@@ -1258,7 +1300,7 @@ def find_ui_element_point(
             if not title:
                 return
             title_cf = title.casefold()
-            if "jarwis omega" in title_cf:
+            if "jarwis omega" in title_cf or title_cf in {"jarwis", "jarwis v1.0", "jarwis v1.1", "jarwis v1.2"}:
                 return
             _, win_pid = win32gui.GetWindowThreadProcessId(hwnd) if hasattr(win32gui, "GetWindowThreadProcessId") else (0, 0)
             if win_pid == current_pid:

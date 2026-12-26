@@ -358,75 +358,114 @@ class GeminiLiveDesktopAgent:
         return {"success": True, "approved": bool(approved)}
 
     async def _run(self, api_key: str) -> None:
-        reader_task: asyncio.Task | None = None
-        screen_input_task: asyncio.Task | None = None
-        audio_input_task: asyncio.Task | None = None
-        audio_output_task: asyncio.Task | None = None
+        """Marathon-capable Gemini Live loop with automatic silent reconnection."""
+        reconnect_delay = 1.5
+        max_reconnect_delay = 10.0
+        reconnect_count = 0
         try:
             from google import genai
             from google.genai import types
 
-            self._client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
-            config = self._build_config(types)
-            async with self._client.aio.live.connect(model=LIVE_MODEL, config=config) as session:
-                self._session = session
-                self._send_lock = asyncio.Lock()
-                reader_task = asyncio.create_task(self._reader_loop(session, types), name="jarwis-gemini-live-reader")
-                audio_output_task = asyncio.create_task(self._audio_output_loop(), name="jarwis-gemini-live-audio-output")
-                screen_input_task = asyncio.create_task(self._screen_input_loop(session, types), name="jarwis-gemini-live-screen-input")
-                audio_input_task = asyncio.create_task(self._audio_input_loop(session, types), name="jarwis-gemini-live-audio-input")
-                assert self._screen_input_ready is not None
+            while not (self._stop_event and self._stop_event.is_set()):
+                reader_task: asyncio.Task | None = None
+                screen_input_task: asyncio.Task | None = None
+                audio_input_task: asyncio.Task | None = None
+                audio_output_task: asyncio.Task | None = None
+                session_became_active = False
                 try:
-                    await asyncio.wait_for(self._screen_input_ready.wait(), timeout=10)
-                except asyncio.TimeoutError as exc:
-                    raise RuntimeError("Gemini Live ekran paylaşımını 10 saniyede başlatamadı.") from exc
-                if self._screen_input_error:
-                    raise RuntimeError(self._screen_input_error)
-                assert self._audio_input_ready is not None
-                try:
-                    await asyncio.wait_for(self._audio_input_ready.wait(), timeout=10)
-                except asyncio.TimeoutError as exc:
-                    raise RuntimeError("Gemini Live mikrofonu 10 saniyede başlatamadı.") from exc
-                if self._audio_input_error:
-                    raise RuntimeError(self._audio_input_error)
-                if self._screen_input_error:
-                    raise RuntimeError(self._screen_input_error)
+                    self._client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
+                    config = self._build_config(types)
+                    if self._audio_input_ready:
+                        self._audio_input_ready.clear()
+                    if self._screen_input_ready:
+                        self._screen_input_ready.clear()
+                    self._audio_input_error = ""
+                    self._screen_input_error = ""
+                    if self._turn_finished:
+                        self._turn_finished.set()
+                    async with self._client.aio.live.connect(model=LIVE_MODEL, config=config) as session:
+                        self._session = session
+                        self._send_lock = asyncio.Lock()
+                        reader_task = asyncio.create_task(self._reader_loop(session, types), name="jarwis-gemini-live-reader")
+                        audio_output_task = asyncio.create_task(self._audio_output_loop(), name="jarwis-gemini-live-audio-output")
+                        screen_input_task = asyncio.create_task(self._screen_input_loop(session, types), name="jarwis-gemini-live-screen-input")
+                        audio_input_task = asyncio.create_task(self._audio_input_loop(session, types), name="jarwis-gemini-live-audio-input")
+                        assert self._screen_input_ready is not None
+                        try:
+                            await asyncio.wait_for(self._screen_input_ready.wait(), timeout=10)
+                        except asyncio.TimeoutError as exc:
+                            raise RuntimeError("Gemini Live ekran paylaşımını 10 saniyede başlatamadı.") from exc
+                        if self._screen_input_error:
+                            raise RuntimeError(self._screen_input_error)
+                        assert self._audio_input_ready is not None
+                        try:
+                            await asyncio.wait_for(self._audio_input_ready.wait(), timeout=10)
+                        except asyncio.TimeoutError as exc:
+                            raise RuntimeError("Gemini Live mikrofonu 10 saniyede başlatamadı.") from exc
+                        if self._audio_input_error:
+                            raise RuntimeError(self._audio_input_error)
+                        if self._stop_event and self._stop_event.is_set():
+                            break
+                        session_became_active = True
+                        reconnect_delay = 1.5
+                        self._status.update({
+                            "active": True,
+                            "state": "listening",
+                            "last_error": "",
+                            "microphone_active": True,
+                            "screen_shared": True,
+                            "reconnect_count": reconnect_count,
+                        })
+                        if skydive_overlay is not None:
+                            skydive_overlay.clear_takeover()
+                            skydive_overlay.set_session_active(True, HUD_ACTIVE_TITLE)
+                        msg = (
+                            f"Gemini Live otomatik yenilendi (#{reconnect_count}). Kesintisiz devam ediliyor."
+                            if reconnect_count > 0
+                            else "Gemini Live aktif. Mikrofon ve ekran paylaşımı açık; doğal sesli yanıt hazır."
+                        )
+                        self._emit("session_started", {"model": LIVE_MODEL, "message": msg})
+                        if self._ready and not self._ready.is_set():
+                            self._ready.set()
+                        await self._writer_loop(session, types)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    message = str(exc).replace(api_key, "[API key]")[:500]
+                    self._status["last_error"] = message or type(exc).__name__
+                    # Fatal configuration / auth / missing mic errors stop immediately
+                    low_msg = message.lower()
+                    fatal = any(k in low_msg for k in ("api_key_invalid", "permission_denied", "mikrofonu açılamadı", "mikrofonu 10 saniyede"))
+                    if fatal or not session_became_active and not (self._ready and self._ready.is_set()):
+                        self._status["state"] = "error"
+                        self._emit("live_error", {"message": self._status["last_error"]})
+                        if self._ready and not self._ready.is_set():
+                            self._ready.set()
+                        break
+                    self._emit("live_reconnecting", {"message": f"Bağlantı yenileniyor ({reconnect_delay:.1f}s): {message[:120]}"})
+                finally:
+                    tasks = [task for task in (reader_task, screen_input_task, audio_input_task, audio_output_task, self._desktop_tool_task) if task and not task.done()]
+                    for task in tasks:
+                        task.cancel()
+                    if tasks:
+                        await asyncio.gather(*tasks, return_exceptions=True)
+                    self._session = None
+                    self._client = None
+                    self._send_lock = None
+                    self._desktop_tool_task = None
+
                 if self._stop_event and self._stop_event.is_set():
-                    raise RuntimeError("Gemini Live mikrofon veya ekran paylaşımı oturum başlamadan durdu.")
-                self._status.update({"active": True, "state": "listening", "last_error": "", "microphone_active": True, "screen_shared": True})
-                if skydive_overlay is not None:
-                    skydive_overlay.clear_takeover()
-                    skydive_overlay.set_session_active(True, HUD_ACTIVE_TITLE)
-                self._emit("session_started", {"model": LIVE_MODEL, "message": "Gemini Live aktif. Mikrofon ve ekran paylaşımı açık; doğal sesli yanıt hazır."})
-                if self._ready:
-                    self._ready.set()
-                await self._writer_loop(session, types)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            message = str(exc).replace(api_key, "[API key]")[:500]
-            self._status["last_error"] = message or type(exc).__name__
-            self._status["state"] = "error"
-            self._emit("live_error", {"message": self._status["last_error"]})
-            if self._ready:
-                self._ready.set()
+                    break
+                reconnect_count += 1
+                await asyncio.sleep(reconnect_delay)
+                reconnect_delay = min(max_reconnect_delay, reconnect_delay * 1.6)
         finally:
-            tasks = [task for task in (reader_task, screen_input_task, audio_input_task, audio_output_task, self._desktop_tool_task) if task and not task.done()]
-            for task in tasks:
-                task.cancel()
-            if tasks:
-                await asyncio.gather(*tasks, return_exceptions=True)
-            self._session = None
-            self._client = None
-            self._send_lock = None
-            was_active = bool(self._status.get("active"))
             self._status.update({"active": False, "state": "idle", "screen_shared": False, "microphone_active": False, "audio_output_ready": False, "cloud_streaming": False})
             if skydive_overlay is not None:
                 skydive_overlay.set_island_state("hidden")
+                skydive_overlay.set_session_active(False)
             self._pending_approval = None
             self._approval_future = None
-            if skydive_overlay is not None:
-                skydive_overlay.set_session_active(False)
             if self._ready and not self._ready.is_set():
                 self._ready.set()
             if was_active:
@@ -1132,12 +1171,18 @@ class GeminiLiveDesktopAgent:
             post_bytes = None
             post_mime = "image/jpeg"
             if primary_ok and not skip_post_snap and primary_name in {"open_application", "open_url", "browser_search", "steam_install", "screen_action", "screen_sequence"}:
-                if primary_name in {"open_application", "open_url", "browser_search", "steam_install"}:
-                    settle, cap_dim, cap_q = 0.03, 768, 45
-                else:
-                    settle, cap_dim, cap_q = 0.0, 768, 45
-                if settle > 0:
-                    await asyncio.sleep(settle)
+                cap_dim, cap_q = 768, 46
+                try:
+                    from screen_indexer import get_screen_indexer
+
+                    _idx = get_screen_indexer()
+                    # Trigger immediate re-index so next click uses fresh RAM element map
+                    _idx.trigger_reindex()
+                    max_wait = 0.50 if primary_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.25
+                    await asyncio.to_thread(_idx.wait_for_screen_change, getattr(self, "_pre_action_thumb", None), max_wait)
+                except Exception:
+                    if primary_name in {"open_application", "open_url", "browser_search", "steam_install"}:
+                        await asyncio.sleep(0.05)
                 try:
                     if hasattr(self.screen_pilot, "capture_bytes"):
                         snap = await asyncio.to_thread(self.screen_pilot.capture_bytes, 0, cap_dim, cap_q)
@@ -1330,33 +1375,71 @@ class GeminiLiveDesktopAgent:
         raw_xy = (args.get("x"), args.get("y"))
         refine_detail: dict[str, Any] = {}
         if action_type in {"click", "double_click", "right_click"} and (target_text or reason):
-            # Turbo fast-path:
-            # 1) Try local UI Automation first (~0.05-0.12s, zero network).
-            # 2) If Gemini Live already supplied valid (x, y), click immediately (0ms)!
-            # 3) Only call slow REST vision refine when coordinates are missing/invalid.
+            # 3-Tier Hybrid Resolver (fixes non-fullscreen/windowed clicks + massive speedup):
+            #   Tier 0: Pre-indexed RAM map of active foreground window (~1-5 ms, 0 network)
+            #   Tier 1: Live Windows UI Automation on active foreground window (~50-100 ms)
+            #   Tier 2: Live built-in Turkish Windows.Media.Ocr on cropped foreground window
+            #   Tier 3: Vision refine (box_2d) or live direct (x, y) fallback
             has_valid_xy = False
+            safe_ax: float | None = None
+            safe_ay: float | None = None
             try:
                 fx, fy = float(args.get("x")), float(args.get("y"))
-                has_valid_xy = (0.0 <= fx <= 1.0) and (0.0 <= fy <= 1.0) and (fx > 0.0 or fy > 0.0)
+                if (0.0 <= fx <= 1.0) and (0.0 <= fy <= 1.0) and (fx > 0.0 or fy > 0.0):
+                    has_valid_xy = True
+                    safe_ax, safe_ay = fx, fy
             except (TypeError, ValueError):
                 has_valid_xy = False
 
-            uia_hit = None
-            if target_text:
+            _idx = None
+            skip_local = False
+            try:
+                from screen_indexer import get_screen_indexer
+
+                _idx = get_screen_indexer()
+                skip_local = _idx.should_skip_local_for_target(target_text) if target_text else False
+                self._pre_action_thumb = await asyncio.to_thread(_idx.capture_thumb)
+            except Exception:
+                _idx = None
+
+            hit: dict[str, Any] | None = None
+            # Tier 0: Pre-indexed RAM screen map (instant!)
+            if target_text and not skip_local and _idx is not None:
+                try:
+                    hit = _idx.resolve_target(target_text, approx_x=safe_ax, approx_y=safe_ay)
+                except Exception:
+                    hit = None
+
+            # Tier 1: Live Windows UI Automation on actual foreground window
+            if hit is None and target_text and not skip_local:
                 try:
                     from screen_pilot import find_ui_element_point
-                    uia_hit = await asyncio.to_thread(find_ui_element_point, target_text, 0.06)
-                except Exception:
-                    uia_hit = None
 
-            if isinstance(uia_hit, dict) and uia_hit.get("point") is not None:
-                raw_action["x"], raw_action["y"] = uia_hit["point"]
+                    uia_hit = await asyncio.to_thread(find_ui_element_point, target_text, safe_ax, safe_ay, 0.10)
+                    if isinstance(uia_hit, dict) and uia_hit.get("point") is not None:
+                        hit = {**uia_hit, "method": "uia_live"}
+                except Exception:
+                    hit = None
+
+            # Tier 2: Live built-in Turkish Windows OCR (cropped to foreground window!)
+            if hit is None and target_text and not skip_local and _idx is not None:
+                try:
+                    hit = await asyncio.to_thread(_idx.scan_ocr_region_live, target_text, safe_ax, safe_ay)
+                except Exception:
+                    hit = None
+
+            if isinstance(hit, dict) and hit.get("point") is not None:
+                raw_action["x"], raw_action["y"] = hit["point"]
                 raw_action.pop("box_2d", None)
-                click_method = "uia_fast"
-                if isinstance(uia_hit.get("bounds"), (list, tuple)) and len(uia_hit["bounds"]) == 4:
-                    raw_action["_screen_bounds"] = list(uia_hit["bounds"])
-            elif has_valid_xy:
+                click_method = str(hit.get("method") or "hybrid_local")
+                if isinstance(hit.get("bounds"), (list, tuple)) and len(hit["bounds"]) == 4:
+                    raw_action["_screen_bounds"] = list(hit["bounds"])
+                if _idx is not None and target_text:
+                    _idx.clear_failure(target_text)
+            elif has_valid_xy and not skip_local:
                 click_method = "live_direct"
+                if _idx is not None and target_text:
+                    _idx.record_failure(target_text)
             elif hasattr(self.screen_pilot, "refine_click_point_detailed"):
                 refine_detail = await asyncio.to_thread(
                     self.screen_pilot.refine_click_point_detailed,

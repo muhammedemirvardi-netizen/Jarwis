@@ -384,9 +384,12 @@ async def _lifespan(application: FastAPI):
                 except Exception:
                     pass
 
-        global proactive_assistant, timer_manager, second_brain, automation_pro, gesture_controller
+        global proactive_assistant, timer_manager, second_brain, automation_pro, gesture_controller, screen_indexer
         proactive_assistant = ProactiveAssistant(on_suggestion=_on_proactive_suggestion, poll_interval_sec=6.0)
         proactive_assistant.start()
+
+        from screen_indexer import get_screen_indexer
+        screen_indexer = get_screen_indexer()
 
         from jarwis_timers import TimerReminderManager
         from jarwis_second_brain import SecondBrain
@@ -421,7 +424,7 @@ async def _lifespan(application: FastAPI):
     try:
         yield
     finally:
-        for _svc_name in ("proactive_assistant", "timer_manager", "second_brain", "automation_pro", "gesture_controller"):
+        for _svc_name in ("proactive_assistant", "timer_manager", "second_brain", "automation_pro", "gesture_controller", "screen_indexer"):
             _svc = globals().get(_svc_name)
             if _svc is not None:
                 try:
@@ -4981,6 +4984,29 @@ async def overlay_subtitle(request: Request):
         return {"success": True}
     except Exception as exc:
         return {"success": False, "error": str(exc)[:160]}
+
+
+@app.get("/api/screen-indexer/status")
+async def screen_indexer_status():
+    from screen_indexer import get_screen_indexer
+
+    return {"success": True, **get_screen_indexer().stats()}
+
+
+@app.post("/api/screen-indexer/reindex")
+async def screen_indexer_reindex():
+    from screen_indexer import get_screen_indexer
+
+    idx = get_screen_indexer()
+    snap = await asyncio.to_thread(idx.index_once)
+    return {
+        "success": True,
+        "index_ms": round(snap.index_ms, 1),
+        "uia_count": snap.uia_count,
+        "ocr_count": snap.ocr_count,
+        "total_elements": len(snap.elements),
+        "fg_window": snap.fg_window,
+    }
 
 
 @app.post("/api/overlay/step-badge")
