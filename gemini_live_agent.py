@@ -21,6 +21,11 @@ try:
     from local_wake_gate import LocalWakeGate
 except Exception:
     LocalWakeGate = None  # type: ignore[assignment,misc]
+try:
+    from skydive_engine_standalone import ContinuousScreenStreamer, HumanInterruptGuard
+except Exception:
+    ContinuousScreenStreamer = None  # type: ignore[assignment,misc]
+    HumanInterruptGuard = None  # type: ignore[assignment,misc]
 
 
 LIVE_MODEL = "gemini-3.8-live"
@@ -181,6 +186,8 @@ class GeminiLiveDesktopAgent:
         self._last_tool_call_sig = ""
         self._last_tool_call_at = 0.0
         self._wake_gate = LocalWakeGate(sleep_timeout_sec=25.0) if LocalWakeGate is not None else None
+        self._interrupt_guard = HumanInterruptGuard(move_threshold_px=48, double_esc_window_sec=0.85) if HumanInterruptGuard is not None else None
+        self._skydive_streamer = ContinuousScreenStreamer(max_dim=896, jpeg_quality=50, active_fps=6.0, idle_fps=1.2) if ContinuousScreenStreamer is not None else None
         self._next_event_id = 1
         self._events: deque[dict[str, Any]] = deque(maxlen=MAX_EVENTS)
         self._status: dict[str, Any] = {
@@ -1585,6 +1592,16 @@ class GeminiLiveDesktopAgent:
                     "paused": True,
                     "completed_steps": executed_steps,
                     "error": "Kullanıcı kontrolü devraldı; sıralı işlem duraklatıldı.",
+                }
+            if self._interrupt_guard is not None and self._interrupt_guard.check_interrupt():
+                self._interrupt_guard.reset()
+                if skydive_overlay is not None:
+                    skydive_overlay.set_hud_status("Duraklatıldı · Kontrol sende", "paused")
+                return {
+                    "success": False,
+                    "paused": True,
+                    "completed_steps": executed_steps,
+                    "error": "Çift ESC / fare hareketi algılandı; kontrol kullanıcıya devredildi.",
                 }
             res = await self._execute_function("screen_action", step)
             executed_steps.append({"step": idx + 1, "action": step.get("action"), "success": bool(res.get("success")), "error": res.get("error")})
