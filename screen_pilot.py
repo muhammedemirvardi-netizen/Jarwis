@@ -1642,6 +1642,17 @@ def normalize_pc_actions(actions: Any, screen: dict[str, Any]) -> list[dict[str,
             if point is None:
                 continue
             item["x"], item["y"] = point
+            if isinstance(raw.get("_screen_bounds"), (list, tuple)) and len(raw["_screen_bounds"]) == 4:
+                item["_screen_bounds"] = list(raw["_screen_bounds"])
+            if raw.get("target_text"):
+                item["target_text"] = str(raw.get("target_text") or "")[:80]
+            if isinstance(raw.get("modifiers"), list):
+                item["modifiers"] = [
+                    str(m).strip().lower()
+                    for m in raw["modifiers"]
+                    if str(m).strip().lower() in {"ctrl", "control", "shift", "alt"}
+                ]
+            item["x"], item["y"] = point
             if raw.get("target_text"):
                 item["target_text"] = str(raw.get("target_text") or "")[:160]
             if isinstance(raw.get("box_2d"), (list, tuple)) and len(raw.get("box_2d")) == 4:
@@ -1742,11 +1753,25 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                         )
                 except Exception:
                     pass
-                click_mouse("right" if kind == "right_click" else "left")
-                if kind == "double_click":
-                    time.sleep(0.045)
-                    click_mouse("left")
-                results.append({"success": True, "type": kind, "x": x, "y": y})
+                mods = action.get("modifiers") if isinstance(action.get("modifiers"), list) else []
+                held_vks: list[int] = []
+                mod_vk_map = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12}
+                try:
+                    for mod in mods:
+                        vk = mod_vk_map.get(str(mod).lower())
+                        if vk:
+                            ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
+                            held_vks.append(vk)
+                    if held_vks:
+                        time.sleep(0.03)
+                    click_mouse("right" if kind == "right_click" else "left")
+                    if kind == "double_click":
+                        time.sleep(0.045)
+                        click_mouse("left")
+                finally:
+                    for vk in reversed(held_vks):
+                        ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
+                results.append({"success": True, "type": kind, "x": x, "y": y, "modifiers": mods})
             elif kind == "type":
                 paste_text(str(action.get("text") or ""))
                 results.append({"success": True, "type": kind, "chars": len(str(action.get("text") or ""))})

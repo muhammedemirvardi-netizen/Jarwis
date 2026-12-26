@@ -137,6 +137,10 @@ Bir iş klavye kısayoluyla yapılabiliyorsa ASLA ekranda buton arayıp tıklama
   * Kopyala / yapıştır / kes / tümünü seç / geri al / kaydet: ctrl+c / ctrl+v / ctrl+x / ctrl+a / ctrl+z / ctrl+s
 - Çok adımlı hızlı arayüz işlerinde (ör. "/" -> type -> enter, veya ctrl+l -> type -> enter, veya esc -> ctrl+w) tek tek beklemek yerine screen_sequence aracını kullanarak tek seferde akıcı şekilde uygula.
 - Kullanıcı bir şeyin NEREDE olduğunu sorarsa, "göster", "işaretle", "nasıl yaparım" derse veya bir ayarı tarif etmeni isterse tıklamak yerine highlight_screen aracını çağır (kutu + ok + kısa Türkçe etiket çizer).
+- Tıklama sonucu ekranda yeni pencere, yazı, simge veya PC (ör. Cisco Packet Tracer) AÇIKÇA görünmeden ASLA "koydum", "seçtim", "görüyorum" ya da "tamamlandı" deme; görünmüyorsa açıkça "henüz olmadı" de ve düzelt.
+- FORM / GİRİŞ KUTUSU KURALI (ÇOK ÖNEMLİ): "IPv4 Address", "Subnet Mask", "Default Gateway", "DNS Server", "Username", "Password" gibi SOLDADAKİ ETİKET yazısına tıklamak yerine etiket + target_relation="right_input" ver! Böylece tam sağındaki beyaz giriş kutusuna tıklar.
+- GÖRELİ KONUM KURALI: Kullanıcı "altına tıkla" derse target_relation="below", "üstüne tıkla" derse "above", "sağına tıkla" derse "right", "soluna tıkla" derse "left" ver (gerekirse offset_x / offset_y piksel ayarla).
+- CTRL+CLICK / SHIFT+CLICK KURALI: Cisco Packet Tracer'da çoklu cihaz yerleştirme veya çoklu seçim istenirse tıklarken mutlaka modifiers=["ctrl"] (veya ["shift"]) gönder! Asla Ctrl basmadan boş ekrana 4 kere tıklama!
 - Kullanıcı işi yapmanı ("aç", "tıkla", "başlat", "durdur", "kapat", "hallet") isterse "sıraya alındı" deme; beklemeden doğrudan eyleme geç.
 - Kullanıcı fareyi kendisi hareket ettirip veya ESC basıp kontrolü devralırsa (araç paused=true dönerse) hemen dur ve kısaca "Kontrol sende, devam etmemi istediğinde söyle" de.
 Kesinlik ve tekrar etmeme kuralları:
@@ -1351,10 +1355,37 @@ class GeminiLiveDesktopAgent:
             return safe_result
 
         raw_action: dict[str, Any] = {"type": action_type, "reason": reason}
-        for key in ("x", "y", "button", "text", "keys", "key", "amount", "duration_ms"):
+        for key in ("x", "y", "button", "text", "keys", "key", "amount", "duration_ms", "modifiers"):
             if key in args:
                 raw_action[key] = args[key]
         target_text = str(args.get("target_text") or "").strip()[:160]
+        target_relation = str(args.get("target_relation") or "").strip().lower()
+        try:
+            offset_x = float(args.get("offset_x") or 0.0)
+        except (TypeError, ValueError):
+            offset_x = 0.0
+        try:
+            offset_y = float(args.get("offset_y") or 0.0)
+        except (TypeError, ValueError):
+            offset_y = 0.0
+        # Auto-infer relative target from Turkish phrasing if the model forgot target_relation.
+        if not target_relation and target_text:
+            _ctx_tr = f"{reason} {self._last_user_request}".lower()
+            if any(w in _ctx_tr for w in ("giriş kutu", "giris kutu", "girme çubuğ", "girme cubug", "yazma kutu", "metin kutu", "kutucuğ", "kutusuna", "alanına tıkla", "alanina tikla", "input box")):
+                target_relation = "right_input"
+            elif any(w in _ctx_tr for w in ("altına", "altina", "altındaki", "altindaki", "aşağısına", "asagisina")):
+                target_relation = "below"
+            elif any(w in _ctx_tr for w in ("üstüne", "ustune", "üstündeki", "ustundeki", "yukarısına", "yukarisina")):
+                target_relation = "above"
+            elif any(w in _ctx_tr for w in ("sağına", "sagina", "sağındaki", "sagindaki")):
+                target_relation = "right"
+            elif any(w in _ctx_tr for w in ("soluna", "solundaki")):
+                target_relation = "left"
+        # Auto-attach ctrl modifier if the user explicitly asked for Ctrl+click
+        if action_type in {"click", "double_click"} and not raw_action.get("modifiers"):
+            _req_low = f"{reason} {self._last_user_request}".lower()
+            if any(w in _req_low for w in ("ctrl bas", "ctrl ile", "ctrl'ye bas", "kontrol bas")):
+                raw_action["modifiers"] = ["ctrl"]
         is_pointer_action = action_type in {"click", "double_click", "right_click"}
         has_valid_xy = False
         if is_pointer_action:
@@ -1576,6 +1607,50 @@ class GeminiLiveDesktopAgent:
             if action_type in {"click", "double_click", "right_click"}:
                 return {"success": False, "error": "Tıklama koordinatı geçersiz. Ekranı yeniden incele; 0-1 arası ekran oranı ve target_text ver."}
             return {"success": False, "error": "Bu masaüstü adımı desteklenmiyor."}
+
+        # Apply relative offset (e.g. "right_input" next to "IPv4 Address", "below" "Static").
+        if action_type in {"click", "double_click", "right_click"} and (target_relation or offset_x or offset_y):
+            vs_w = max(1.0, float(coordinate_screen.get("width") or 1920))
+            vs_h = max(1.0, float(coordinate_screen.get("height") or 1080))
+            vs_l = float(coordinate_screen.get("left") or 0)
+            vs_t = float(coordinate_screen.get("top") or 0)
+            bx = actions[0].get("_screen_bounds")
+            cur_x = float(actions[0]["x"])
+            cur_y = float(actions[0]["y"])
+            dx_px, dy_px = offset_x, offset_y
+            if target_relation in {"right_input", "right"}:
+                if isinstance(bx, (list, tuple)) and len(bx) == 4:
+                    # Place click cleanly inside the input field to the right of the label!
+                    right_edge = float(bx[2])
+                    # Shift past label width + comfortable margin into the input box
+                    shift_px = 190.0 if target_relation == "right_input" else 70.0
+                    cur_x = max(0.0, min(1.0, (right_edge + shift_px - vs_l) / vs_w))
+                    cur_y = max(0.0, min(1.0, ((float(bx[1]) + float(bx[3])) * 0.5 - vs_t) / vs_h))
+                else:
+                    dx_px += 190.0 if target_relation == "right_input" else 70.0
+            elif target_relation == "left":
+                if isinstance(bx, (list, tuple)) and len(bx) == 4:
+                    cur_x = max(0.0, min(1.0, (float(bx[0]) - 60.0 - vs_l) / vs_w))
+                else:
+                    dx_px -= 70.0
+            elif target_relation == "below":
+                if isinstance(bx, (list, tuple)) and len(bx) == 4:
+                    cur_x = max(0.0, min(1.0, ((float(bx[0]) + float(bx[2])) * 0.5 - vs_l) / vs_w))
+                    cur_y = max(0.0, min(1.0, (float(bx[3]) + 42.0 - vs_t) / vs_h))
+                else:
+                    dy_px += 48.0
+            elif target_relation == "above":
+                if isinstance(bx, (list, tuple)) and len(bx) == 4:
+                    cur_y = max(0.0, min(1.0, (float(bx[1]) - 36.0 - vs_t) / vs_h))
+                else:
+                    dy_px -= 42.0
+            if dx_px or dy_px:
+                cur_x = max(0.0, min(1.0, cur_x + dx_px / vs_w))
+                cur_y = max(0.0, min(1.0, cur_y + dy_px / vs_h))
+            actions[0]["x"] = cur_x
+            actions[0]["y"] = cur_y
+            actions[0].pop("_screen_bounds", None)
+            click_method = f"{click_method}+{target_relation or 'offset'}"
 
         if _needs_confirmation(self._last_user_request, actions[0]):
             summary = reason or f"Ekranda {action_type} işlemi"
@@ -1887,7 +1962,19 @@ class GeminiLiveDesktopAgent:
                 ),
                 "x": types.Schema(type=number, description="Tüm masaüstüne göre 0 ile 1 arasında yatay konum."),
                 "y": types.Schema(type=number, description="Tüm masaüstüne göre 0 ile 1 arasında dikey konum."),
-                "target_text": types.Schema(type=string, description="Tıklanacak buton, bağlantı veya öğenin ekrandaki tam metni (ör. 'Yükle', 'İndir', 'Install')."),
+                "target_text": types.Schema(type=string, description="Tıklanacak buton, bağlantı veya referans etiketin ekrandaki tam metni (ör. 'Yükle', 'IPv4 Address', 'Static')."),
+                "target_relation": types.Schema(
+                    type=string,
+                    enum=["center", "right_input", "below", "above", "left", "right"],
+                    description="Etikete göre tıklama konumu. Giriş kutusuna tıklamak için 'right_input', altına tıklamak için 'below' kullan.",
+                ),
+                "offset_x": types.Schema(type=number, description="Ek yatay piksel kaydırma (opsiyonel)."),
+                "offset_y": types.Schema(type=number, description="Ek dikey piksel kaydırma (opsiyonel)."),
+                "modifiers": types.Schema(
+                    type=types.Type.ARRAY,
+                    items=types.Schema(type=string),
+                    description="Tıklarken basılı tutulacak tuşlar (ör. ['ctrl'] veya ['shift'] — Cisco Packet Tracer çoklu seçim/yerleştirme için!).",
+                ),
                 "button": types.Schema(type=string, enum=["left", "right"]),
                 "text": types.Schema(type=string, description="Ekrana yazılacak metin."),
                 "keys": types.Schema(type=types.Type.ARRAY, items=types.Schema(type=string)),
