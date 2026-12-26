@@ -271,6 +271,7 @@ class IndexedElement:
 @dataclass
 class ScreenMapSnapshot:
     elements: list[IndexedElement] = field(default_factory=list)
+    exact_map: dict[str, IndexedElement] = field(default_factory=dict)
     fg_window: dict[str, Any] = field(default_factory=dict)
     screen_bbox: tuple[int, int, int, int] = (0, 0, 1920, 1080)
     indexed_at: float = 0.0
@@ -308,6 +309,8 @@ class ScreenIndexer:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
+        # Pre-warm persistent Windows.Media.Ocr PowerShell worker immediately so first OCR hit is ~95ms.
+        threading.Thread(target=self._ocr._ensure_started, name="jarwis-ocr-prewarm", daemon=True).start()
         self._thread = threading.Thread(target=self._loop, name="jarwis-screen-indexer", daemon=True)
         self._thread.start()
 
@@ -375,6 +378,19 @@ class ScreenIndexer:
         if fg_now.get("hwnd") and snap.fg_window.get("hwnd") and fg_now["hwnd"] != snap.fg_window["hwnd"]:
             return None
 
+        # O(1) exact match fast-path (~0.01ms) when no tie-breaking approx coords are needed
+        if approx_x is None and approx_y is None and needle in snap.exact_map:
+            el = snap.exact_map[needle]
+            self._cache_hits += 1
+            return {
+                "point": (el.x_norm, el.y_norm),
+                "bounds": list(el.bounds),
+                "text": el.text,
+                "method": f"preindex_{el.source}",
+                "score": 1.04 if el.source == "uia" else 1.0,
+                "window": snap.fg_window.get("title", ""),
+            }
+
         best_score = 0.0
         best_el: IndexedElement | None = None
         for el in snap.elements:
@@ -432,6 +448,7 @@ class ScreenIndexer:
         items = self._capture_and_ocr(fg)
         if not items:
             return None
+
         best_score = 0.0
         best_el: IndexedElement | None = None
         for el in items:
@@ -466,9 +483,20 @@ class ScreenIndexer:
         }
 
     def capture_thumb(self) -> Any:
-        """Grab a fast 64x36 grayscale thumbnail for perceptual screen-change detection."""
+        """Grab a fast 64x36 grayscale thumbnail via Win32 GDI BitBlt (~11ms)."""
         if not IS_WINDOWS:
             return None
+        try:
+            import cv2
+            from screen_pilot import _gdi_grab_bgr
+
+            s_l, s_t, s_r, s_b = _virtual_screen_bbox()
+            bgr = _gdi_grab_bgr(s_l, s_t, s_r - s_l, s_b - s_t)
+            if bgr is not None:
+                small = cv2.resize(bgr, (64, 36), interpolation=cv2.INTER_NEAREST)
+                return cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        except Exception:
+            pass
         try:
             import cv2
             import numpy as np
@@ -476,30 +504,31 @@ class ScreenIndexer:
 
             img = ImageGrab.grab(all_screens=True)
             arr = np.asarray(img)
-            small = cv2.resize(arr, (64, 36), interpolation=cv2.INTER_AREA)
-            return cv2.cvtColor(small, cv2.COLOR_RGB2GRAY).astype(np.float32)
+            small = cv2.resize(arr, (64, 36), interpolation=cv2.INTER_NEAREST)
+            return cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
         except Exception:
             return None
 
-    def wait_for_screen_change(self, prev_thumb: Any, max_wait_sec: float = 0.55, threshold: float = 1.8) -> bool:
-        """Return immediately once the screen changes visually (instead of fixed sleeps)."""
+    def wait_for_screen_change(self, prev_thumb: Any, max_wait_sec: float = 0.35, threshold: float = 1.6) -> bool:
+        """Return immediately once the screen changes visually (15ms polling via BitBlt)."""
         if prev_thumb is None or not IS_WINDOWS:
-            time.sleep(min(0.08, max_wait_sec))
+            time.sleep(min(0.03, max_wait_sec))
             return True
         try:
             import numpy as np
         except Exception:
-            time.sleep(min(0.08, max_wait_sec))
+            time.sleep(min(0.03, max_wait_sec))
             return True
-        deadline = time.monotonic() + max(0.05, float(max_wait_sec))
+        prev_i16 = prev_thumb.astype(np.int16)
+        deadline = time.monotonic() + max(0.04, float(max_wait_sec))
         while time.monotonic() < deadline:
             cur = self.capture_thumb()
             if cur is not None and cur.shape == prev_thumb.shape:
-                mad = float(np.mean(np.abs(cur - prev_thumb)))
+                mad = float(np.mean(np.abs(cur.astype(np.int16) - prev_i16)))
                 if mad >= threshold:
                     self.trigger_reindex()
                     return True
-            time.sleep(0.025)
+            time.sleep(0.015)
         self.trigger_reindex()
         return False
 
@@ -579,13 +608,24 @@ class ScreenIndexer:
             rx1, ry1, rx2, ry2 = s_l, s_t, s_r, s_b
         img_path = self._tmp_imgs[self._tmp_idx % 2]
         self._tmp_idx += 1
+        saved = False
         try:
-            from PIL import ImageGrab
+            import cv2
+            from screen_pilot import _gdi_grab_bgr
 
-            img = ImageGrab.grab(bbox=(rx1, ry1, rx2, ry2), all_screens=True)
-            img.convert("RGB").save(img_path, format="JPEG", quality=74)
+            bgr = _gdi_grab_bgr(rx1, ry1, rx2 - rx1, ry2 - ry1)
+            if bgr is not None:
+                saved = bool(cv2.imwrite(str(img_path), bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 74]))
         except Exception:
-            return []
+            saved = False
+        if not saved:
+            try:
+                from PIL import ImageGrab
+
+                img = ImageGrab.grab(bbox=(rx1, ry1, rx2, ry2), all_screens=True)
+                img.convert("RGB").save(img_path, format="JPEG", quality=74)
+            except Exception:
+                return []
         raw_items = self._ocr.recognize_image_file(img_path)
         results: list[IndexedElement] = []
         for item in raw_items:
@@ -620,8 +660,14 @@ class ScreenIndexer:
         uia_items = self._collect_uia_elements(fg, bbox)
         ocr_items = self._capture_and_ocr(fg)
         merged = uia_items + ocr_items
+        exact_map: dict[str, IndexedElement] = {}
+        # UIA entries inserted first so exact matches prefer UIA precision over OCR
+        for el in merged:
+            if el.norm and el.norm not in exact_map:
+                exact_map[el.norm] = el
         snap = ScreenMapSnapshot(
             elements=merged,
+            exact_map=exact_map,
             fg_window=fg,
             screen_bbox=bbox,
             indexed_at=time.monotonic(),
@@ -651,7 +697,7 @@ class ScreenIndexer:
                 changed = (hwnd != self._last_hwnd) or (rect != self._last_rect)
                 if not changed and thumb is not None and self._last_thumb is not None and np is not None:
                     if thumb.shape == self._last_thumb.shape:
-                        mad = float(np.mean(np.abs(thumb - self._last_thumb)))
+                        mad = float(np.mean(np.abs(thumb.astype(np.int16) - self._last_thumb.astype(np.int16))))
                         changed = mad >= 1.8
                 elif self._last_thumb is None:
                     changed = True
@@ -680,6 +726,6 @@ def get_screen_indexer() -> ScreenIndexer:
     global _GLOBAL_INDEXER
     with _GLOBAL_LOCK:
         if _GLOBAL_INDEXER is None:
-            _GLOBAL_INDEXER = ScreenIndexer(poll_sec=0.35)
+            _GLOBAL_INDEXER = ScreenIndexer(poll_sec=0.25)
             _GLOBAL_INDEXER.start()
         return _GLOBAL_INDEXER

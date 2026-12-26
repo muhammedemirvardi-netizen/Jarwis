@@ -424,6 +424,9 @@ async def _lifespan(application: FastAPI):
     if GEMINI_LIVE_LOADED and gemini_live_agent and os.environ.get("JARWIS_DISABLE_LIVE_PREWARM") != "1":
         async def _prewarm_gemini_live() -> None:
             try:
+                from screen_pilot import prewarm_vision_client
+
+                await asyncio.to_thread(prewarm_vision_client)
                 await gemini_live_agent.start(wait_for_command=True)
                 print("[JARWIS] Gemini Live pre-warmed and ready!")
             except Exception as exc:

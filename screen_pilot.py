@@ -28,6 +28,66 @@ except Exception:
     _SP_HTTP_SESSION = None
 
 _GENAI_CLIENTS: dict[str, Any] = {}
+_CLIPBOARD_GEN = 0
+_CLIPBOARD_LOCK = threading.Lock()
+_GDI_LOCAL = threading.local()
+
+
+def _gdi_grab_bgr(left: int, top: int, width: int, height: int) -> Any:
+    """Thread-local reusable Win32 GDI BitBlt grab returning BGR ndarray (~11ms on 1080p)."""
+    if not IS_WINDOWS:
+        return None
+    import numpy as np
+    import win32gui
+    import win32ui
+
+    w, h = max(1, int(width)), max(1, int(height))
+    state = getattr(_GDI_LOCAL, "state", None)
+    if state is None or state["w"] != w or state["h"] != h:
+        # Release previous GDI objects cleanly before recreating
+        if state is not None:
+            try:
+                state["memdc"].DeleteDC()
+            except Exception:
+                pass
+            try:
+                state["srcdc"].DeleteDC()
+            except Exception:
+                pass
+            try:
+                win32gui.ReleaseDC(state["hwnd"], state["hwindc"])
+            except Exception:
+                pass
+            try:
+                win32gui.DeleteObject(state["bmp"].GetHandle())
+            except Exception:
+                pass
+        hwnd = win32gui.GetDesktopWindow()
+        hwindc = win32gui.GetWindowDC(hwnd)
+        srcdc = win32ui.CreateDCFromHandle(hwindc)
+        memdc = srcdc.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
+        bmp.CreateCompatibleBitmap(srcdc, w, h)
+        memdc.SelectObject(bmp)
+        state = {"hwnd": hwnd, "hwindc": hwindc, "srcdc": srcdc, "memdc": memdc, "bmp": bmp, "w": w, "h": h}
+        _GDI_LOCAL.state = state
+
+    state["memdc"].BitBlt((0, 0), (w, h), state["srcdc"], (int(left), int(top)), win32con.SRCCOPY)
+    raw = state["bmp"].GetBitmapBits(True)
+    # GDI bitmap is BGRA; slicing [:, :, :3] yields OpenCV BGR with zero color conversion!
+    return np.frombuffer(raw, dtype=np.uint8).reshape((h, w, 4))[:, :, :3]
+
+
+def prewarm_vision_client() -> None:
+    """Pre-initialize Gemini REST client so the first Vision box_2d call has zero cold-start."""
+    try:
+        api_key = str((load_settings(include_secrets=True).get("ai") or {}).get("api_key") or "").strip()
+        if api_key and api_key not in _GENAI_CLIENTS:
+            from google import genai
+
+            _GENAI_CLIENTS[api_key] = genai.Client(api_key=api_key, http_options={"timeout": 10000})
+    except Exception:
+        pass
 
 from model_router import (
     AUTO_MODEL,
@@ -199,14 +259,50 @@ class ScreenPilot:
             time.sleep(delay)
 
         bbox = virtual_screen_bbox()
-        image = ImageGrab.grab(bbox=bbox, all_screens=True)
-        original_width, original_height = image.size
+        vs_l, vs_t, vs_r, vs_b = bbox
+        original_width = max(1, vs_r - vs_l)
+        original_height = max(1, vs_b - vs_t)
         limit = max(640, min(int(max_dim or 1920), 2560))
         q = max(40, min(int(quality or 78), 95))
 
-        raw, out_w, out_h, thumb_gray = _encode_image_fast(image, limit, q, compute_thumb=compute_thumb)
-        if len(raw) > MAX_SCREENSHOT_BYTES:
-            raw, out_w, out_h, thumb_gray = _encode_image_fast(image, limit, max(40, q - 20), compute_thumb=compute_thumb)
+        raw = b""
+        out_w, out_h = original_width, original_height
+        thumb_gray = None
+        # Fast path: Win32 GDI BitBlt -> direct BGR encode (zero PIL/RGB roundtrip!)
+        if IS_WINDOWS:
+            try:
+                import cv2
+
+                bgr_full = _gdi_grab_bgr(vs_l, vs_t, original_width, original_height)
+                if bgr_full is not None:
+                    if original_width > limit or original_height > limit:
+                        scale = min(limit / float(original_width), limit / float(original_height))
+                        out_w = max(1, int(round(original_width * scale)))
+                        out_h = max(1, int(round(original_height * scale)))
+                        bgr_enc = cv2.resize(bgr_full, (out_w, out_h), interpolation=cv2.INTER_AREA)
+                    else:
+                        bgr_enc = bgr_full
+                    if compute_thumb:
+                        thumb_gray = cv2.cvtColor(
+                            cv2.resize(bgr_enc, (64, 36), interpolation=cv2.INTER_NEAREST),
+                            cv2.COLOR_BGR2GRAY,
+                        )
+                    ok, encoded = cv2.imencode(".jpg", bgr_enc, [int(cv2.IMWRITE_JPEG_QUALITY), int(q)])
+                    if ok:
+                        raw = encoded.tobytes()
+                        if len(raw) > MAX_SCREENSHOT_BYTES:
+                            ok2, enc2 = cv2.imencode(".jpg", bgr_enc, [int(cv2.IMWRITE_JPEG_QUALITY), max(40, int(q) - 20)])
+                            if ok2:
+                                raw = enc2.tobytes()
+            except Exception:
+                raw = b""
+
+        if not raw:
+            image = ImageGrab.grab(bbox=bbox, all_screens=True)
+            original_width, original_height = image.size
+            raw, out_w, out_h, thumb_gray = _encode_image_fast(image, limit, q, compute_thumb=compute_thumb)
+            if len(raw) > MAX_SCREENSHOT_BYTES:
+                raw, out_w, out_h, thumb_gray = _encode_image_fast(image, limit, max(40, q - 20), compute_thumb=compute_thumb)
         if len(raw) > MAX_SCREENSHOT_BYTES:
             raise RuntimeError("screenshot_too_large")
 
@@ -353,15 +449,12 @@ class ScreenPilot:
                     orig_w, orig_h = _im.size
             else:
                 bbox = virtual_screen_bbox()
-                full_img = ImageGrab.grab(bbox=bbox, all_screens=True).convert("RGB")
-                orig_w, orig_h = full_img.size
-                if orig_w <= 0 or orig_h <= 0:
+                full_snap = self.capture_bytes(delay_sec=0.0, max_dim=1024, quality=68)
+                full_img_bytes = full_snap.get("raw_bytes") or b""
+                orig_w = int(full_snap.get("original_width") or full_snap.get("width") or 0)
+                orig_h = int(full_snap.get("original_height") or full_snap.get("height") or 0)
+                if not full_img_bytes or orig_w <= 0 or orig_h <= 0:
                     return {"point": None, "method": "none", "error": "empty_capture"}
-                if full_img.width > 1280 or full_img.height > 1280:
-                    full_img.thumbnail((1280, 1280), getattr(Image, "Resampling", Image).LANCZOS)
-                buf = BytesIO()
-                full_img.save(buf, format="JPEG", quality=76)
-                full_img_bytes = buf.getvalue()
 
             from google import genai
             from google.genai import types
@@ -399,8 +492,10 @@ class ScreenPilot:
             if hasattr(types, "ThinkingConfig"):
                 cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
 
-            # Only use fast, reliable grounding models (3.5-flash / 3.8-flash hang on generateContent).
-            grounding_models = ("gemini-2.5-flash", "gemini-3.5-flash-lite")
+            # Benchmarked fastest accurate grounding order:
+            # gemini-3.1-flash-lite (~593-940ms) -> gemini-2.5-flash (~1089ms fallback).
+            # (gemini-3.5-flash-lite returns 400 INVALID_ARGUMENT with thinking_budget=0.)
+            grounding_models = ("gemini-3.1-flash-lite", "gemini-2.5-flash")
             last_err = ""
             for model_name in grounding_models:
                 try:
@@ -1266,7 +1361,7 @@ def find_ui_element_point(
     target_text: str,
     approx_x: float | None = None,
     approx_y: float | None = None,
-    time_budget_sec: float = 0.14,
+    time_budget_sec: float = 0.08,
 ) -> dict[str, Any] | None:
     """Find an exact screen control bounding box via Windows UI Automation.
 
@@ -1320,16 +1415,18 @@ def find_ui_element_point(
     if fg_hwnd:
         _maybe_add(fg_hwnd)
 
-    def _enum_cb(hwnd: int, _extra: Any) -> bool:
-        if len(candidates) >= 2:
-            return False
-        _maybe_add(int(hwnd))
-        return True
+    # Only enumerate fallback windows when foreground window is missing or JARWIS itself.
+    if not candidates:
+        def _enum_cb(hwnd: int, _extra: Any) -> bool:
+            if len(candidates) >= 2:
+                return False
+            _maybe_add(int(hwnd))
+            return True
 
-    try:
-        win32gui.EnumWindows(_enum_cb, None)
-    except Exception:
-        pass
+        try:
+            win32gui.EnumWindows(_enum_cb, None)
+        except Exception:
+            pass
 
     if not candidates:
         return None
@@ -1763,10 +1860,10 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                             ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
                             held_vks.append(vk)
                     if held_vks:
-                        time.sleep(0.03)
+                        time.sleep(0.012)
                     click_mouse("right" if kind == "right_click" else "left")
                     if kind == "double_click":
-                        time.sleep(0.025)
+                        time.sleep(0.018)
                         click_mouse("left")
                 finally:
                     for vk in reversed(held_vks):
@@ -1795,7 +1892,7 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
             results.append({"success": False, "type": kind, "error": str(exc)})
             break
         if idx + 1 < len(batch):
-            time.sleep(0.02)
+            time.sleep(0.004)
     return results
 
 
@@ -1858,11 +1955,9 @@ def move_mouse(x: int, y: int, smooth: bool = False) -> None:
                     return
         except Exception:
             pass
-    if tx > 1 and ty > 1:
-        user32.SetCursorPos(tx - 1, ty - 1)
-        time.sleep(0.005)
     user32.SetCursorPos(tx, ty)
-    time.sleep(0.015)
+    if smooth:
+        time.sleep(0.008)
 
 
 def click_mouse(button: str = "left") -> None:
@@ -1873,7 +1968,7 @@ def click_mouse(button: str = "left") -> None:
     else:
         down, up = 0x0002, 0x0004
     user32.mouse_event(down, 0, 0, 0, 0)
-    time.sleep(0.006)
+    time.sleep(0.004)
     user32.mouse_event(up, 0, 0, 0, 0)
 
 
@@ -1893,12 +1988,12 @@ def press_key(key: str) -> None:
             mods = (scan >> 8) & 0xFF
             if mods & 1:
                 user32.keybd_event(0x10, 0, 0, 0)  # Shift
-                time.sleep(0.01)
+                time.sleep(0.004)
             user32.keybd_event(vk, 0, 0, 0)
-            time.sleep(0.016)
+            time.sleep(0.006)
             user32.keybd_event(vk, 0, 0x0002, 0)
             if mods & 1:
-                time.sleep(0.01)
+                time.sleep(0.004)
                 user32.keybd_event(0x10, 0, 0x0002, 0)
             return
     vk = VK_CODES.get(key_l)
@@ -1913,7 +2008,7 @@ def press_key(key: str) -> None:
             pass
     ext = 0x0001 if vk in EXTENDED_VKS else 0
     user32.keybd_event(vk, 0, ext, 0)
-    time.sleep(0.015)
+    time.sleep(0.006)
     user32.keybd_event(vk, 0, ext | 0x0002, 0)
 
 
@@ -1933,23 +2028,32 @@ def press_hotkey(keys: list[str]) -> None:
     for vk in vks:
         ext = 0x0001 if vk in EXTENDED_VKS else 0
         user32.keybd_event(vk, 0, ext, 0)
-        time.sleep(0.010)
+        time.sleep(0.004)
     for vk in reversed(vks):
         ext = 0x0001 if vk in EXTENDED_VKS else 0
         user32.keybd_event(vk, 0, ext | 0x0002, 0)
-        time.sleep(0.010)
+        time.sleep(0.004)
 
 
 def paste_text(text: str) -> None:
-    """Paste text through the clipboard so Turkish characters are preserved."""
+    """Paste text through the clipboard with non-blocking generation-guarded restore."""
     if not text:
         return
-    previous = get_clipboard_text()
-    set_clipboard_text(text)
+    global _CLIPBOARD_GEN
+    with _CLIPBOARD_LOCK:
+        _CLIPBOARD_GEN += 1
+        my_gen = _CLIPBOARD_GEN
+        previous = get_clipboard_text()
+        set_clipboard_text(text)
     press_hotkey(["ctrl", "v"])
-    time.sleep(0.012)
     if previous is not None:
-        set_clipboard_text(previous)
+        def _restore() -> None:
+            time.sleep(0.065)
+            with _CLIPBOARD_LOCK:
+                if _CLIPBOARD_GEN == my_gen:
+                    set_clipboard_text(previous)
+
+        threading.Thread(target=_restore, daemon=True, name="jarwis-clip-restore").start()
 
 
 def get_clipboard_text() -> str | None:
