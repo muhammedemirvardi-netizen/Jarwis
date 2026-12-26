@@ -248,6 +248,7 @@ class ScreenPilot:
         approx_y: float | None = None,
         image_bytes: bytes | None = None,
         reason: str = "",
+        skip_local: bool = False,
     ) -> dict[str, Any]:
         """Resolve exact normalized (0-1) click coordinates with method metadata.
 
@@ -275,13 +276,15 @@ class ScreenPilot:
             pass
 
         # 0. Anti-loop check: if local match failed 2x in same window, jump straight to Vision.
-        skip_local = False
-        try:
-            from screen_indexer import get_screen_indexer
+        if not skip_local:
+            try:
+                from screen_indexer import get_screen_indexer
 
-            _indexer = get_screen_indexer()
-            skip_local = _indexer.should_skip_local_for_target(needle) if needle else False
-        except Exception:
+                _indexer = get_screen_indexer()
+                skip_local = _indexer.should_skip_local_for_target(needle) if needle else False
+            except Exception:
+                _indexer = None
+        else:
             _indexer = None
 
         # 0b. Tier 0: Pre-indexed RAM screen map (~1-5 ms, zero network, foreground-window aware)
@@ -365,7 +368,8 @@ class ScreenPilot:
 
             client = _GENAI_CLIENTS.get(api_key)
             if client is None:
-                client = genai.Client(api_key=api_key)
+                # Gemini API enforces a minimum server deadline of 10s (10000 ms).
+                client = genai.Client(api_key=api_key, http_options={"timeout": 10000})
                 _GENAI_CLIENTS[api_key] = client
 
             target_desc = f'"{needle}"' if needle else f'şu amaçla belirtilen öğe: "{fallback_reason}"'
@@ -395,7 +399,8 @@ class ScreenPilot:
             if hasattr(types, "ThinkingConfig"):
                 cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
 
-            grounding_models = ("gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.8-flash")
+            # Only use fast, reliable grounding models (3.5-flash / 3.8-flash hang on generateContent).
+            grounding_models = ("gemini-2.5-flash", "gemini-3.5-flash-lite")
             last_err = ""
             for model_name in grounding_models:
                 try:

@@ -507,6 +507,8 @@ def install_jarvis_overlay() -> Any:
                         self._hud_mood = "idle"
                         self._aura_opacity = 0.0
                         self._action_linger_until = 0.0
+                        if self._island_mode == "hidden":
+                            self._island_mode = "listening"
                     else:
                         self._clicks.clear()
                         self._highlights.clear()
@@ -517,6 +519,7 @@ def install_jarvis_overlay() -> Any:
                         self._audio_smooth = 0.0
                         self._aura_opacity = 0.0
                         self._action_linger_until = 0.0
+                        self._island_mode = "hidden"
                     changed = True
                 elif etype == "cyber_hud":
                     self._cyber_hud = bool(ev.get("enabled"))

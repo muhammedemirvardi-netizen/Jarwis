@@ -185,7 +185,7 @@ class GeminiLiveDesktopAgent:
         self._recent_assistant_texts: deque[tuple[float, str]] = deque(maxlen=6)
         self._last_tool_call_sig = ""
         self._last_tool_call_at = 0.0
-        self._wake_gate = LocalWakeGate(sleep_timeout_sec=25.0) if LocalWakeGate is not None else None
+        self._wake_gate = LocalWakeGate(sleep_timeout_sec=86400.0) if LocalWakeGate is not None else None
         self._interrupt_guard = HumanInterruptGuard(move_threshold_px=48, double_esc_window_sec=0.85) if HumanInterruptGuard is not None else None
         self._skydive_streamer = ContinuousScreenStreamer(max_dim=896, jpeg_quality=50, active_fps=6.0, idle_fps=1.2) if ContinuousScreenStreamer is not None else None
         self._next_event_id = 1
@@ -448,15 +448,21 @@ class GeminiLiveDesktopAgent:
                 except Exception as exc:
                     message = str(exc).replace(api_key, "[API key]")[:500]
                     self._status["last_error"] = message or type(exc).__name__
-                    # Fatal configuration / auth / missing mic errors stop immediately
+                    # Only truly fatal auth/config errors stop the always-on Live loop.
                     low_msg = message.lower()
-                    fatal = any(k in low_msg for k in ("api_key_invalid", "permission_denied", "mikrofonu açılamadı", "mikrofonu 10 saniyede"))
-                    if fatal or not session_became_active and not (self._ready and self._ready.is_set()):
+                    fatal = any(k in low_msg for k in ("api_key_invalid", "invalid api key", "api key not valid"))
+                    if fatal:
                         self._status["state"] = "error"
                         self._emit("live_error", {"message": self._status["last_error"]})
                         if self._ready and not self._ready.is_set():
                             self._ready.set()
                         break
+                    self._status["active"] = False
+                    self._status["state"] = "reconnecting"
+                    if self._ready and not self._ready.is_set():
+                        self._ready.set()
+                    if skydive_overlay is not None:
+                        skydive_overlay.set_island_state("listening", "Yeniden bağlanıyor...")
                     self._emit("live_reconnecting", {"message": f"Bağlantı yenileniyor ({reconnect_delay:.1f}s): {message[:120]}"})
                 finally:
                     tasks = [task for task in (reader_task, screen_input_task, audio_input_task, audio_output_task, self._desktop_tool_task) if task and not task.done()]
@@ -473,7 +479,7 @@ class GeminiLiveDesktopAgent:
                     break
                 reconnect_count += 1
                 await asyncio.sleep(reconnect_delay)
-                reconnect_delay = min(max_reconnect_delay, reconnect_delay * 1.6)
+                reconnect_delay = min(max_reconnect_delay, reconnect_delay * 1.5)
         finally:
             self._status.update({"active": False, "state": "idle", "screen_shared": False, "microphone_active": False, "audio_output_ready": False, "cloud_streaming": False})
             if skydive_overlay is not None:
@@ -1471,6 +1477,7 @@ class GeminiLiveDesktopAgent:
                     args.get("y"),
                     cap_bytes,
                     reason,
+                    True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to fast box_2d!
                 )
                 refined = refine_detail.get("point")
                 if refined is not None:
@@ -1519,6 +1526,7 @@ class GeminiLiveDesktopAgent:
                     args.get("y"),
                     cap_bytes,
                     reason,
+                    True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to fast box_2d!
                 )
                 refined = refine_detail.get("point")
                 if refined is not None:

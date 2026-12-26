@@ -526,6 +526,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   } else {
     ensurePassiveWakeListening();
   }
+  // Always-on Live watchdog: if Live wasn't explicitly stopped by the user, keep it alive.
+  setInterval(() => {
+    if (State.linkOnline && !State.geminiLiveStopRequested && !State.geminiLiveActive && !State.geminiLiveStarting) {
+      startGeminiLiveMode('', true).catch(() => {});
+    }
+  }, 5000);
   // Load secondary panels in parallel so a single slow endpoint never stalls startup.
   Promise.allSettled([
     syncFirstRunState(),
@@ -2206,15 +2212,31 @@ async function pollGeminiLiveStatus() {
     if (data.active) {
       State.geminiLiveActive = true;
       State.geminiLiveStarting = false;
+    } else if (data.state === 'reconnecting' || data.state === 'connecting') {
+      // Backend is silently reconnecting — keep UI attached & polling!
+      State.geminiLiveStarting = true;
+      setStatus('active', 'Jarvis yeniden bağlanıyor...');
+      nextDelay = 700;
     } else if (State.geminiLiveActive && !State.geminiLiveStarting) {
       State.geminiLiveActive = false;
       State.geminiLiveSpeaking = false;
       State.geminiLiveAudioOutputReady = false;
       State.geminiLiveScreenShared = false;
-      setVoiceInputActive(false);
-      setStatus('idle', 'Jarwis uyku modunda');
-      await ensurePassiveWakeListening(true);
-      nextDelay = 0;
+      // Keep Live always-on: auto-relaunch instead of dropping back to dead idle.
+      if (!State.geminiLiveStopRequested && State.linkOnline) {
+        setStatus('active', 'Jarvis yeniden bağlanıyor...');
+        nextDelay = 1500;
+        setTimeout(() => {
+          if (!State.geminiLiveStopRequested && !State.geminiLiveActive && !State.geminiLiveStarting && State.linkOnline) {
+            startGeminiLiveMode('', true).catch(() => {});
+          }
+        }, 1200);
+      } else {
+        setVoiceInputActive(false);
+        setStatus('idle', 'Jarwis uyku modunda');
+        await ensurePassiveWakeListening(true);
+        nextDelay = 0;
+      }
     }
     if (typeof data.audio_output_ready === 'boolean') State.geminiLiveAudioOutputReady = data.audio_output_ready;
     if (typeof data.screen_shared === 'boolean') State.geminiLiveScreenShared = data.screen_shared;
