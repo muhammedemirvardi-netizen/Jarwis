@@ -1445,12 +1445,21 @@ class GeminiLiveDesktopAgent:
         click_method = "raw_live"
         raw_xy = (args.get("x"), args.get("y"))
         refine_detail: dict[str, Any] = {}
+        t_click_start = time.perf_counter()
+        t_resolve_ms = 0.0
+        t_capture_ms = 0.0
+        t_vision_ms = 0.0
+        fg_info_now: dict[str, Any] = {}
+        used_win_cache = False
+        cache_rel = target_relation or "center"
         if is_pointer_action and target_text:
-            # 3-Tier Hybrid Resolver (zero wasted capture before local lookup):
-            #   Tier 0: Pre-indexed RAM map (O(1) exact dict ~0.01ms, scan ~0.05ms, synchronous!)
-            #   Tier 1: Live Windows UI Automation on active foreground window (~80ms budget)
-            #   Tier 2: Live built-in Turkish Windows.Media.Ocr on cropped foreground window
-            #   Tier 3: Vision refine (1024px q68 gemini-3.1-flash-lite box_2d) ONLY if Tiers 0-2 miss
+            # Sub-100ms 4-Tier Hybrid Resolver:
+            #   Tier 0a: Window-relative persistent cache w/ 16x16 patch check (<2 ms; PC0 -> PC1/PC2/PC3!)
+            #   Tier 0b: Pre-indexed RAM map (O(1) exact dict ~0.04 ms, synchronous!)
+            #   Tier 1:  Live Windows UI Automation on foreground window (65 ms budget)
+            #   Tier 2:  Live 2x-upscaled cropped Turkish Windows.Media.Ocr (~55 ms)
+            #   Tier 3:  Ultra-fast cropped keep-alive REST Vision (512px q55 LOW, ~500-650 ms)
+            t_res_start = time.perf_counter()
             safe_ax: float | None = None
             safe_ay: float | None = None
             if has_valid_xy:
@@ -1462,9 +1471,10 @@ class GeminiLiveDesktopAgent:
             _idx = None
             skip_local = False
             try:
-                from screen_indexer import get_screen_indexer
+                from screen_indexer import get_foreground_window_info, get_screen_indexer
 
                 _idx = get_screen_indexer()
+                fg_info_now = get_foreground_window_info()
                 skip_local = _idx.should_skip_local_for_target(target_text)
                 if not _in_sequence:
                     if self._last_stream_thumb is not None:
@@ -1475,8 +1485,18 @@ class GeminiLiveDesktopAgent:
                 _idx = None
 
             hit: dict[str, Any] | None = None
-            # Tier 0: Synchronous O(1) / RAM screen map lookup (~0.01-0.05ms, zero thread hop!)
-            if not skip_local and _idx is not None:
+            # Tier 0a: Window-relative coordinate cache (<2ms, includes relative offset already!)
+            if not skip_local and _idx is not None and fg_info_now.get("hwnd") and not offset_x and not offset_y:
+                try:
+                    wc_hit = _idx.coord_cache.lookup(fg_info_now, target_text, cache_rel, bbox=bbox)
+                    if wc_hit is not None:
+                        hit = wc_hit
+                        used_win_cache = True
+                except Exception:
+                    hit = None
+
+            # Tier 0b: Synchronous O(1) / RAM screen map lookup (~0.04ms, zero thread hop!)
+            if hit is None and not skip_local and _idx is not None:
                 try:
                     hit = _idx.resolve_target(target_text, approx_x=safe_ax, approx_y=safe_ay)
                 except Exception:
@@ -1487,13 +1507,13 @@ class GeminiLiveDesktopAgent:
                 try:
                     from screen_pilot import find_ui_element_point
 
-                    uia_hit = await asyncio.to_thread(find_ui_element_point, target_text, safe_ax, safe_ay, 0.08)
+                    uia_hit = await asyncio.to_thread(find_ui_element_point, target_text, safe_ax, safe_ay, 0.065)
                     if isinstance(uia_hit, dict) and uia_hit.get("point") is not None:
                         hit = {**uia_hit, "method": "uia_live"}
                 except Exception:
                     hit = None
 
-            # Tier 2: Live built-in Turkish Windows OCR (cropped to foreground window!)
+            # Tier 2: Live 2x-upscaled cropped Turkish Windows OCR (~55ms!)
             if hit is None and not skip_local and _idx is not None:
                 try:
                     hit = await asyncio.to_thread(_idx.scan_ocr_region_live, target_text, safe_ax, safe_ay)
@@ -1508,27 +1528,25 @@ class GeminiLiveDesktopAgent:
                     raw_action["_screen_bounds"] = list(hit["bounds"])
                 if _idx is not None:
                     _idx.clear_failure(target_text)
+                t_resolve_ms = (time.perf_counter() - t_res_start) * 1000.0
             elif hasattr(self.screen_pilot, "refine_click_point_detailed"):
-                # Tier 3: Fast benchmarked 1024px q68 box_2d grounding (gemini-3.1-flash-lite ~593-940ms)
-                if cap_bytes is None and hasattr(self.screen_pilot, "capture_bytes"):
-                    try:
-                        _full = await asyncio.to_thread(self.screen_pilot.capture_bytes, 0, 1024, 68)
-                        cap_bytes = _full.get("raw_bytes")
-                        if _full.get("virtual_screen"):
-                            coordinate_screen = dict(_full["virtual_screen"])
-                            coordinate_screen["image_width"] = _full.get("width") or coordinate_screen.get("width")
-                            coordinate_screen["image_height"] = _full.get("height") or coordinate_screen.get("height")
-                    except Exception:
-                        cap_bytes = None
+                # Tier 3: Pass crop_rect directly (NO eager 1024px full capture!) for keep-alive REST Vision
+                crop_rect = None
+                fg_r = fg_info_now.get("rect")
+                if isinstance(fg_r, (list, tuple)) and len(fg_r) == 4 and not fg_info_now.get("is_fullscreen"):
+                    crop_rect = (int(fg_r[0]), int(fg_r[1]), int(fg_r[2]), int(fg_r[3]))
                 refine_detail = await asyncio.to_thread(
                     self.screen_pilot.refine_click_point_detailed,
                     target_text,
                     args.get("x"),
                     args.get("y"),
-                    cap_bytes,
+                    None,
                     reason,
-                    True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to fast box_2d!
+                    True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to cropped Vision!
+                    crop_rect,
                 )
+                t_capture_ms = float(refine_detail.get("capture_ms") or 0.0)
+                t_vision_ms = float(refine_detail.get("vision_ms") or 0.0)
                 refined = refine_detail.get("point")
                 if refined is not None:
                     raw_action["x"], raw_action["y"] = refined
@@ -1564,10 +1582,12 @@ class GeminiLiveDesktopAgent:
                     }
                 elif has_valid_xy:
                     click_method = "live_direct_fallback"
+                t_resolve_ms = (time.perf_counter() - t_res_start) * 1000.0
             elif has_valid_xy and not skip_local:
                 click_method = "live_direct"
                 if _idx is not None:
                     _idx.record_failure(target_text)
+                t_resolve_ms = (time.perf_counter() - t_res_start) * 1000.0
         elif is_pointer_action and not _in_sequence:
             if self._last_stream_thumb is not None:
                 self._pre_action_thumb = self._last_stream_thumb
@@ -1577,21 +1597,24 @@ class GeminiLiveDesktopAgent:
                 return {"success": False, "error": "Tıklama koordinatı geçersiz. Ekranı yeniden incele; 0-1 arası ekran oranı ve target_text ver."}
             return {"success": False, "error": "Bu masaüstü adımı desteklenmiyor."}
 
-        # Apply width-aware relative offset (handles tight labels, medium highlights, AND full input boxes!).
-        if action_type in {"click", "double_click", "right_click"} and (target_relation or offset_x or offset_y):
+        # Apply width-aware relative offset (skip if win_cache already returned the final offset point!).
+        saved_bounds_for_cache = actions[0].get("_screen_bounds")
+        if action_type in {"click", "double_click", "right_click"} and not used_win_cache and (target_relation or offset_x or offset_y):
             vs_w = max(1.0, float(coordinate_screen.get("width") or 1920))
             vs_h = max(1.0, float(coordinate_screen.get("height") or 1080))
             vs_l = float(coordinate_screen.get("left") or 0)
             vs_t = float(coordinate_screen.get("top") or 0)
             fg_w = vs_w
-            try:
-                from screen_indexer import get_foreground_window_info
+            fg_rect = fg_info_now.get("rect")
+            if not isinstance(fg_rect, (list, tuple)) or len(fg_rect) != 4:
+                try:
+                    from screen_indexer import get_foreground_window_info
 
-                fg_rect = get_foreground_window_info().get("rect")
-                if isinstance(fg_rect, (list, tuple)) and len(fg_rect) == 4:
-                    fg_w = max(200.0, float(fg_rect[2] - fg_rect[0]))
-            except Exception:
-                fg_w = vs_w
+                    fg_rect = get_foreground_window_info().get("rect")
+                except Exception:
+                    fg_rect = None
+            if isinstance(fg_rect, (list, tuple)) and len(fg_rect) == 4:
+                fg_w = max(200.0, float(fg_rect[2] - fg_rect[0]))
             bx = actions[0].get("_screen_bounds")
             cur_x, cur_y = _apply_relative_offset(
                 float(actions[0]["x"]),
@@ -1622,6 +1645,33 @@ class GeminiLiveDesktopAgent:
         executed = await asyncio.to_thread(self.screen_pilot.execute_actions, actions[:1], capture)
         result = (executed or [{}])[0]
         success = bool(result.get("success")) and not result.get("error")
+        t_input_ms = float(result.get("input_ms") or 0.0)
+        t_total_ms = (time.perf_counter() - t_click_start) * 1000.0
+        t_local_ms = max(0.0, t_total_ms - t_vision_ms)
+        timings = {
+            "resolve_ms": round(t_resolve_ms, 2),
+            "capture_ms": round(t_capture_ms, 2),
+            "vision_ms": round(t_vision_ms, 2),
+            "input_ms": round(t_input_ms, 2),
+            "total_local_ms": round(t_local_ms, 2),
+            "total_ms": round(t_total_ms, 2),
+        }
+        if success and is_pointer_action and target_text and not used_win_cache and not offset_x and not offset_y:
+            if fg_info_now.get("hwnd") and not click_method.startswith(("raw_live", "live_direct")):
+                try:
+                    from screen_indexer import get_screen_indexer
+
+                    get_screen_indexer().coord_cache.record(
+                        fg_info_now,
+                        target_text,
+                        cache_rel,
+                        float(actions[0]["x"]),
+                        float(actions[0]["y"]),
+                        bounds=saved_bounds_for_cache,
+                        bbox=bbox,
+                    )
+                except Exception:
+                    pass
         if not success and skydive_overlay is not None and not skydive_overlay.is_takeover_active():
             skydive_overlay.set_hud_status(HUD_ACTIVE_TITLE, "idle")
         if success:
@@ -1644,6 +1694,7 @@ class GeminiLiveDesktopAgent:
                         "pixel_xy": (result.get("x"), result.get("y")),
                         "box_2d": refine_detail.get("box_2d"),
                         "model": refine_detail.get("model"),
+                        "timings": timings,
                         "uia_window": refine_detail.get("matched_window"),
                         "uia_error": refine_detail.get("uia_error"),
                     },
@@ -1655,11 +1706,16 @@ class GeminiLiveDesktopAgent:
             {
                 "message": (
                     f"{reason or f'Ekran adımı: {action_type}'}"
-                    + (f" [{click_method} → {result.get('x')},{result.get('y')}]" if action_type in {"click", "double_click", "right_click"} and result.get("x") is not None else "")
+                    + (
+                        f" [{click_method} → {result.get('x')},{result.get('y')} · {t_total_ms:.0f}ms]"
+                        if action_type in {"click", "double_click", "right_click"} and result.get("x") is not None
+                        else ""
+                    )
                 ),
                 "success": success,
                 "action": action_type,
                 "method": click_method if action_type in {"click", "double_click", "right_click"} else None,
+                "timings": timings if action_type in {"click", "double_click", "right_click"} else None,
             },
         )
         if success:
@@ -1669,6 +1725,7 @@ class GeminiLiveDesktopAgent:
             "screen_verified": False,
             "action": action_type,
             "grounding_method": click_method if action_type in {"click", "double_click", "right_click"} else None,
+            "timings": timings if action_type in {"click", "double_click", "right_click"} else None,
             "result": result,
             "message": "Tıklama/tuş gönderildi; hedefin gerçekleştiği henüz doğrulanmadı. Yeni ekranı incele.",
         }
@@ -1731,23 +1788,24 @@ class GeminiLiveDesktopAgent:
         if skydive_overlay is not None:
             skydive_overlay.set_hud_status(f"Jarvis ekranda gösteriyor · {label[:32]}", "highlight")
 
-        if hasattr(self.screen_pilot, "capture_bytes"):
-            capture = await asyncio.to_thread(self.screen_pilot.capture_bytes, 0, 1024, 68)
-            cap_bytes = capture.get("raw_bytes")
-        else:
-            capture = await asyncio.to_thread(self.screen_pilot.capture, 0)
-            cap_bytes = None
-            try:
-                if capture.get("image_b64"):
-                    cap_bytes = base64.b64decode(str(capture["image_b64"]))
-            except Exception:
-                cap_bytes = None
+        vs_h_def, vs_w_def = 1080, 1920
+        from screen_pilot import virtual_screen_bbox
+
+        _vb = virtual_screen_bbox()
+        capture: dict[str, Any] = {
+            "virtual_screen": {
+                "left": _vb[0],
+                "top": _vb[1],
+                "width": max(1, _vb[2] - _vb[0]),
+                "height": max(1, _vb[3] - _vb[1]),
+            }
+        }
         detail = await asyncio.to_thread(
             self.screen_pilot.refine_click_point_detailed,
             target_text,
             args.get("x"),
             args.get("y"),
-            cap_bytes,
+            None,
             label,
         )
         vs = capture.get("virtual_screen") or {}

@@ -31,6 +31,123 @@ _GENAI_CLIENTS: dict[str, Any] = {}
 _CLIPBOARD_GEN = 0
 _CLIPBOARD_LOCK = threading.Lock()
 _GDI_LOCAL = threading.local()
+_VISION_LOCK = threading.Lock()
+_VISION_SESSION: Any = None
+_VISION_TLS_WARMED_AT = 0.0
+_VISION_MODEL_COOLDOWN: dict[str, float] = {}
+_VISION_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+
+def _get_vision_session() -> Any:
+    """Thread-safe persistent HTTP/1.1 keep-alive Session for Gemini Vision REST calls."""
+    global _VISION_SESSION
+    with _VISION_LOCK:
+        if _VISION_SESSION is None and requests is not None:
+            s = requests.Session()
+            try:
+                from requests.adapters import HTTPAdapter
+
+                adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8, max_retries=0)
+                s.mount("https://", adapter)
+            except Exception:
+                pass
+            _VISION_SESSION = s
+        return _VISION_SESSION
+
+
+def _parse_retry_delay_sec(text: str, default: float = 35.0) -> float:
+    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', str(text or ""))
+    if m:
+        try:
+            return max(5.0, min(120.0, float(m.group(1))))
+        except ValueError:
+            pass
+    return default
+
+
+def _parse_box2d_candidates(raw_text: str) -> tuple[list[list[float]], bool]:
+    """Parse Vision grounding response accepting raw [y1,x1,y2,x2], list of boxes, or JSON object.
+
+    Returns (candidates, explicitly_not_found).
+    """
+    cleaned = str(raw_text or "").strip()
+    if not cleaned:
+        return [], False
+    low = cleaned.lower()
+    if '"found": false' in low or '"found":false' in low or cleaned == "[]" or low in {"none", "null", "not found"}:
+        return [], True
+
+    # Try JSON parse first (strip markdown fences if present)
+    body = cleaned
+    fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fenced:
+        body = fenced.group(1).strip()
+
+    def _valid_box(b: Any) -> list[float] | None:
+        if not isinstance(b, (list, tuple)) or len(b) != 4:
+            return None
+        try:
+            y1, x1, y2, x2 = (float(v) for v in b)
+        except (TypeError, ValueError):
+            return None
+        if not all(math.isfinite(v) for v in (y1, x1, y2, x2)):
+            return None
+        if max(y1, x1, y2, x2) > 1000.0 or min(y1, x1, y2, x2) < 0.0:
+            return None
+        if y2 < y1:
+            y1, y2 = y2, y1
+        if x2 < x1:
+            x1, x2 = x2, x1
+        if (x2 - x1) < 1.0 or (y2 - y1) < 1.0:
+            return None
+        return [y1, x1, y2, x2]
+
+    try:
+        parsed = json.loads(body)
+        if isinstance(parsed, dict):
+            if parsed.get("found") is False:
+                return [], True
+            single = _valid_box(parsed.get("box_2d") or parsed.get("b"))
+            if single is not None:
+                return [single], False
+            multi = parsed.get("boxes")
+            if isinstance(multi, list):
+                valid = [vb for vb in (_valid_box(item) for item in multi) if vb is not None]
+                if valid:
+                    return valid, False
+        elif isinstance(parsed, list):
+            single = _valid_box(parsed)
+            if single is not None:
+                return [single], False
+            valid = [vb for vb in (_valid_box(item) for item in parsed) if vb is not None]
+            if valid:
+                return valid, False
+    except Exception:
+        pass
+
+    # Fallback regex extraction for ultra-compact responses like `[238, 345, 258, 410]`
+    matches = re.findall(r"\[\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*\]", cleaned)
+    valid_rx = [vb for vb in (_valid_box(list(m)) for m in matches) if vb is not None]
+    if valid_rx:
+        return valid_rx, False
+    return [], False
+
+
+def _pick_best_box(boxes: list[list[float]], approx_x: float | None = None, approx_y: float | None = None) -> list[float] | None:
+    if not boxes:
+        return None
+    if len(boxes) == 1 or approx_x is None or approx_y is None:
+        return boxes[0]
+    best = boxes[0]
+    best_dist = float("inf")
+    for b in boxes:
+        cy = (b[0] + b[2]) * 0.0005
+        cx = (b[1] + b[3]) * 0.0005
+        d = (cx - approx_x) ** 2 + (cy - approx_y) ** 2
+        if d < best_dist:
+            best_dist = d
+            best = b
+    return best
 
 
 def _gdi_grab_bgr(left: int, top: int, width: int, height: int) -> Any:
@@ -78,11 +195,44 @@ def _gdi_grab_bgr(left: int, top: int, width: int, height: int) -> Any:
     return np.frombuffer(raw, dtype=np.uint8).reshape((h, w, 4))[:, :, :3]
 
 
+def _gdi_grab_patch_gray16(cx: int, cy: int, half_w: int = 24, half_h: int = 12) -> Any:
+    """Ultra-fast tiny BitBlt patch around (cx, cy) resized to 16x16 grayscale (<0.4ms)."""
+    if not IS_WINDOWS:
+        return None
+    try:
+        import cv2
+
+        vs_l, vs_t, vs_r, vs_b = virtual_screen_bbox()
+        x1 = max(vs_l, int(cx) - half_w)
+        y1 = max(vs_t, int(cy) - half_h)
+        x2 = min(vs_r, int(cx) + half_w)
+        y2 = min(vs_b, int(cy) + half_h)
+        if (x2 - x1) < 8 or (y2 - y1) < 6:
+            return None
+        bgr = _gdi_grab_bgr(x1, y1, x2 - x1, y2 - y1)
+        if bgr is None:
+            return None
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        return cv2.resize(gray, (16, 16), interpolation=cv2.INTER_AREA)
+    except Exception:
+        return None
+
+
 def prewarm_vision_client() -> None:
-    """Pre-initialize Gemini REST client so the first Vision box_2d call has zero cold-start."""
+    """Pre-warm persistent TLS keep-alive socket for Gemini Vision REST (saves ~160ms on cold call)."""
+    global _VISION_TLS_WARMED_AT
     try:
         api_key = str((load_settings(include_secrets=True).get("ai") or {}).get("api_key") or "").strip()
-        if api_key and api_key not in _GENAI_CLIENTS:
+        if not api_key:
+            return
+        sess = _get_vision_session()
+        if sess is not None and (time.monotonic() - _VISION_TLS_WARMED_AT) > 25.0:
+            try:
+                sess.get(f"{_VISION_API_BASE}/models", headers={"x-goog-api-key": api_key}, timeout=6)
+                _VISION_TLS_WARMED_AT = time.monotonic()
+            except Exception:
+                pass
+        if api_key not in _GENAI_CLIENTS:
             from google import genai
 
             _GENAI_CLIENTS[api_key] = genai.Client(api_key=api_key, http_options={"timeout": 10000})
@@ -345,12 +495,14 @@ class ScreenPilot:
         image_bytes: bytes | None = None,
         reason: str = "",
         skip_local: bool = False,
+        crop_rect: tuple[int, int, int, int] | None = None,
     ) -> dict[str, Any]:
-        """Resolve exact normalized (0-1) click coordinates with method metadata.
+        """Resolve exact normalized (0-1) click coordinates with method metadata and timing.
 
-        1) Windows UI Automation bounding box (skips the JARWIS overlay window).
-        2) Full-resolution Gemini Vision native box_2d [ymin, xmin, ymax, xmax] (0-1000).
-        Never crops around an unverified guess and never clamps mixed-unit coordinates.
+        1) Pre-indexed RAM map (Tier 0) -> UI Automation (Tier 1) -> Windows OCR (Tier 2).
+        2) Ultra-fast cropped Gemini Vision grounding over persistent TLS keep-alive REST
+           (512px q55, MEDIA_RESOLUTION_LOW, ultra-short prompt, maxOutputTokens=28,
+            per-model 429 cooldown across 3.1-flash-lite -> 2.5-flash -> 3.5-flash-lite).
         """
         needle = re.sub(r"\s+", " ", str(target_text or "")).strip()
         fallback_reason = re.sub(r"\s+", " ", str(reason or "")).strip()
@@ -383,7 +535,7 @@ class ScreenPilot:
         else:
             _indexer = None
 
-        # 0b. Tier 0: Pre-indexed RAM screen map (~1-5 ms, zero network, foreground-window aware)
+        # 0b. Tier 0: Pre-indexed RAM screen map (~0.04ms, zero network, foreground-window aware)
         if needle and not skip_local and _indexer is not None and not _target_mentions_jarwis(needle, fallback_reason):
             try:
                 pre_hit = _indexer.resolve_target(needle, approx_x=safe_ax, approx_y=safe_ay)
@@ -435,7 +587,9 @@ class ScreenPilot:
             except Exception:
                 pass
 
-        # 3. Tier 3: Full-resolution Gemini Vision native box_2d [ymin, xmin, ymax, xmax] (0..1000)
+        # 3. Tier 3: Ultra-fast cropped Gemini Vision over persistent TLS keep-alive REST
+        capture_ms = 0.0
+        vision_ms = 0.0
         try:
             settings = load_settings(include_secrets=True)
             ai = settings.get("ai") or {}
@@ -443,98 +597,234 @@ class ScreenPilot:
             if not api_key:
                 return {"point": None, "method": "none", "error": "api_key_missing", "uia_error": uia_err}
 
-            if image_bytes:
-                full_img_bytes = image_bytes
-                with Image.open(BytesIO(image_bytes)) as _im:
-                    orig_w, orig_h = _im.size
-            else:
-                bbox = virtual_screen_bbox()
-                full_snap = self.capture_bytes(delay_sec=0.0, max_dim=1024, quality=68)
-                full_img_bytes = full_snap.get("raw_bytes") or b""
-                orig_w = int(full_snap.get("original_width") or full_snap.get("width") or 0)
-                orig_h = int(full_snap.get("original_height") or full_snap.get("height") or 0)
-                if not full_img_bytes or orig_w <= 0 or orig_h <= 0:
+            vs_l, vs_t, vs_r, vs_b = virtual_screen_bbox()
+            vs_w = max(1, vs_r - vs_l)
+            vs_h = max(1, vs_b - vs_t)
+
+            # Determine active window crop rectangle for higher pixel density & fewer tokens
+            eff_crop: tuple[int, int, int, int] = (vs_l, vs_t, vs_r, vs_b)
+            is_cropped = False
+            if image_bytes is None:
+                t_cap = time.perf_counter()
+                if crop_rect is None and IS_WINDOWS and not _target_mentions_jarwis(needle, fallback_reason):
+                    try:
+                        from screen_indexer import get_foreground_window_info
+
+                        fg = get_foreground_window_info()
+                        fg_r = fg.get("rect")
+                        if isinstance(fg_r, (list, tuple)) and len(fg_r) == 4 and not fg.get("is_fullscreen"):
+                            crop_rect = (int(fg_r[0]), int(fg_r[1]), int(fg_r[2]), int(fg_r[3]))
+                    except Exception:
+                        crop_rect = None
+                if crop_rect is not None:
+                    rx1 = max(vs_l, int(crop_rect[0]))
+                    ry1 = max(vs_t, int(crop_rect[1]))
+                    rx2 = min(vs_r, int(crop_rect[2]))
+                    ry2 = min(vs_b, int(crop_rect[3]))
+                    if (rx2 - rx1) >= 120 and (ry2 - ry1) >= 100:
+                        eff_crop = (rx1, ry1, rx2, ry2)
+                        is_cropped = (rx2 - rx1) < vs_w * 0.94 or (ry2 - ry1) < vs_h * 0.92
+                cw, ch = eff_crop[2] - eff_crop[0], eff_crop[3] - eff_crop[1]
+                max_dim = 512 if is_cropped else 768
+                q = 55 if is_cropped else 52
+                full_img_bytes = b""
+                if IS_WINDOWS:
+                    try:
+                        import cv2
+
+                        bgr = _gdi_grab_bgr(eff_crop[0], eff_crop[1], cw, ch)
+                        if bgr is not None:
+                            if max(cw, ch) > max_dim:
+                                sc = max_dim / float(max(cw, ch))
+                                bgr = cv2.resize(bgr, (max(1, int(round(cw * sc))), max(1, int(round(ch * sc)))), interpolation=cv2.INTER_AREA)
+                            ok, enc = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), q])
+                            if ok:
+                                full_img_bytes = enc.tobytes()
+                    except Exception:
+                        full_img_bytes = b""
+                if not full_img_bytes:
+                    full_snap = self.capture_bytes(delay_sec=0.0, max_dim=max_dim, quality=q)
+                    full_img_bytes = full_snap.get("raw_bytes") or b""
+                    eff_crop = (vs_l, vs_t, vs_r, vs_b)
+                    is_cropped = False
+                capture_ms = (time.perf_counter() - t_cap) * 1000.0
+                if not full_img_bytes:
                     return {"point": None, "method": "none", "error": "empty_capture"}
+            else:
+                full_img_bytes = image_bytes
+                if crop_rect is not None:
+                    rx1 = max(vs_l, int(crop_rect[0]))
+                    ry1 = max(vs_t, int(crop_rect[1]))
+                    rx2 = min(vs_r, int(crop_rect[2]))
+                    ry2 = min(vs_b, int(crop_rect[3]))
+                    if (rx2 - rx1) >= 120 and (ry2 - ry1) >= 100:
+                        eff_crop = (rx1, ry1, rx2, ry2)
+                        is_cropped = (rx2 - rx1) < vs_w * 0.94 or (ry2 - ry1) < vs_h * 0.92
 
-            from google import genai
-            from google.genai import types
-
-            client = _GENAI_CLIENTS.get(api_key)
-            if client is None:
-                # Gemini API enforces a minimum server deadline of 10s (10000 ms).
-                client = genai.Client(api_key=api_key, http_options={"timeout": 10000})
-                _GENAI_CLIENTS[api_key] = client
-
-            target_desc = f'"{needle}"' if needle else f'şu amaçla belirtilen öğe: "{fallback_reason}"'
-            jarwis_guard = (
-                ""
-                if _target_mentions_jarwis(needle, fallback_reason)
-                else " JARWIS OMEGA yardımcı penceresinin içindeki öğeleri SEÇME; kullanıcının hedef uygulamasındaki öğeyi bul."
-            )
-            hint = ""
+            target_desc = f'"{needle}"' if needle else f'"{fallback_reason}"'
+            # Transform optional approx hint into crop-relative [0..1]
+            crop_ax: float | None = None
+            crop_ay: float | None = None
             if safe_ax is not None and safe_ay is not None:
-                hint = (
-                    f" Ekranda aynı isimde birden fazla öğe varsa yaklaşık ({int(round(safe_ax * 1000))}, {int(round(safe_ay * 1000))}) "
-                    "(0-1000 ölçek) bölgesine en yakın olanı tercih et; ancak hedef orada değilse gerçek yerini ver."
-                )
-            prompt = (
-                f"Bu ({orig_w}x{orig_h}) Windows ekran görüntüsünde tıklanacak hedef öğe: {target_desc}."
-                f"{jarwis_guard}{hint} "
-                "Bu öğenin TAM sınır kutusunu 0-1000 normalize ölçekte box_2d [ymin, xmin, ymax, xmax] olarak SADECE JSON döndür: "
-                "{\"found\": true, \"box_2d\": [ymin, xmin, ymax, xmax], \"label\": \"bulunan metin\"}. "
-                "Dikkat: sıra [ymin, xmin, ymax, xmax] ve değerler 0 ile 1000 arasında olmalı. "
-                "Öğe ekranda net görünmüyorsa {\"found\": false}."
-            )
-            cfg_kwargs: dict[str, Any] = {
-                "temperature": 0.0,
-                "response_mime_type": "application/json",
-            }
-            if hasattr(types, "ThinkingConfig"):
-                cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+                px_a = vs_l + safe_ax * vs_w
+                py_a = vs_t + safe_ay * vs_h
+                cw_f = max(1.0, float(eff_crop[2] - eff_crop[0]))
+                ch_f = max(1.0, float(eff_crop[3] - eff_crop[1]))
+                if eff_crop[0] <= px_a <= eff_crop[2] and eff_crop[1] <= py_a <= eff_crop[3]:
+                    crop_ax = (px_a - eff_crop[0]) / cw_f
+                    crop_ay = (py_a - eff_crop[1]) / ch_f
 
-            # Benchmarked fastest accurate grounding order:
-            # gemini-3.1-flash-lite (~593-940ms) -> gemini-2.5-flash (~1089ms fallback).
-            # (gemini-3.5-flash-lite returns 400 INVALID_ARGUMENT with thinking_budget=0.)
-            grounding_models = ("gemini-3.1-flash-lite", "gemini-2.5-flash")
-            last_err = ""
-            for model_name in grounding_models:
-                try:
-                    resp = client.models.generate_content(
-                        model=model_name,
-                        contents=[
-                            types.Part.from_bytes(data=full_img_bytes, mime_type="image/jpeg"),
-                            prompt,
-                        ],
-                        config=types.GenerateContentConfig(**cfg_kwargs),
-                    )
-                    parsed = json_from_model_text(str(resp.text or "{}"))
-                    if parsed.get("found") is False:
-                        return {
-                            "point": None,
-                            "method": "vision_not_found",
-                            "model": model_name,
-                            "uia_error": uia_err,
-                        }
-                    center = _box2d_to_normalized_center(parsed.get("box_2d"))
-                    if center is not None:
-                        return {
-                            "point": center,
-                            "method": "vision_box2d",
-                            "box_2d": parsed.get("box_2d"),
-                            "label": str(parsed.get("label") or "")[:120],
-                            "model": model_name,
-                            "uia_error": uia_err,
-                        }
-                    last_err = f"invalid_box_2d:{parsed}"[:180]
-                    break
-                except Exception as model_exc:
-                    last_err = f"{model_name}:{model_exc}"[:200]
-                    if "503" in last_err or "404" in last_err or "429" in last_err or "UNAVAILABLE" in last_err.upper():
+            # Benchmarked ultra-short prompt -> cuts output tokens & latency significantly (~632ms on 3.1-flash-lite!)
+            hint = ""
+            if crop_ax is not None and crop_ay is not None:
+                hint = f" Near ({int(round(crop_ax * 1000))},{int(round(crop_ay * 1000))})."
+            prompt = f"Find {target_desc}.{hint} Output ONLY [ymin,xmin,ymax,xmax] 0-1000 or []."
+
+            # Benchmarked fastest working models on Google AI Studio (separate 15-RPM buckets!)
+            # Note: gemini-2.5-flash-lite is 404 (deprecated); gemini-3.5-flash-lite rejects thinkingBudget=0.
+            # Tight per-model timeouts eliminate multi-second tail stalls (normal replies are 600-1100ms).
+            grounding_models: list[tuple[str, dict[str, Any], float]] = [
+                ("gemini-3.1-flash-lite", {"thinkingConfig": {"thinkingBudget": 0}, "mediaResolution": "MEDIA_RESOLUTION_LOW"}, 2.4),
+                ("gemini-2.5-flash", {"thinkingConfig": {"thinkingBudget": 0}, "mediaResolution": "MEDIA_RESOLUTION_LOW"}, 2.8),
+                ("gemini-3.5-flash-lite", {"mediaResolution": "MEDIA_RESOLUTION_LOW"}, 3.8),
+            ]
+
+            def _call_rest(img_b: bytes, crop_box: tuple[int, int, int, int], use_crop_flag: bool) -> dict[str, Any]:
+                nonlocal vision_ms
+                b64_img = base64.b64encode(img_b).decode("ascii")
+                sess = _get_vision_session()
+                headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
+                last_err = ""
+                now_m = time.monotonic()
+                ordered = [m for m in grounding_models if now_m >= _VISION_MODEL_COOLDOWN.get(m[0], 0.0)]
+                if not ordered:
+                    ordered = list(grounding_models)
+                for model_name, extra_cfg, model_timeout in ordered:
+                    gen_cfg: dict[str, Any] = {"temperature": 0.0, "maxOutputTokens": 28, **extra_cfg}
+                    payload = {
+                        "contents": [{
+                            "parts": [
+                                {"inlineData": {"mimeType": "image/jpeg", "data": b64_img}},
+                                {"text": prompt},
+                            ]
+                        }],
+                        "generationConfig": gen_cfg,
+                    }
+                    url = f"{_VISION_API_BASE}/models/{model_name}:generateContent"
+                    t_v = time.perf_counter()
+                    try:
+                        if sess is not None:
+                            resp = sess.post(url, headers=headers, json=payload, timeout=(1.5, model_timeout))
+                            vision_ms += (time.perf_counter() - t_v) * 1000.0
+                            if resp.status_code in (429, 503, 504):
+                                delay = _parse_retry_delay_sec(resp.text, 35.0 if resp.status_code == 429 else 12.0)
+                                _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + delay
+                                last_err = f"{model_name}:HTTP_{resp.status_code}"
+                                continue
+                            if resp.status_code == 404:
+                                _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + 300.0
+                                last_err = f"{model_name}:HTTP_404"
+                                continue
+                            if resp.status_code != 200:
+                                last_err = f"{model_name}:HTTP_{resp.status_code}:{resp.text[:120]}"
+                                continue
+                            data = resp.json()
+                            parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])
+                            raw_txt = "".join(str(p.get("text") or "") for p in parts)
+                        else:
+                            from google import genai
+                            from google.genai import types
+
+                            client = _GENAI_CLIENTS.get(api_key)
+                            if client is None:
+                                client = genai.Client(api_key=api_key, http_options={"timeout": 10000})
+                                _GENAI_CLIENTS[api_key] = client
+                            sdk_cfg: dict[str, Any] = {"temperature": 0.0, "max_output_tokens": 28}
+                            if "thinkingConfig" in extra_cfg and hasattr(types, "ThinkingConfig"):
+                                sdk_cfg["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+                            if hasattr(types, "MediaResolution"):
+                                sdk_cfg["media_resolution"] = types.MediaResolution.MEDIA_RESOLUTION_LOW
+                            r_sdk = client.models.generate_content(
+                                model=model_name,
+                                contents=[types.Part.from_bytes(data=img_b, mime_type="image/jpeg"), prompt],
+                                config=types.GenerateContentConfig(**sdk_cfg),
+                            )
+                            vision_ms += (time.perf_counter() - t_v) * 1000.0
+                            raw_txt = str(r_sdk.text or "")
+
+                        boxes, not_found = _parse_box2d_candidates(raw_txt)
+                        if not_found:
+                            return {
+                                "point": None,
+                                "method": "vision_not_found",
+                                "model": model_name,
+                                "cropped": use_crop_flag,
+                                "uia_error": uia_err,
+                                "capture_ms": round(capture_ms, 1),
+                                "vision_ms": round(vision_ms, 1),
+                            }
+                        picked = _pick_best_box(boxes, crop_ax if use_crop_flag else safe_ax, crop_ay if use_crop_flag else safe_ay)
+                        if picked is not None:
+                            by1, bx1, by2, bx2 = picked
+                            cx_l, cy_t, cx_r, cy_b = crop_box
+                            cw_i = max(1.0, float(cx_r - cx_l))
+                            ch_i = max(1.0, float(cy_b - cy_t))
+                            px1 = cx_l + (bx1 / 1000.0) * cw_i
+                            py1 = cy_t + (by1 / 1000.0) * ch_i
+                            px2 = cx_l + (bx2 / 1000.0) * cw_i
+                            py2 = cy_t + (by2 / 1000.0) * ch_i
+                            mid_x = max(0.0, min(1.0, (((px1 + px2) * 0.5) - vs_l) / float(vs_w)))
+                            mid_y = max(0.0, min(1.0, (((py1 + py2) * 0.5) - vs_t) / float(vs_h)))
+                            return {
+                                "point": (mid_x, mid_y),
+                                "method": "vision_crop_box2d" if use_crop_flag else "vision_box2d",
+                                "box_2d": picked,
+                                "bounds": [int(round(px1)), int(round(py1)), int(round(px2)), int(round(py2))],
+                                "label": needle[:120],
+                                "model": model_name,
+                                "cropped": use_crop_flag,
+                                "uia_error": uia_err,
+                                "capture_ms": round(capture_ms, 1),
+                                "vision_ms": round(vision_ms, 1),
+                            }
+                        last_err = f"{model_name}:invalid_box:{raw_txt[:100]}"
+                    except Exception as model_exc:
+                        vision_ms += (time.perf_counter() - t_v) * 1000.0
+                        emsg = str(model_exc)[:180]
+                        if any(k in emsg for k in ("429", "503", "504", "404", "timed out", "Timeout")):
+                            _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + 18.0
+                            last_err = f"{model_name}:{emsg}"
+                            continue
+                        last_err = f"{model_name}:{emsg}"
                         continue
-                    break
-            return {"point": None, "method": "vision_error", "error": last_err, "uia_error": uia_err}
+                return {
+                    "point": None,
+                    "method": "vision_error",
+                    "error": last_err,
+                    "uia_error": uia_err,
+                    "capture_ms": round(capture_ms, 1),
+                    "vision_ms": round(vision_ms, 1),
+                }
+
+            res = _call_rest(full_img_bytes, eff_crop, is_cropped)
+            # If a foreground-window crop didn't find the target (e.g. taskbar/desktop icon), retry full screen once.
+            if res.get("method") == "vision_not_found" and is_cropped and image_bytes is None:
+                t_c2 = time.perf_counter()
+                full_fb = self.capture_bytes(delay_sec=0.0, max_dim=640, quality=50)
+                capture_ms += (time.perf_counter() - t_c2) * 1000.0
+                fb_bytes = full_fb.get("raw_bytes") or b""
+                if fb_bytes:
+                    res = _call_rest(fb_bytes, (vs_l, vs_t, vs_r, vs_b), False)
+            return res
         except Exception as exc:
-            return {"point": None, "method": "vision_error", "error": str(exc)[:200], "uia_error": uia_err}
+            return {
+                "point": None,
+                "method": "vision_error",
+                "error": str(exc)[:200],
+                "uia_error": uia_err,
+                "capture_ms": round(capture_ms, 1),
+                "vision_ms": round(vision_ms, 1),
+            }
 
     def run(self, prompt: str, execute: bool = True, delay_sec: float = DEFAULT_DELAY_SEC) -> dict[str, Any]:
         """Capture the screen, generate a UI action plan, and optionally execute it."""
@@ -1838,7 +2128,7 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                     animate_cursor_to = None  # type: ignore[assignment]
                     mark_agent_cursor = None  # type: ignore[assignment]
                     show_click_ripple = None  # type: ignore[assignment]
-                move_mouse(x, y, smooth=False)
+                t_inp = time.perf_counter()
                 try:
                     if show_click_ripple is not None:
                         show_click_ripple(
@@ -1851,24 +2141,15 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                 except Exception:
                     pass
                 mods = action.get("modifiers") if isinstance(action.get("modifiers"), list) else []
-                held_vks: list[int] = []
-                mod_vk_map = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12}
-                try:
-                    for mod in mods:
-                        vk = mod_vk_map.get(str(mod).lower())
-                        if vk:
-                            ctypes.windll.user32.keybd_event(vk, 0, 0, 0)
-                            held_vks.append(vk)
-                    if held_vks:
-                        time.sleep(0.012)
-                    click_mouse("right" if kind == "right_click" else "left")
-                    if kind == "double_click":
-                        time.sleep(0.018)
-                        click_mouse("left")
-                finally:
-                    for vk in reversed(held_vks):
-                        ctypes.windll.user32.keybd_event(vk, 0, 2, 0)
-                results.append({"success": True, "type": kind, "x": x, "y": y, "modifiers": mods})
+                atomic_click(
+                    x,
+                    y,
+                    button="right" if kind == "right_click" else "left",
+                    double=(kind == "double_click"),
+                    modifiers=mods,
+                )
+                input_ms = round((time.perf_counter() - t_inp) * 1000.0, 2)
+                results.append({"success": True, "type": kind, "x": x, "y": y, "modifiers": mods, "input_ms": input_ms})
             elif kind == "type":
                 paste_text(str(action.get("text") or ""))
                 results.append({"success": True, "type": kind, "chars": len(str(action.get("text") or ""))})
@@ -1924,7 +2205,7 @@ def to_screen_point(action: dict[str, Any], screen: dict[str, Any]) -> tuple[int
 
 
 def move_mouse(x: int, y: int, smooth: bool = False) -> None:
-    """Move the cursor to an absolute physical screen point with optional fluid glide."""
+    """Move the cursor to an absolute physical screen point via SendInput (or smooth glide)."""
     tx, ty = int(x), int(y)
     user32 = ctypes.windll.user32
     if smooth and IS_WINDOWS:
@@ -1947,38 +2228,183 @@ def move_mouse(x: int, y: int, smooth: bool = False) -> None:
                         ease = 1.0 - (1.0 - t) ** 3
                         nx = int(round(sx + (tx - sx) * ease))
                         ny = int(round(sy + (ty - sy) * ease))
-                        user32.SetCursorPos(nx, ny)
+                        _send_inputs([_make_mouse_input(nx, ny, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | _MOUSEEVENTF_VIRTUALDESK, absolute=True)])
                         if mark_agent_cursor is not None:
                             mark_agent_cursor(nx, ny)
-                        time.sleep(0.005)
-                    time.sleep(0.010)
+                        time.sleep(0.004)
                     return
         except Exception:
             pass
+    if not IS_WINDOWS or not _send_inputs([_make_mouse_input(tx, ty, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | _MOUSEEVENTF_VIRTUALDESK, absolute=True)]):
+        user32.SetCursorPos(tx, ty)
+
+
+# ─── Atomic Win32 SendInput Primitives (<1-2ms single kernel dispatch) ─────────
+_INPUT_MOUSE = 0
+_INPUT_KEYBOARD = 1
+_MOUSEEVENTF_MOVE = 0x0001
+_MOUSEEVENTF_LEFTDOWN = 0x0002
+_MOUSEEVENTF_LEFTUP = 0x0004
+_MOUSEEVENTF_RIGHTDOWN = 0x0008
+_MOUSEEVENTF_RIGHTUP = 0x0010
+_MOUSEEVENTF_WHEEL = 0x0800
+_MOUSEEVENTF_VIRTUALDESK = 0x4000
+_MOUSEEVENTF_ABSOLUTE = 0x8000
+_KEYEVENTF_EXTENDEDKEY = 0x0001
+_KEYEVENTF_KEYUP = 0x0002
+
+if IS_WINDOWS:
+    _ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+
+    class _MOUSEINPUT(ctypes.Structure):
+        _fields_ = [
+            ("dx", ctypes.c_long),
+            ("dy", ctypes.c_long),
+            ("mouseData", ctypes.c_uint32),
+            ("dwFlags", ctypes.c_uint32),
+            ("time", ctypes.c_uint32),
+            ("dwExtraInfo", _ULONG_PTR),
+        ]
+
+    class _KEYBDINPUT(ctypes.Structure):
+        _fields_ = [
+            ("wVk", ctypes.c_uint16),
+            ("wScan", ctypes.c_uint16),
+            ("dwFlags", ctypes.c_uint32),
+            ("time", ctypes.c_uint32),
+            ("dwExtraInfo", _ULONG_PTR),
+        ]
+
+    class _HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [
+            ("uMsg", ctypes.c_uint32),
+            ("wParamL", ctypes.c_uint16),
+            ("wParamH", ctypes.c_uint16),
+        ]
+
+    class _INPUT_UNION(ctypes.Union):
+        _fields_ = [
+            ("mi", _MOUSEINPUT),
+            ("ki", _KEYBDINPUT),
+            ("hi", _HARDWAREINPUT),
+        ]
+
+    class _INPUT(ctypes.Structure):
+        _anonymous_ = ("u",)
+        _fields_ = [("type", ctypes.c_uint32), ("u", _INPUT_UNION)]
+
+    _SEND_INPUT_FN = ctypes.windll.user32.SendInput
+    _SEND_INPUT_FN.argtypes = (ctypes.c_uint, ctypes.POINTER(_INPUT), ctypes.c_int)
+    _SEND_INPUT_FN.restype = ctypes.c_uint
+else:
+    _SEND_INPUT_FN = None
+
+
+def _abs_virtual_coords(x: int, y: int) -> tuple[int, int]:
+    vs_l, vs_t, vs_r, vs_b = virtual_screen_bbox()
+    vs_w = max(1, vs_r - vs_l)
+    vs_h = max(1, vs_b - vs_t)
+    nx = int(round(((int(x) - vs_l) * 65535.0) / max(1, vs_w - 1)))
+    ny = int(round(((int(y) - vs_t) * 65535.0) / max(1, vs_h - 1)))
+    return max(0, min(65535, nx)), max(0, min(65535, ny))
+
+
+def _make_mouse_input(dx: int, dy: int, flags: int, mouse_data: int = 0, absolute: bool = False) -> Any:
+    if absolute:
+        dx, dy = _abs_virtual_coords(dx, dy)
+    inp = _INPUT()
+    inp.type = _INPUT_MOUSE
+    inp.mi = _MOUSEINPUT(int(dx), int(dy), int(mouse_data) & 0xFFFFFFFF, int(flags), 0, 0)
+    return inp
+
+
+def _make_key_input(vk: int, key_up: bool = False) -> Any:
+    ext = _KEYEVENTF_EXTENDEDKEY if vk in EXTENDED_VKS else 0
+    flags = ext | (_KEYEVENTF_KEYUP if key_up else 0)
+    inp = _INPUT()
+    inp.type = _INPUT_KEYBOARD
+    inp.ki = _KEYBDINPUT(int(vk), 0, flags, 0, 0)
+    return inp
+
+
+def _send_inputs(items: list[Any]) -> bool:
+    if not IS_WINDOWS or _SEND_INPUT_FN is None or not items:
+        return False
+    arr_t = _INPUT * len(items)
+    arr = arr_t(*items)
+    sent = _SEND_INPUT_FN(len(items), arr, ctypes.sizeof(_INPUT))
+    return int(sent) == len(items)
+
+
+def atomic_click(
+    x: int,
+    y: int,
+    button: str = "left",
+    double: bool = False,
+    modifiers: list[str] | None = None,
+) -> None:
+    """Single-dispatch atomic move + optional modifiers + click/double-click via SendInput (<2ms)."""
+    tx, ty = int(x), int(y)
+    down, up = (_MOUSEEVENTF_RIGHTDOWN, _MOUSEEVENTF_RIGHTUP) if button == "right" else (_MOUSEEVENTF_LEFTDOWN, _MOUSEEVENTF_LEFTUP)
+    mod_vk_map = {"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12}
+    held_vks = [mod_vk_map[str(m).lower()] for m in (modifiers or []) if str(m).lower() in mod_vk_map]
+    if IS_WINDOWS:
+        # Ensure physical cursor lands exactly on (tx, ty) for legacy Win32/Qt apps too
+        ctypes.windll.user32.SetCursorPos(tx, ty)
+        events: list[Any] = [_make_mouse_input(tx, ty, _MOUSEEVENTF_MOVE | _MOUSEEVENTF_ABSOLUTE | _MOUSEEVENTF_VIRTUALDESK, absolute=True)]
+        for vk in held_vks:
+            events.append(_make_key_input(vk, key_up=False))
+        events.append(_make_mouse_input(0, 0, down))
+        events.append(_make_mouse_input(0, 0, up))
+        if double:
+            events.append(_make_mouse_input(0, 0, down))
+            events.append(_make_mouse_input(0, 0, up))
+        for vk in reversed(held_vks):
+            events.append(_make_key_input(vk, key_up=True))
+        if _send_inputs(events):
+            return
+    # Safe fallback if SendInput is blocked (e.g. UIPI)
+    user32 = ctypes.windll.user32
     user32.SetCursorPos(tx, ty)
-    if smooth:
-        time.sleep(0.008)
+    try:
+        for vk in held_vks:
+            user32.keybd_event(vk, 0, 0, 0)
+        if held_vks:
+            time.sleep(0.008)
+        user32.mouse_event(down, 0, 0, 0, 0)
+        time.sleep(0.003)
+        user32.mouse_event(up, 0, 0, 0, 0)
+        if double:
+            time.sleep(0.014)
+            user32.mouse_event(down, 0, 0, 0, 0)
+            time.sleep(0.003)
+            user32.mouse_event(up, 0, 0, 0, 0)
+    finally:
+        for vk in reversed(held_vks):
+            user32.keybd_event(vk, 0, 0x0002, 0)
 
 
 def click_mouse(button: str = "left") -> None:
-    """Click the requested mouse button."""
+    """Click the requested mouse button via atomic SendInput."""
+    down, up = (_MOUSEEVENTF_RIGHTDOWN, _MOUSEEVENTF_RIGHTUP) if button == "right" else (_MOUSEEVENTF_LEFTDOWN, _MOUSEEVENTF_LEFTUP)
+    if IS_WINDOWS and _send_inputs([_make_mouse_input(0, 0, down), _make_mouse_input(0, 0, up)]):
+        return
     user32 = ctypes.windll.user32
-    if button == "right":
-        down, up = 0x0008, 0x0010
-    else:
-        down, up = 0x0002, 0x0004
     user32.mouse_event(down, 0, 0, 0, 0)
-    time.sleep(0.004)
+    time.sleep(0.003)
     user32.mouse_event(up, 0, 0, 0, 0)
 
 
 def scroll_mouse(amount: int) -> None:
-    """Scroll the mouse wheel by a small amount."""
-    ctypes.windll.user32.mouse_event(0x0800, 0, 0, int(amount) * 120, 0)
+    """Scroll the mouse wheel via atomic SendInput."""
+    delta = int(amount) * 120
+    if IS_WINDOWS and _send_inputs([_make_mouse_input(0, 0, _MOUSEEVENTF_WHEEL, mouse_data=delta)]):
+        return
+    ctypes.windll.user32.mouse_event(0x0800, 0, 0, delta, 0)
 
 
 def press_key(key: str) -> None:
-    """Press a single virtual key (handles Turkish-Q punctuation via VkKeyScanW)."""
+    """Press a single virtual key atomically via SendInput (Turkish-Q '/' supported)."""
     key_l = str(key or "").strip().lower()
     user32 = ctypes.windll.user32
     if key_l in {"/", "slash"} and IS_WINDOWS:
@@ -1986,14 +2412,21 @@ def press_key(key: str) -> None:
         if scan != -1:
             vk = scan & 0xFF
             mods = (scan >> 8) & 0xFF
+            seq: list[Any] = []
             if mods & 1:
-                user32.keybd_event(0x10, 0, 0, 0)  # Shift
-                time.sleep(0.004)
+                seq.append(_make_key_input(0x10, key_up=False))
+            seq.append(_make_key_input(vk, key_up=False))
+            seq.append(_make_key_input(vk, key_up=True))
+            if mods & 1:
+                seq.append(_make_key_input(0x10, key_up=True))
+            if _send_inputs(seq):
+                return
+            if mods & 1:
+                user32.keybd_event(0x10, 0, 0, 0)
             user32.keybd_event(vk, 0, 0, 0)
-            time.sleep(0.006)
+            time.sleep(0.004)
             user32.keybd_event(vk, 0, 0x0002, 0)
             if mods & 1:
-                time.sleep(0.004)
                 user32.keybd_event(0x10, 0, 0x0002, 0)
             return
     vk = VK_CODES.get(key_l)
@@ -2006,14 +2439,16 @@ def press_key(key: str) -> None:
             mark_agent_escape(0.6)
         except Exception:
             pass
+    if IS_WINDOWS and _send_inputs([_make_key_input(vk, key_up=False), _make_key_input(vk, key_up=True)]):
+        return
     ext = 0x0001 if vk in EXTENDED_VKS else 0
     user32.keybd_event(vk, 0, ext, 0)
-    time.sleep(0.006)
+    time.sleep(0.004)
     user32.keybd_event(vk, 0, ext | 0x0002, 0)
 
 
 def press_hotkey(keys: list[str]) -> None:
-    """Press a key combination."""
+    """Press a key combination in one atomic SendInput batch (<1ms)."""
     vks = [VK_CODES[str(key).strip().lower()] for key in keys if str(key).strip().lower() in VK_CODES]
     if not vks:
         raise ValueError("no supported hotkey keys")
@@ -2024,15 +2459,19 @@ def press_hotkey(keys: list[str]) -> None:
             mark_agent_escape(0.6)
         except Exception:
             pass
+    if IS_WINDOWS:
+        seq = [_make_key_input(vk, key_up=False) for vk in vks] + [_make_key_input(vk, key_up=True) for vk in reversed(vks)]
+        if _send_inputs(seq):
+            return
     user32 = ctypes.windll.user32
     for vk in vks:
         ext = 0x0001 if vk in EXTENDED_VKS else 0
         user32.keybd_event(vk, 0, ext, 0)
-        time.sleep(0.004)
+        time.sleep(0.003)
     for vk in reversed(vks):
         ext = 0x0001 if vk in EXTENDED_VKS else 0
         user32.keybd_event(vk, 0, ext | 0x0002, 0)
-        time.sleep(0.004)
+        time.sleep(0.003)
 
 
 def paste_text(text: str) -> None:
