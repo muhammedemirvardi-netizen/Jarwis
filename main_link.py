@@ -423,14 +423,19 @@ async def _lifespan(application: FastAPI):
     # Pre-warm Gemini Live IMMEDIATELY on backend boot so it connects BEFORE the UI window finishes loading!
     if GEMINI_LIVE_LOADED and gemini_live_agent and os.environ.get("JARWIS_DISABLE_LIVE_PREWARM") != "1":
         async def _prewarm_gemini_live() -> None:
-            try:
-                from screen_pilot import prewarm_vision_client
+            for attempt in range(12):
+                try:
+                    from screen_pilot import prewarm_vision_client
 
-                await asyncio.to_thread(prewarm_vision_client)
-                await gemini_live_agent.start(wait_for_command=True)
-                print("[JARWIS] Gemini Live pre-warmed and ready!")
-            except Exception as exc:
-                _debug_log("H18", "main_link.py:_prewarm_gemini_live", "skipped", {"error": str(exc)[:200]})
+                    await asyncio.to_thread(prewarm_vision_client)
+                    await gemini_live_agent.start(wait_for_command=True)
+                    print("[JARWIS] Gemini Live pre-warmed and ready!")
+                    return
+                except Exception as exc:
+                    _debug_log("H18", "main_link.py:_prewarm_gemini_live", "retry", {"attempt": attempt + 1, "error": str(exc)[:200]})
+                    if "api anahtarı" in str(exc).lower() or "api_key_invalid" in str(exc).lower():
+                        return
+                    await asyncio.sleep(5.0)
 
         try:
             asyncio.create_task(_prewarm_gemini_live(), name="jarwis-gemini-live-prewarm")

@@ -163,6 +163,7 @@ class GeminiLiveDesktopAgent:
         self._client: Any = None
         self._queue: asyncio.Queue[dict[str, str]] | None = None
         self._stop_event: asyncio.Event | None = None
+        self._session_dead: asyncio.Event | None = None
         self._ready: asyncio.Event | None = None
         self._turn_finished: asyncio.Event | None = None
         self._audio_input_ready: asyncio.Event | None = None
@@ -383,8 +384,8 @@ class GeminiLiveDesktopAgent:
 
     async def _run(self, api_key: str) -> None:
         """Marathon-capable Gemini Live loop with automatic silent reconnection."""
-        reconnect_delay = 1.5
-        max_reconnect_delay = 10.0
+        reconnect_delay = 0.8
+        max_reconnect_delay = 8.0
         reconnect_count = 0
         ever_active = False
         try:
@@ -397,6 +398,8 @@ class GeminiLiveDesktopAgent:
                 audio_input_task: asyncio.Task | None = None
                 audio_output_task: asyncio.Task | None = None
                 session_became_active = False
+                session_dead = asyncio.Event()
+                self._session_dead = session_dead
                 try:
                     self._client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
                     config = self._build_config(types)
@@ -411,10 +414,10 @@ class GeminiLiveDesktopAgent:
                     async with self._client.aio.live.connect(model=LIVE_MODEL, config=config) as session:
                         self._session = session
                         self._send_lock = asyncio.Lock()
-                        reader_task = asyncio.create_task(self._reader_loop(session, types), name="jarwis-gemini-live-reader")
-                        audio_output_task = asyncio.create_task(self._audio_output_loop(), name="jarwis-gemini-live-audio-output")
-                        screen_input_task = asyncio.create_task(self._screen_input_loop(session, types), name="jarwis-gemini-live-screen-input")
-                        audio_input_task = asyncio.create_task(self._audio_input_loop(session, types), name="jarwis-gemini-live-audio-input")
+                        reader_task = asyncio.create_task(self._reader_loop(session, types, session_dead), name="jarwis-gemini-live-reader")
+                        audio_output_task = asyncio.create_task(self._audio_output_loop(session_dead), name="jarwis-gemini-live-audio-output")
+                        screen_input_task = asyncio.create_task(self._screen_input_loop(session, types, session_dead), name="jarwis-gemini-live-screen-input")
+                        audio_input_task = asyncio.create_task(self._audio_input_loop(session, types, session_dead), name="jarwis-gemini-live-audio-input")
                         assert self._screen_input_ready is not None and self._audio_input_ready is not None
                         try:
                             await asyncio.gather(
@@ -431,7 +434,7 @@ class GeminiLiveDesktopAgent:
                             break
                         session_became_active = True
                         ever_active = True
-                        reconnect_delay = 1.5
+                        reconnect_delay = 0.8
                         self._status.update({
                             "active": True,
                             "state": "listening",
@@ -451,7 +454,7 @@ class GeminiLiveDesktopAgent:
                         self._emit("session_started", {"model": LIVE_MODEL, "message": msg})
                         if self._ready and not self._ready.is_set():
                             self._ready.set()
-                        await self._writer_loop(session, types)
+                        await self._writer_loop(session, types, session_dead)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -474,6 +477,7 @@ class GeminiLiveDesktopAgent:
                         skydive_overlay.set_island_state("listening", "Yeniden bağlanıyor...")
                     self._emit("live_reconnecting", {"message": f"Bağlantı yenileniyor ({reconnect_delay:.1f}s): {message[:120]}"})
                 finally:
+                    session_dead.set()
                     tasks = [task for task in (reader_task, screen_input_task, audio_input_task, audio_output_task, self._desktop_tool_task) if task and not task.done()]
                     for task in tasks:
                         task.cancel()
@@ -483,9 +487,13 @@ class GeminiLiveDesktopAgent:
                     self._client = None
                     self._send_lock = None
                     self._desktop_tool_task = None
+                    self._session_dead = None
 
                 if self._stop_event and self._stop_event.is_set():
                     break
+                # Keep UI in reconnecting state while loop silently re-establishes session.
+                self._status["active"] = False
+                self._status["state"] = "reconnecting"
                 reconnect_count += 1
                 await asyncio.sleep(reconnect_delay)
                 reconnect_delay = min(max_reconnect_delay, reconnect_delay * 1.5)
@@ -501,20 +509,22 @@ class GeminiLiveDesktopAgent:
             if ever_active:
                 self._emit("session_stopped", {"message": "Gemini Live oturumu kapandı."})
 
-    async def _writer_loop(self, session: Any, types: Any) -> None:
+    async def _writer_loop(self, session: Any, types: Any, session_dead: asyncio.Event | None = None) -> None:
         assert self._queue and self._stop_event and self._turn_finished
-        while not self._stop_event.is_set():
+        while not self._stop_event.is_set() and not (session_dead and session_dead.is_set()):
             try:
-                item = await asyncio.wait_for(self._queue.get(), timeout=0.5)
+                item = await asyncio.wait_for(self._queue.get(), timeout=0.4)
             except asyncio.TimeoutError:
                 continue
 
+            if self._stop_event.is_set() or (session_dead and session_dead.is_set()):
+                break
             try:
                 await asyncio.wait_for(self._turn_finished.wait(), timeout=120)
             except asyncio.TimeoutError:
                 self._emit("live_error", {"message": "Gemini yanıtı zaman aşımına uğradı; yeni isteği bekliyorum."})
                 self._turn_finished.set()
-            if self._stop_event.is_set():
+            if self._stop_event.is_set() or (session_dead and session_dead.is_set()):
                 break
 
             self._turn_finished.clear()
@@ -561,7 +571,7 @@ class GeminiLiveDesktopAgent:
                     self._verification_turn_active = True
                 await session.send_realtime_input(text=text)
 
-    async def _screen_input_loop(self, session: Any, types: Any) -> None:
+    async def _screen_input_loop(self, session: Any, types: Any, session_dead: asyncio.Event | None = None) -> None:
         assert self._stop_event and self._screen_input_ready and self._send_lock
         import hashlib
         try:
@@ -574,29 +584,40 @@ class GeminiLiveDesktopAgent:
         last_thumb = None
         last_sent_at = 0.0
         keepalive_sec = 4.0
+        capture_fail_streak = 0
         use_fast_bytes = hasattr(self.screen_pilot, "capture_bytes")
         try:
             if skydive_overlay is not None:
                 skydive_overlay.set_island_state("listening")
-            while not self._stop_event.is_set():
+            while not self._stop_event.is_set() and not (session_dead and session_dead.is_set()):
                 frame_started = loop.time()
                 epoch = self._frame_epoch
-                if use_fast_bytes:
-                    capture = await asyncio.to_thread(
-                        self.screen_pilot.capture_bytes,
-                        0,
-                        768,
-                        45,
-                        np is not None,
-                    )
-                    raw_bytes = capture.get("raw_bytes") or b""
-                else:
-                    capture = await asyncio.to_thread(self.screen_pilot.capture, 0, 768, 45)
-                    image_b64 = str(capture.get("image_b64") or "")
-                    raw_bytes = base64.b64decode(image_b64) if image_b64 else b""
+                try:
+                    if use_fast_bytes:
+                        capture = await asyncio.to_thread(
+                            self.screen_pilot.capture_bytes,
+                            0,
+                            768,
+                            45,
+                            np is not None,
+                        )
+                        raw_bytes = capture.get("raw_bytes") or b""
+                    else:
+                        capture = await asyncio.to_thread(self.screen_pilot.capture, 0, 768, 45)
+                        image_b64 = str(capture.get("image_b64") or "")
+                        raw_bytes = base64.b64decode(image_b64) if image_b64 else b""
+                except Exception as cap_exc:
+                    capture = {"success": False, "error": str(cap_exc)}
+                    raw_bytes = b""
 
                 if not capture.get("success") or not raw_bytes:
+                    capture_fail_streak += 1
+                    # Survive transient UAC / lock screen / monitor-sleep capture glitches without closing Live.
+                    if self._screen_input_ready.is_set() and capture_fail_streak <= 12:
+                        await asyncio.sleep(0.25)
+                        continue
                     raise RuntimeError(str(capture.get("error") or "Masaüstü ekran görüntüsü alınamadı."))
+                capture_fail_streak = 0
 
                 if self._stop_event.is_set():
                     break
@@ -647,14 +668,16 @@ class GeminiLiveDesktopAgent:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            self._screen_input_error = f"Gemini Live ekran paylaşımı başlatılamadı: {str(exc)[:300]}"
+            self._screen_input_error = f"Gemini Live ekran paylaşımı kesildi: {str(exc)[:300]}"
             self._status["screen_shared"] = False
-            self._emit("screen_share_unavailable", {"message": self._screen_input_error})
-            if self._screen_input_ready.is_set() and self._stop_event:
-                self._stop_event.set()
+            # Signal ONLY this attempt as dead so _run() automatically reconnects (never set _stop_event!).
+            if session_dead is not None:
+                session_dead.set()
+            if not self._screen_input_ready.is_set():
+                self._emit("screen_share_unavailable", {"message": self._screen_input_error})
             self._screen_input_ready.set()
 
-    async def _audio_input_loop(self, session: Any, types: Any) -> None:
+    async def _audio_input_loop(self, session: Any, types: Any, session_dead: asyncio.Event | None = None) -> None:
         assert self._stop_event and self._audio_input_ready and self._send_lock
         try:
             import sounddevice as sd
@@ -705,12 +728,12 @@ class GeminiLiveDesktopAgent:
             self._audio_input_ready.set()
             if skydive_overlay is not None:
                 skydive_overlay.set_island_state("listening")
-            while not self._stop_event.is_set():
+            while not self._stop_event.is_set() and not (session_dead and session_dead.is_set()):
                 try:
-                    epoch, chunk = await asyncio.wait_for(audio_queue.get(), timeout=0.5)
+                    epoch, chunk = await asyncio.wait_for(audio_queue.get(), timeout=0.4)
                 except asyncio.TimeoutError:
                     continue
-                if self._stop_event.is_set() or epoch != self._input_epoch:
+                if self._stop_event.is_set() or (session_dead and session_dead.is_set()) or epoch != self._input_epoch:
                     continue
                 if time.monotonic() < self._speak_mute_until:
                     while not audio_queue.empty():
@@ -762,11 +785,13 @@ class GeminiLiveDesktopAgent:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            self._audio_input_error = f"Gemini Live mikrofonu açılamadı: {str(exc)[:300]}"
+            self._audio_input_error = f"Gemini Live mikrofonu kesildi: {str(exc)[:300]}"
             self._status["microphone_active"] = False
-            self._emit("audio_input_unavailable", {"message": self._audio_input_error})
-            if self._audio_input_ready.is_set():
-                self._stop_event.set()
+            # Signal ONLY this attempt as dead so _run() automatically reconnects (never set _stop_event!).
+            if session_dead is not None:
+                session_dead.set()
+            if not self._audio_input_ready.is_set():
+                self._emit("audio_input_unavailable", {"message": self._audio_input_error})
             self._audio_input_ready.set()
         finally:
             if "stream" in locals():
@@ -780,7 +805,7 @@ class GeminiLiveDesktopAgent:
                     pass
             self._status["microphone_active"] = False
 
-    async def _audio_output_loop(self) -> None:
+    async def _audio_output_loop(self, session_dead: asyncio.Event | None = None) -> None:
         assert self._stop_event and self._audio_queue
         import queue as _pyqueue
 
@@ -869,7 +894,7 @@ class GeminiLiveDesktopAgent:
             self._emit("audio_output_ready", {"message": "Gemini Live doğal ses çıkışı hazır."})
             if skydive_overlay is not None:
                 skydive_overlay.set_island_state("listening")
-            while not self._stop_event.is_set():
+            while not self._stop_event.is_set() and not (session_dead and session_dead.is_set()):
                 try:
                     chunk = await asyncio.wait_for(self._audio_queue.get(), timeout=0.4)
                 except asyncio.TimeoutError:
@@ -911,18 +936,18 @@ class GeminiLiveDesktopAgent:
                 except Exception:
                     pass
 
-    async def _receive_responses(self, session: Any) -> AsyncIterator[Any]:
+    async def _receive_responses(self, session: Any, session_dead: asyncio.Event | None = None) -> AsyncIterator[Any]:
         """Read one complete SDK interaction at a time until the session stops."""
         assert self._stop_event
-        while not self._stop_event.is_set():
+        while not self._stop_event.is_set() and not (session_dead and session_dead.is_set()):
             received_any = False
             async for response in session.receive():
                 received_any = True
                 yield response
-            if not received_any and not self._stop_event.is_set():
+            if not received_any and not self._stop_event.is_set() and not (session_dead and session_dead.is_set()):
                 raise ConnectionError("Gemini Live bağlantısı kapandı.")
 
-    async def _reader_loop(self, session: Any, types: Any) -> None:
+    async def _reader_loop(self, session: Any, types: Any, session_dead: asyncio.Event | None = None) -> None:
         assert self._turn_finished and self._queue
         answer_parts: list[str] = []
         output_transcription_parts: list[str] = []
@@ -932,7 +957,7 @@ class GeminiLiveDesktopAgent:
             # google-genai's receive() ends after one complete model interaction.
             # Re-open the receive iterator so later user turns and tool follow-ups
             # keep flowing over this same live connection.
-            async for response in self._receive_responses(session):
+            async for response in self._receive_responses(session, session_dead):
                 server_content = response.server_content
                 if server_content:
                     input_transcription = getattr(server_content, "input_transcription", None)
@@ -1134,17 +1159,19 @@ class GeminiLiveDesktopAgent:
                     self._last_activity = time.monotonic()
                     self._turn_finished.set()
             if self._stop_event and not self._stop_event.is_set():
-                self._status["last_error"] = "Gemini Live bağlantısı kapandı."
-                self._emit("live_error", {"message": self._status["last_error"]})
-                self._stop_event.set()
+                self._status["last_error"] = "Gemini Live bağlantısı yenileniyor."
+                self._emit("live_reconnecting", {"message": "Gemini Live bağlantısı düştü; otomatik yeniden bağlanılıyor..."})
+                if session_dead is not None:
+                    session_dead.set()
                 self._turn_finished.set()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             self._status["last_error"] = str(exc)[:500]
-            self._emit("live_error", {"message": self._status["last_error"]})
-            if self._stop_event:
-                self._stop_event.set()
+            self._emit("live_reconnecting", {"message": f"Bağlantı yenileniyor: {str(exc)[:140]}"})
+            # NEVER set self._stop_event here — only mark this attempt dead so _run() reconnects forever!
+            if session_dead is not None:
+                session_dead.set()
             self._turn_finished.set()
 
     async def _execute_tool_calls(

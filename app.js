@@ -526,12 +526,15 @@ window.addEventListener('DOMContentLoaded', async () => {
   } else {
     ensurePassiveWakeListening();
   }
-  // Always-on Live watchdog: if Live wasn't explicitly stopped by the user, keep it alive.
+  // Always-on Live watchdog: if Live wasn't explicitly stopped by the user, keep it alive & polling.
   setInterval(() => {
-    if (State.linkOnline && !State.geminiLiveStopRequested && !State.geminiLiveActive && !State.geminiLiveStarting) {
+    if (!State.linkOnline || State.geminiLiveStopRequested) return;
+    if (!State.geminiLiveActive && !State.geminiLiveStarting) {
       startGeminiLiveMode('', true).catch(() => {});
+    } else if (!geminiLivePollTimer && !geminiLivePollBusy) {
+      scheduleGeminiLivePoll(100);
     }
-  }, 5000);
+  }, 4000);
   // Load secondary panels in parallel so a single slow endpoint never stalls startup.
   Promise.allSettled([
     syncFirstRunState(),
@@ -2050,18 +2053,18 @@ async function startGeminiLiveMode(firstCommand = '', waitForCommand = false) {
     const statusResp = await fetchWithTimeout(`${linkBase()}/api/gemini-live/status?after_id=0`, { timeout: 2500 });
     if (statusResp.ok) {
       const st = await statusResp.json().catch(() => ({}));
-      if (st.active) {
-        State.geminiLiveActive = true;
-        State.geminiLiveStarting = false;
+      if (st.active || st.state === 'connecting' || st.state === 'reconnecting') {
+        State.geminiLiveActive = !!st.active;
+        State.geminiLiveStarting = !st.active;
         State.geminiLiveStopRequested = false;
         State.geminiLiveScreenShared = !!st.screen_shared;
         State.geminiLiveAudioOutputReady = !!st.audio_output_ready;
-        State.geminiLiveState = st.state || 'listening';
-        setVoiceInputActive(true, 'Gemini Live dinliyor...');
-        setStatus('active', 'Gemini Live hazır');
+        State.geminiLiveState = st.state || (st.active ? 'listening' : 'connecting');
+        setVoiceInputActive(true, st.active ? 'Gemini Live dinliyor...' : 'Gemini Live bağlanıyor...');
+        setStatus('active', st.active ? 'Gemini Live hazır' : 'Gemini Live bağlanıyor...');
         syncGeminiLiveButton();
         scheduleGeminiLivePoll(50);
-        if (firstCommand) await sendGeminiLiveInput(firstCommand);
+        if (st.active && firstCommand) await sendGeminiLiveInput(firstCommand);
         return true;
       }
     }
@@ -2191,9 +2194,13 @@ function syncGeminiLiveButton() {
   button.setAttribute('aria-pressed', active ? 'true' : 'false');
 }
 
-function startGeminiLiveStatusPolling() {
+function scheduleGeminiLivePoll(delayMs = 350) {
   if (geminiLivePollTimer) clearTimeout(geminiLivePollTimer);
-  geminiLivePollTimer = setTimeout(pollGeminiLiveStatus, 0);
+  geminiLivePollTimer = setTimeout(pollGeminiLiveStatus, Math.max(0, Number(delayMs) || 0));
+}
+
+function startGeminiLiveStatusPolling() {
+  scheduleGeminiLivePoll(0);
 }
 
 async function pollGeminiLiveStatus() {
@@ -2319,6 +2326,10 @@ function handleGeminiLiveEvent(event) {
   }
   if (event.type === 'confirmation_required') {
     requestGeminiLiveConfirmation(event);
+    return;
+  }
+  if (event.type === 'live_reconnecting') {
+    setStatus('active', 'Jarvis yeniden bağlanıyor...');
     return;
   }
   if (event.type === 'live_error') {
