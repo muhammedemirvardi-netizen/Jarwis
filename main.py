@@ -462,10 +462,29 @@ def start_wake_word_listener(callback):
         last_wake_at = 0.0
         awaiting_command_until = 0.0
 
+        def _live_agent_owns_mic():
+            """Yield the microphone completely whenever Gemini Live is active or connecting."""
+            ml = sys.modules.get("main_link")
+            if ml is None:
+                return False
+            agent = getattr(ml, "gemini_live_agent", None)
+            if agent is None:
+                return False
+            try:
+                st = agent.status()
+                return bool(st.get("active")) or str(st.get("state") or "") in {"connecting", "reconnecting"}
+            except Exception:
+                return False
+
         while True:
             try:
+                if _live_agent_owns_mic():
+                    time.sleep(0.8)
+                    continue
                 audio = sd.rec(chunk_samples, samplerate=sample_rate, channels=1, dtype="float32")
                 sd.wait()
+                if _live_agent_owns_mic():
+                    continue
                 samples = audio.reshape(-1)
                 rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
                 if rms < 0.012:

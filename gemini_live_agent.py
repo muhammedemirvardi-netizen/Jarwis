@@ -723,11 +723,15 @@ class GeminiLiveDesktopAgent:
                 callback=callback,
             )
             stream.start()
+            mic_name = str(device.get("name") or "varsayılan mikrofon").strip()
             self._status["microphone_active"] = True
-            self._emit("audio_input_ready", {"message": "Gemini Live mikrofonu dinliyor."})
+            self._status["microphone_device"] = mic_name
+            self._emit("audio_input_ready", {"message": f"Gemini Live mikrofonu dinliyor: {mic_name}", "device": mic_name})
             self._audio_input_ready.set()
             if skydive_overlay is not None:
                 skydive_overlay.set_island_state("listening")
+            dead_mic_frames = 0
+            dead_mic_warned = False
             while not self._stop_event.is_set() and not (session_dead and session_dead.is_set()):
                 try:
                     epoch, chunk = await asyncio.wait_for(audio_queue.get(), timeout=0.4)
@@ -744,6 +748,17 @@ class GeminiLiveDesktopAgent:
                     continue
                 if self._wake_gate is not None:
                     decision = self._wake_gate.process_frame(chunk)
+                    if decision.rms < 0.00012:
+                        dead_mic_frames += 1
+                        if not dead_mic_warned and dead_mic_frames >= 75:  # ~3s of pure digital silence
+                            dead_mic_warned = True
+                            self._emit("audio_input_warning", {
+                                "message": f"Seçili mikrofon ({mic_name}) hiç ses vermiyor! Bağlantısını veya Windows giriş cihazını kontrol et.",
+                                "device": mic_name,
+                            })
+                    else:
+                        dead_mic_frames = 0
+                        dead_mic_warned = False
                     if decision.went_to_sleep:
                         self._status["wake_mode"] = "sleeping"
                         self._status["sleeping"] = True

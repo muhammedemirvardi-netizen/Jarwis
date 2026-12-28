@@ -2287,6 +2287,10 @@ function handleGeminiLiveEvent(event) {
     showToast('🎙️', String(event.message || 'Gemini Live mikrofonu kullanılamıyor.').slice(0, 220));
     return;
   }
+  if (event.type === 'audio_input_warning') {
+    showToast('🔇', String(event.message || 'Seçili mikrofon sessiz görünüyor.').slice(0, 220));
+    return;
+  }
   if (event.type === 'user_transcript') {
     const text = String(event.text || '').trim();
     if (!text) return;
