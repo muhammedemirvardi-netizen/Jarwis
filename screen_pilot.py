@@ -1725,7 +1725,7 @@ def find_ui_element_point(
         "Button", "Edit", "ComboBox", "CheckBox", "RadioButton", "ListItem", "MenuItem",
         "TabItem", "Hyperlink", "TreeItem", "DataItem", "Text",
     }
-    deadline = time.monotonic() + max(0.15, float(time_budget_sec))
+    deadline = time.monotonic() + max(0.04, float(time_budget_sec))
     best_score = 0.0
     best_match: dict[str, Any] | None = None
 
@@ -1784,7 +1784,9 @@ def find_ui_element_point(
                         score -= 0.03 * win_idx
                     if approx_x is not None and approx_y is not None:
                         dist = math.hypot(nx - approx_x, ny - approx_y)
-                        score -= min(0.22, dist * 0.28)
+                        score -= min(0.40, dist * 0.65)
+                        if approx_y >= 0.12 and ny < 0.045:
+                            score -= 0.25
                     if score > best_score:
                         best_score = score
                         best_match = {

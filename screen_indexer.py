@@ -393,7 +393,7 @@ class WindowRelativeCache:
                 "hits": int((self._entries.get(key) or {}).get("hits") or 0),
             }
             self._dirty = True
-        self._save_if_dirty()
+        # Disk flush happens on the background indexer thread (and on stop()) for zero click jitter!
 
     def invalidate(self, fg: dict[str, Any], target_text: str, relation: str = "center") -> None:
         app_key = make_window_app_key(fg)
@@ -731,13 +731,16 @@ class ScreenIndexer:
             # Slight preference for UIA precision over OCR when scores tie
             if el.source == "uia":
                 score += 0.04
-            # Tie-breaker using model's approximate normalized coordinates
+            # Tie-breaker using model's approximate normalized coordinates (avoids top-tab/duplicate misclicks!)
             if approx_x is not None and approx_y is not None:
                 try:
+                    ay_f = float(approx_y)
                     dx = el.x_norm - float(approx_x)
-                    dy = el.y_norm - float(approx_y)
+                    dy = el.y_norm - ay_f
                     dist = (dx * dx + dy * dy) ** 0.5
-                    score -= min(0.18, dist * 0.25)
+                    score -= min(0.36, dist * 0.55)
+                    if ay_f >= 0.12 and el.y_norm < 0.045:
+                        score -= 0.25
                 except (TypeError, ValueError):
                     pass
             if score > best_score:
@@ -773,9 +776,13 @@ class ScreenIndexer:
                 continue
             if approx_x is not None and approx_y is not None:
                 try:
+                    ay_f = float(approx_y)
                     dx = el.x_norm - float(approx_x)
-                    dy = el.y_norm - float(approx_y)
-                    score -= min(0.18, ((dx * dx + dy * dy) ** 0.5) * 0.25)
+                    dy = el.y_norm - ay_f
+                    dist = (dx * dx + dy * dy) ** 0.5
+                    score -= min(0.36, dist * 0.55)
+                    if ay_f >= 0.12 and el.y_norm < 0.045:
+                        score -= 0.25
                 except (TypeError, ValueError):
                     pass
             if score > best_score:
