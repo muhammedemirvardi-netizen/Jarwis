@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import queue
 import re
 import subprocess
 import tempfile
@@ -34,6 +35,21 @@ _CACHE_FILE = Path(__file__).resolve().parent / "data" / "window_coord_cache.jso
 _DIGIT_RX = re.compile(r"\d+")
 _NUM_NORM_RX = re.compile(r"\d+")
 _PROC_NAME_CACHE: dict[int, tuple[float, str]] = {}
+# Apps where Windows UIA is either slow/blocking on huge DOM trees (browsers/Electron)
+# or exposes almost zero useful text nodes (Packet Tracer canvas). Skip Tier 1 UIA -> jump to ~29ms ROI OCR!
+_SKIP_UIA_EXES = frozenset({
+    "chrome.exe", "opera.exe", "msedge.exe", "brave.exe", "firefox.exe",
+    "discord.exe", "code.exe", "whatsapp.exe", "whatsapp.root.exe",
+    "packettracer.exe", "steamwebhelper.exe", "spotify.exe", "telegram.exe",
+})
+
+
+def is_browser_or_canvas_window(fg: dict[str, Any]) -> bool:
+    """Return True when Tier 1 UIA should be skipped in favor of fast ROI Windows OCR."""
+    hwnd = int(fg.get("hwnd") or 0)
+    if not hwnd:
+        return False
+    return _get_process_basename(hwnd) in _SKIP_UIA_EXES
 
 _TR_TRANS = str.maketrans({
     "ç": "c", "ğ": "g", "ı": "i", "İ": "i", "ö": "o", "ş": "s", "ü": "u",
@@ -454,14 +470,31 @@ def get_foreground_window_info() -> dict[str, Any]:
 
 
 class WindowsOCRClient:
-    """Reusable background Windows.Media.Ocr worker (zero external pip installs)."""
+    """Reusable background Windows.Media.Ocr worker with hard read timeouts (never hangs!)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
+        self._out_q: "queue.Queue[str | None]" = queue.Queue()
         self._script_path = Path(tempfile.gettempdir()) / "jarwis_ocr_worker.ps1"
         self._ready = False
         self._failed_until = 0.0
+
+    def _start_reader_thread(self, proc: subprocess.Popen[str]) -> None:
+        q: "queue.Queue[str | None]" = queue.Queue()
+        self._out_q = q
+
+        def _reader() -> None:
+            try:
+                assert proc.stdout is not None
+                for ln in proc.stdout:
+                    q.put(ln)
+            except Exception:
+                pass
+            finally:
+                q.put(None)
+
+        threading.Thread(target=_reader, name="jarwis-ocr-stdout", daemon=True).start()
 
     def _ensure_started(self) -> bool:
         if not IS_WINDOWS:
@@ -472,7 +505,7 @@ class WindowsOCRClient:
             return True
         try:
             self._script_path.write_text(_OCR_WORKER_PS, encoding="utf-8")
-            self._proc = subprocess.Popen(
+            proc = subprocess.Popen(
                 ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self._script_path)],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -482,36 +515,50 @@ class WindowsOCRClient:
                 errors="replace",
                 creationflags=0x08000000,  # CREATE_NO_WINDOW
             )
-            assert self._proc.stdout is not None
-            line = self._proc.stdout.readline()
-            data = json.loads(line) if line.strip() else {}
+            self._proc = proc
+            self._start_reader_thread(proc)
+            line = self._out_q.get(timeout=4.0)
+            data = json.loads(line) if line and line.strip() else {}
             if data.get("ok"):
                 self._ready = True
                 return True
         except Exception:
             pass
         self._ready = False
-        self._failed_until = time.monotonic() + 30.0
+        self._failed_until = time.monotonic() + 15.0
         self.close()
         return False
 
-    def recognize_image_file(self, image_path: Path) -> list[dict[str, Any]]:
-        with self._lock:
+    def recognize_image_file(self, image_path: Path, timeout_sec: float = 0.45) -> list[dict[str, Any]]:
+        if not self._lock.acquire(timeout=max(0.15, float(timeout_sec))):
+            return []
+        try:
             if not self._ensure_started():
                 return []
             try:
-                assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
+                assert self._proc is not None and self._proc.stdin is not None
+                # Drain any stale line before sending a fresh request
+                while not self._out_q.empty():
+                    try:
+                        self._out_q.get_nowait()
+                    except queue.Empty:
+                        break
                 self._proc.stdin.write(str(image_path.resolve()) + "\n")
                 self._proc.stdin.flush()
-                line = self._proc.stdout.readline()
-                if not line.strip():
+                line = self._out_q.get(timeout=max(0.15, float(timeout_sec)))
+                if not line or not line.strip():
                     self.close()
                     return []
                 data = json.loads(line)
                 if data.get("ok") and isinstance(data.get("items"), list):
                     return data["items"]
+            except queue.Empty:
+                # Hard timeout hit — kill hung worker so next call stays snappy!
+                self.close()
             except Exception:
                 self.close()
+        finally:
+            self._lock.release()
         return []
 
     def close(self) -> None:
@@ -575,7 +622,7 @@ class ScreenIndexer:
         self._last_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
         self._fail_counts: dict[str, int] = {}
         self._tmp_imgs = tuple(
-            Path(tempfile.gettempdir()) / f"jarwis_ocr_frame_{i}.jpg" for i in range(4)
+            Path(tempfile.gettempdir()) / f"jarwis_ocr_frame_{i}.jpg" for i in range(8)
         )
         self._tmp_idx = 0
         self._index_runs = 0
@@ -647,7 +694,7 @@ class ScreenIndexer:
         target_text: str,
         approx_x: float | None = None,
         approx_y: float | None = None,
-        max_age_sec: float = 3.5,
+        max_age_sec: float = 6.0,
     ) -> dict[str, Any] | None:
         """Tier 0 lookup against the pre-indexed RAM map (returns in ~1-5 ms)."""
         needle = _norm(target_text)
@@ -709,23 +756,15 @@ class ScreenIndexer:
             "window": snap.fg_window.get("title", ""),
         }
 
-    def scan_ocr_region_live(
+    def _match_ocr_items(
         self,
-        target_text: str,
-        approx_x: float | None = None,
-        approx_y: float | None = None,
+        items: list[IndexedElement],
+        needle: str,
+        approx_x: float | None,
+        approx_y: float | None,
+        title: str,
+        method: str = "ocr_live",
     ) -> dict[str, Any] | None:
-        """Tier 2 live OCR scan on the active foreground window (accurate on non-fullscreen apps)."""
-        if not IS_WINDOWS:
-            return None
-        needle = _norm(target_text)
-        if not needle:
-            return None
-        fg = get_foreground_window_info()
-        items = self._capture_and_ocr(fg)
-        if not items:
-            return None
-
         best_score = 0.0
         best_el: IndexedElement | None = None
         for el in items:
@@ -748,10 +787,50 @@ class ScreenIndexer:
             "point": (best_el.x_norm, best_el.y_norm),
             "bounds": list(best_el.bounds),
             "text": best_el.text,
-            "method": "ocr_live",
+            "method": method,
             "score": round(best_score, 3),
-            "window": fg.get("title", ""),
+            "window": title,
         }
+
+    def scan_ocr_region_live(
+        self,
+        target_text: str,
+        approx_x: float | None = None,
+        approx_y: float | None = None,
+    ) -> dict[str, Any] | None:
+        """Tier 2 live OCR scan: tries tight ~29ms ROI around (approx_x, approx_y) first!"""
+        if not IS_WINDOWS:
+            return None
+        needle = _norm(target_text)
+        if not needle:
+            return None
+        fg = get_foreground_window_info()
+        title = str(fg.get("title") or "")
+        # Fast path: tight 760x420 grayscale ROI centered on model's approx hint (~29ms total!).
+        if approx_x is not None and approx_y is not None:
+            try:
+                bbox = _virtual_screen_bbox()
+                s_l, s_t, s_r, s_b = bbox
+                s_w, s_h = max(1, s_r - s_l), max(1, s_b - s_t)
+                cx = s_l + int(round(float(approx_x) * s_w))
+                cy = s_t + int(round(float(approx_y) * s_h))
+                roi_w, roi_h = 760, 420
+                rx1 = max(s_l, min(s_r - 120, cx - roi_w // 2))
+                ry1 = max(s_t, min(s_b - 80, cy - roi_h // 2))
+                rx2 = min(s_r, rx1 + roi_w)
+                ry2 = min(s_b, ry1 + roi_h)
+                if (rx2 - rx1) >= 120 and (ry2 - ry1) >= 80:
+                    roi_items = self._capture_and_ocr(fg, override_rect=(rx1, ry1, rx2, ry2), force_gray=True)
+                    roi_hit = self._match_ocr_items(roi_items, needle, approx_x, approx_y, title, method="ocr_roi")
+                    if roi_hit is not None:
+                        return roi_hit
+            except Exception:
+                pass
+        # Full foreground window fallback
+        items = self._capture_and_ocr(fg)
+        if not items:
+            return None
+        return self._match_ocr_items(items, needle, approx_x, approx_y, title, method="ocr_live")
 
     def capture_thumb(self) -> Any:
         """Grab a fast 64x36 grayscale thumbnail via Win32 GDI BitBlt (~11ms)."""
@@ -780,18 +859,18 @@ class ScreenIndexer:
         except Exception:
             return None
 
-    def wait_for_screen_change(self, prev_thumb: Any, max_wait_sec: float = 0.35, threshold: float = 1.6) -> bool:
-        """Return immediately once the screen changes visually (15ms polling via BitBlt)."""
+    def wait_for_screen_change(self, prev_thumb: Any, max_wait_sec: float = 0.20, threshold: float = 1.2) -> bool:
+        """Return immediately once the screen changes visually (10ms polling via BitBlt)."""
         if prev_thumb is None or not IS_WINDOWS:
-            time.sleep(min(0.03, max_wait_sec))
+            time.sleep(min(0.02, max_wait_sec))
             return True
         try:
             import numpy as np
         except Exception:
-            time.sleep(min(0.03, max_wait_sec))
+            time.sleep(min(0.02, max_wait_sec))
             return True
         prev_i16 = prev_thumb.astype(np.int16)
-        deadline = time.monotonic() + max(0.04, float(max_wait_sec))
+        deadline = time.monotonic() + max(0.03, float(max_wait_sec))
         while time.monotonic() < deadline:
             cur = self.capture_thumb()
             if cur is not None and cur.shape == prev_thumb.shape:
@@ -799,7 +878,7 @@ class ScreenIndexer:
                 if mad >= threshold:
                     self.trigger_reindex()
                     return True
-            time.sleep(0.015)
+            time.sleep(0.010)
         self.trigger_reindex()
         return False
 
@@ -862,15 +941,20 @@ class ScreenIndexer:
             pass
         return elements
 
-    def _capture_and_ocr(self, fg: dict[str, Any]) -> list[IndexedElement]:
-        """Crop the actual foreground window (not full desktop!) for crisp fast local OCR."""
+    def _capture_and_ocr(
+        self,
+        fg: dict[str, Any],
+        override_rect: tuple[int, int, int, int] | None = None,
+        force_gray: bool = False,
+    ) -> list[IndexedElement]:
+        """Crop the foreground window (or tight ROI!) for crisp fast local Windows OCR."""
         if not IS_WINDOWS:
             return []
         bbox = _virtual_screen_bbox()
         s_l, s_t, s_r, s_b = bbox
         s_w = max(1.0, float(s_r - s_l))
         s_h = max(1.0, float(s_b - s_t))
-        rect = fg.get("rect") or bbox
+        rect = override_rect or fg.get("rect") or bbox
         rx1 = max(s_l, int(rect[0]))
         ry1 = max(s_t, int(rect[1]))
         rx2 = min(s_r, int(rect[2]))
@@ -878,8 +962,9 @@ class ScreenIndexer:
         if (rx2 - rx1) < 80 or (ry2 - ry1) < 60:
             rx1, ry1, rx2, ry2 = s_l, s_t, s_r, s_b
         cw, ch = rx2 - rx1, ry2 - ry1
-        # Upscale small dialogs/popups 2.0x grayscale cubic -> lifts Packet Tracer OCR recall 6/8 -> 8/8 in ~55ms!
-        ocr_scale = 2.0 if (cw <= 1100 and ch <= 950) else 1.0
+        # Upscale small dialogs/popups (NOT ROI strips of fullscreen browsers!) 2.0x gray cubic for 8/8 recall.
+        ocr_scale = 2.0 if (override_rect is None and cw <= 1100 and ch <= 950) else 1.0
+        use_gray = force_gray or (ocr_scale > 1.0)
         img_path = self._tmp_imgs[self._tmp_idx % len(self._tmp_imgs)]
         self._tmp_idx += 1
         saved = False
@@ -889,7 +974,7 @@ class ScreenIndexer:
 
             bgr = _gdi_grab_bgr(rx1, ry1, cw, ch)
             if bgr is not None:
-                proc = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if ocr_scale > 1.0 else bgr
+                proc = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if use_gray else bgr
                 if ocr_scale > 1.0:
                     proc = cv2.resize(proc, None, fx=ocr_scale, fy=ocr_scale, interpolation=cv2.INTER_CUBIC)
                 q_ocr = 86 if ocr_scale > 1.0 else 74
@@ -938,7 +1023,7 @@ class ScreenIndexer:
         t0 = time.monotonic()
         bbox = _virtual_screen_bbox()
         fg = get_foreground_window_info()
-        uia_items = self._collect_uia_elements(fg, bbox)
+        uia_items = [] if is_browser_or_canvas_window(fg) else self._collect_uia_elements(fg, bbox)
         ocr_items = self._capture_and_ocr(fg)
         merged = uia_items + ocr_items
         exact_map: dict[str, IndexedElement] = {}

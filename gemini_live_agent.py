@@ -1269,18 +1269,18 @@ class GeminiLiveDesktopAgent:
             post_bytes = None
             post_mime = "image/jpeg"
             if any_visual_ok:
-                cap_dim, cap_q = 768, 46
+                cap_dim, cap_q = 640, 42
                 try:
                     from screen_indexer import get_screen_indexer
 
                     _idx = get_screen_indexer()
                     # Trigger immediate re-index so next click uses fresh RAM element map
                     _idx.trigger_reindex()
-                    max_wait = 0.28 if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.14
-                    await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, max_wait)
+                    max_wait = 0.20 if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.07
+                    await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, max_wait, 1.2)
                 except Exception:
                     if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"}:
-                        await asyncio.sleep(0.04)
+                        await asyncio.sleep(0.03)
                 try:
                     if hasattr(self.screen_pilot, "capture_bytes"):
                         snap = await asyncio.to_thread(self.screen_pilot.capture_bytes, 0, cap_dim, cap_q)
@@ -1544,16 +1544,24 @@ class GeminiLiveDesktopAgent:
                 except Exception:
                     hit = None
 
-            # Tier 1: Live Windows UI Automation on actual foreground window
+            # Tier 1: Live Windows UI Automation on native Win32 windows (skip on browsers/Electron/canvas!)
             if hit is None and not skip_local:
+                skip_uia = False
                 try:
-                    from screen_pilot import find_ui_element_point
+                    from screen_indexer import is_browser_or_canvas_window
 
-                    uia_hit = await asyncio.to_thread(find_ui_element_point, target_text, safe_ax, safe_ay, 0.065)
-                    if isinstance(uia_hit, dict) and uia_hit.get("point") is not None:
-                        hit = {**uia_hit, "method": "uia_live"}
+                    skip_uia = is_browser_or_canvas_window(fg_info_now)
                 except Exception:
-                    hit = None
+                    skip_uia = False
+                if not skip_uia:
+                    try:
+                        from screen_pilot import find_ui_element_point
+
+                        uia_hit = await asyncio.to_thread(find_ui_element_point, target_text, safe_ax, safe_ay, 0.05)
+                        if isinstance(uia_hit, dict) and uia_hit.get("point") is not None:
+                            hit = {**uia_hit, "method": "uia_live"}
+                    except Exception:
+                        hit = None
 
             # Tier 2: Live 2x-upscaled cropped Turkish Windows OCR (~55ms!)
             if hit is None and not skip_local and _idx is not None:
