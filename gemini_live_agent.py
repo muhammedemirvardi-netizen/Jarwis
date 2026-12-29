@@ -90,7 +90,8 @@ SESSİZ TURBO MODU (EN YÜKSEK ÖNCELİK):
 UZUN GÖREVLER VE HIZ KURALI:
 - Kullanıcının isteğini tek bir sıralı görev olarak ele al; app, platform, browser, URL, oyun/video adı ve arama metnini aynen koru.
 - Görev boyunca ara adımlarda ASLA durup kullanıcıya sorma veya konuşma; taze ekran karesi gelir gelmez sıradaki aracı ateşle.
-- Birden fazla adım belliyse tek seferde screen_sequence (20 adıma kadar) veya aynı turda birden fazla araç çağrısı olarak gönder!
+- Klavye+fare çoklu adımları (kısayol -> yaz -> enter, sürükle, Ctrl+Click) en hızlı biçimde tek turda hid_batch (jarwis_hid_only v2.1, 0..1000 koordinat, sadece keyboard+mouse) veya screen_sequence (20 adıma kadar) ile çalıştır!
+- ÇOK ÖNEMLİ — KÖR TIKLAMA YASAĞI: Bir uygulamayı veya siteyi yeni açtığında (open_application / open_url / browser_search / steam_install) AYNI TURDA fare tıklaması gönderme! Önce açılan pencerenin taze ekran karesi gelsin, ardından target_text + (x, y) ile görerek tıkla.
 - Site/uygulama/sekme geçişlerinde fareyle aramak yerine open_url, open_application, browser_search veya klavye kısayollarını kullan.
 - Tekrar yasağı: aynı cümleyi veya onayı iki kez söyleme. "Sıraya alındı" deme.
 
@@ -1172,15 +1173,46 @@ class GeminiLiveDesktopAgent:
         function_responses = []
         last_visual_name = ""
         any_visual_ok = False
+        launched_new_view = False
+        blind_raw_clicks_in_turn = 0
         halted = False
         for index, function_call in enumerate(calls):
             fname = str(function_call.name or "")
             fargs = dict(function_call.args or {})
+            is_pointer_call = False
+            is_blind_raw_click = False
+            if fname == "screen_action":
+                act_chk = str(fargs.get("action") or "").strip().lower()
+                is_pointer_call = act_chk in {"click", "double_click", "right_click", "drag"}
+                is_blind_raw_click = is_pointer_call and not str(fargs.get("target_text") or "").strip()
+            elif fname == "screen_sequence":
+                seq_steps = fargs.get("steps") if isinstance(fargs.get("steps"), list) else []
+                is_pointer_call = any(isinstance(s, dict) and str(s.get("action") or "").lower() in {"click", "double_click", "right_click", "drag"} for s in seq_steps)
+            elif fname == "hid_batch":
+                hb_steps = fargs.get("steps") if isinstance(fargs.get("steps"), list) else []
+                is_pointer_call = any(isinstance(s, dict) and str(s.get("device") or "").lower() == "mouse" and str(s.get("op") or "").lower() in {"click", "double_click", "right_click", "drag"} for s in hb_steps)
+
             if halted:
                 result: dict[str, Any] = {
                     "success": False,
                     "skipped": True,
                     "error": "Önceki adım başarısız veya duraklatıldığı için atlandı.",
+                }
+            elif launched_new_view and is_pointer_call:
+                # Prevent blind click storms (e.g. 51 Packet Tracer clicks before window finishes opening!).
+                result = {
+                    "success": False,
+                    "skipped": True,
+                    "wait_for_frame": True,
+                    "error": "Yeni pencere/sayfa az önce açıldı; tıklamadan önce taze ekran görüntüsünü bekle.",
+                }
+            elif is_blind_raw_click and blind_raw_clicks_in_turn >= 6:
+                halted = True
+                result = {
+                    "success": False,
+                    "skipped": True,
+                    "wait_for_frame": True,
+                    "error": "Tek turda çok fazla hedef metinsiz kör tıklama engellendi; güncel ekranı kontrol et.",
                 }
             else:
                 if index > 0:
@@ -1201,8 +1233,6 @@ class GeminiLiveDesktopAgent:
                             "paused": True,
                             "error": "Çift ESC / fare hareketi algılandı; kontrol kullanıcıya devredildi.",
                         }
-                    else:
-                        pass
                 if not halted:
                     try:
                         result = await self._execute_function(fname, fargs)
@@ -1214,12 +1244,19 @@ class GeminiLiveDesktopAgent:
                     step_ok = bool(isinstance(result, dict) and result.get("success"))
                     if not step_ok:
                         halted = True
-                    elif fname in {"open_application", "open_url", "browser_search", "steam_install", "screen_sequence"}:
+                    elif fname in {"open_application", "open_url", "browser_search", "steam_install"}:
                         any_visual_ok = True
+                        launched_new_view = True
                         last_visual_name = fname
+                    elif fname in {"screen_sequence", "hid_batch"}:
+                        if is_pointer_call or fname == "screen_sequence":
+                            any_visual_ok = True
+                            last_visual_name = fname
                     elif fname == "screen_action":
+                        if is_blind_raw_click:
+                            blind_raw_clicks_in_turn += 1
                         act_k = str(fargs.get("action") or "").strip().lower()
-                        if act_k not in {"key", "hotkey", "type", "scroll", "wait"}:
+                        if act_k not in {"key", "hotkey", "type", "scroll", "wait", "hold", "release"}:
                             any_visual_ok = True
                             last_visual_name = fname
             function_responses.append(
@@ -1315,6 +1352,38 @@ class GeminiLiveDesktopAgent:
             return await self._install_steam_game(args)
         if name == "highlight_screen":
             return await self._highlight_screen(args)
+        if name == "hid_batch":
+            self._computer_use_active = True
+            if skydive_overlay is not None:
+                if skydive_overlay.is_takeover_active():
+                    return {"success": False, "paused": True, "error": "Kullanıcı kontrolü devraldı; HID paketi duraklatıldı."}
+                skydive_overlay.set_hud_status(HUD_ACTIVE_TITLE, "acting")
+            try:
+                from hid_executor import execute_hid_plan
+
+                t_hb = time.perf_counter()
+                res = await asyncio.to_thread(execute_hid_plan, args, confirmed=False, ground_local=True)
+                if res.get("requires_confirmation"):
+                    goal_lbl = str(args.get("goal") or "Riskli klavye/fare işlemi")
+                    approved = await self._request_confirmation("hid_batch", f"Gemini Live riskli bir HID işlemi yapmak istiyor:\n\n{goal_lbl}", {"plan": res.get("plan")})
+                    if not approved:
+                        return {"success": False, "error": "Kullanıcı riskli HID işlemini reddetti."}
+                    res = await asyncio.to_thread(execute_hid_plan, args, confirmed=True, ground_local=True)
+                ok = bool(res.get("success"))
+                dt_ms = round((time.perf_counter() - t_hb) * 1000.0, 2)
+                self._emit("tool_action", {
+                    "message": f"HID v2.1 ({res.get('steps_executed', 0)} adım · {res.get('elapsed_ms', dt_ms)}ms)",
+                    "success": ok,
+                    "action": "hid_batch",
+                    "method": "hid_v21",
+                })
+                if ok:
+                    self._steps_for_task += int(res.get("steps_executed") or 1)
+                    self._continue_after_action = True
+                    self._last_activity = time.monotonic()
+                return {**res, "message": "ok_silent" if ok else str(res.get("error") or "hid_failed")}
+            except Exception as exc:
+                return {"success": False, "error": str(exc)[:240]}
         if name == "screen_sequence":
             self._computer_use_active = True
             if skydive_overlay is not None and not skydive_overlay.is_takeover_active():
@@ -1400,7 +1469,7 @@ class GeminiLiveDesktopAgent:
             return safe_result
 
         raw_action: dict[str, Any] = {"type": action_type, "reason": reason}
-        for key in ("x", "y", "button", "text", "keys", "key", "amount", "duration_ms", "modifiers"):
+        for key in ("x", "y", "x1", "y1", "x2", "y2", "enter", "button", "text", "keys", "key", "amount", "duration_ms", "modifiers"):
             if key in args:
                 raw_action[key] = args[key]
         target_text = str(args.get("target_text") or "").strip()[:160]
@@ -1996,7 +2065,7 @@ class GeminiLiveDesktopAgent:
             properties={
                 "action": types.Schema(
                     type=string,
-                    enum=["click", "double_click", "right_click", "type", "hotkey", "key", "scroll", "wait", "run_command"],
+                    enum=["click", "double_click", "right_click", "move", "drag", "type", "hotkey", "key", "hold", "release", "scroll", "wait", "run_command"],
                     description="Ekranda yapılacak tek adım.",
                 ),
                 "x": types.Schema(type=number, description="Tüm masaüstüne göre 0 ile 1 arasında yatay konum."),
@@ -2149,6 +2218,39 @@ class GeminiLiveDesktopAgent:
                     name="clear_highlights",
                     description="Ekrandaki tüm vurgu kutularını ve etiketlerini temizle.",
                     parameters=types.Schema(type=types.Type.OBJECT, properties={}),
+                    behavior=types.Behavior.NON_BLOCKING,
+                ),
+                types.FunctionDeclaration(
+                    name="hid_batch",
+                    description=(
+                        "ULTRA-HIZLI HID v2.1 (jarwis_hid_only): yalnızca klavye (hotkey, press, type, hold, release) ve "
+                        "fare (move, click, double_click, right_click, drag, scroll) adımlarını tek seferde 0.1-2ms içinde yürütür. "
+                        "cmd_channel kapalıdır (shell/CMD yok). Koordinatlar 0-1000 normalize ölçektedir. "
+                        "Yıkıcı işlemleri risk_level='high' ve requires_confirmation=true işaretle."
+                    ),
+                    parameters=types.Schema(
+                        type=types.Type.OBJECT,
+                        properties={
+                            "goal": types.Schema(type=string, description="Kısa hedef özeti."),
+                            "requires_confirmation": types.Schema(type=types.Type.BOOLEAN, description="Yıkıcı UI adımı varsa true."),
+                            "steps": types.Schema(
+                                type=types.Type.ARRAY,
+                                items=types.Schema(
+                                    type=types.Type.OBJECT,
+                                    properties={
+                                        "id": types.Schema(type=string),
+                                        "device": types.Schema(type=string, enum=["keyboard", "mouse"]),
+                                        "op": types.Schema(type=string, enum=["hotkey", "press", "type", "hold", "release", "move", "click", "double_click", "right_click", "drag", "scroll"]),
+                                        "params": types.Schema(type=types.Type.OBJECT, description="hotkey:{keys,delay_ms}, type:{text,enter,delay_ms}, press/hold/release:{key}, click/move:{x,y,target_text?,target_relation?,modifiers?}, drag:{x1,y1,x2,y2,duration_ms}, scroll:{amount,x?,y?}"),
+                                        "risk_level": types.Schema(type=string, enum=["low", "medium", "high"]),
+                                        "verify": types.Schema(type=string),
+                                    },
+                                    required=["device", "op", "params"],
+                                ),
+                            ),
+                        },
+                        required=["goal", "requires_confirmation", "steps"],
+                    ),
                     behavior=types.Behavior.NON_BLOCKING,
                 ),
                 types.FunctionDeclaration(

@@ -2803,6 +2803,55 @@ async def gemini_live_approve(request: Request):
     return result
 
 
+@app.get("/api/hid/schema")
+async def hid_schema():
+    from hid_executor import build_hid_contract_spec
+
+    return build_hid_contract_spec()
+
+
+@app.post("/api/hid/execute")
+async def hid_execute(request: Request):
+    from hid_executor import execute_hid_plan
+
+    body = await _json_dict(request)
+    plan = body.get("plan") if isinstance(body.get("plan"), dict) else body
+    confirmed = bool(body.get("confirmed", False))
+    dry_run = bool(body.get("dry_run", False))
+    honor_delays = bool(body.get("honor_delays", True))
+    ground_local = bool(body.get("ground_local", False))
+    return await asyncio.to_thread(
+        execute_hid_plan,
+        plan,
+        confirmed=confirmed,
+        dry_run=dry_run,
+        honor_delays=honor_delays,
+        ground_local=ground_local,
+    )
+
+
+@app.post("/api/hid/plan")
+async def hid_plan(request: Request):
+    from hid_executor import execute_hid_plan, plan_hid_v21
+
+    body = await _json_dict(request)
+    intent = str(body.get("intent") or body.get("prompt") or "").strip()
+    if not intent:
+        raise HTTPException(status_code=400, detail="intent required")
+    planned = await asyncio.to_thread(plan_hid_v21, intent)
+    if not planned.get("success") or not body.get("execute"):
+        return planned
+    if planned.get("requires_confirmation") and not body.get("confirmed"):
+        return {**planned, "executed": False, "blocked": True, "error": "confirmation_required"}
+    exec_res = await asyncio.to_thread(
+        execute_hid_plan,
+        planned["plan"],
+        confirmed=bool(body.get("confirmed", False)),
+        ground_local=bool(body.get("ground_local", False)),
+    )
+    return {**planned, "executed": True, "execution": exec_res}
+
+
 @app.get("/api/profile")
 async def user_profile_get():
     return _capability_or_503().get_profile()
