@@ -30,8 +30,10 @@ except Exception:
 
 LIVE_MODEL = "gemini-4-live"
 LIVE_FALLBACK_MODEL = "gemini-3.8-live"
-SCREEN_FRAME_INTERVAL_SEC = 0.05
-SCREEN_IDLE_INTERVAL_SEC = 0.25
+SCREEN_FRAME_INTERVAL_SEC = 1.0
+SCREEN_IDLE_INTERVAL_SEC = 0.60
+SCREEN_KEEPALIVE_SEC = 12.0
+SCREEN_CHANGE_MAD_THRESHOLD = 3.2
 ECHO_TAIL_SEC = 0.18
 TOOL_DEDUP_WINDOW_SEC = 3.0
 HUD_ACTIVE_TITLE = "Vardi şu an bilgisayarını kullanıyor"
@@ -223,6 +225,7 @@ class GeminiLiveDesktopAgent:
         self._last_click_guard_utt = ""
         self._last_stream_thumb: Any = None
         self._last_frame_sent_at = 0.0
+        self._force_fresh_frame = False
         self._pre_action_thumb: Any = None
         self._wake_gate = LocalWakeGate(sleep_timeout_sec=86400.0) if LocalWakeGate is not None else None
         self._interrupt_guard = HumanInterruptGuard(move_threshold_px=48, double_esc_window_sec=0.85) if HumanInterruptGuard is not None else None
@@ -623,8 +626,9 @@ class GeminiLiveDesktopAgent:
         loop = asyncio.get_running_loop()
         last_digest = ""
         last_thumb = None
+        last_hwnd = 0
         last_sent_at = 0.0
-        keepalive_sec = 4.0
+        keepalive_sec = SCREEN_KEEPALIVE_SEC
         capture_fail_streak = 0
         use_fast_bytes = hasattr(self.screen_pilot, "capture_bytes")
         try:
@@ -672,14 +676,24 @@ class GeminiLiveDesktopAgent:
 
                 now_ts = loop.time()
                 thumb = capture.get("thumb_gray")
+                cur_hwnd = 0
+                try:
+                    import win32gui
+
+                    cur_hwnd = int(win32gui.GetForegroundWindow() or 0)
+                except Exception:
+                    cur_hwnd = 0
+                hwnd_changed = bool(cur_hwnd and cur_hwnd != last_hwnd)
+                urgent = bool(self._force_fresh_frame or hwnd_changed)
+                if self._force_fresh_frame:
+                    self._force_fresh_frame = False
                 changed = False
-                if not self._screen_input_ready.is_set():
+                if not self._screen_input_ready.is_set() or urgent:
                     changed = True
                 elif thumb is not None and last_thumb is not None and np is not None and thumb.shape == last_thumb.shape:
-                    # Perceptual change check ignores tiny noise/blinking cursors so Gemini's
-                    # context stays clean and responses remain ultra-fast.
+                    # Ignore cursor blinks, clock ticks, and subtle animations to keep bitrate ~80-110 kbps.
                     mad = float(np.mean(np.abs(thumb.astype(np.int16) - last_thumb.astype(np.int16))))
-                    changed = mad >= 1.6
+                    changed = mad >= SCREEN_CHANGE_MAD_THRESHOLD
                 else:
                     digest = hashlib.blake2b(raw_bytes, digest_size=8).hexdigest()
                     changed = digest != last_digest
@@ -697,6 +711,8 @@ class GeminiLiveDesktopAgent:
                             )
                         )
                     last_thumb = thumb
+                    if cur_hwnd:
+                        last_hwnd = cur_hwnd
                     last_sent_at = loop.time()
                     self._last_stream_thumb = thumb
                     self._last_frame_sent_at = last_sent_at
@@ -1030,6 +1046,8 @@ class GeminiLiveDesktopAgent:
                         recognized_request = "".join(input_transcription_parts).strip()
                         if recognized_request:
                             if not _is_likely_echo(recognized_request, self._recent_assistant_texts):
+                                if not self._last_user_request or len(input_transcription_parts) == 1:
+                                    self._force_fresh_frame = True
                                 self._last_user_request = recognized_request[:2000]
                                 self._last_user_request_is_echo = False
                                 # Turbo v8: speculative cache warm while user is mid-sentence;
