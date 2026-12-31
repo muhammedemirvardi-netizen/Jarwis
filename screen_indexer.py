@@ -983,15 +983,25 @@ class ScreenIndexer:
         if not candidates:
             return None
 
-        # Only soften penalty for a unique OS shell desktop icon synonym (e.g. drifted "Çöp Kutusu" right-click),
-        # ignoring partial single-line fragments like "Geri Dönüşüm" or "Kutusu" (score ~0.74).
-        strong_hits = [c for c in candidates if c[0] >= 0.96]
-        is_unique_desktop_shell = (
-            len(strong_hits) == 1
-            and (bool(snap.fg_window.get("is_desktop")) or str(snap.fg_window.get("class") or "") in _DESKTOP_CLASSES)
-            and any(ndl in _SYNONYM_LOOKUP for ndl in needles)
+        # Soften penalty when there is a UNIQUE exact/compact hit on a non-browser window/desktop
+        # (e.g. drifted "Çöp Kutusu" or Gemini Live guessing x=0.07 for the sole "TL auncher" icon at x=0.970!),
+        # while still strictly rejecting far duplicates inside scrollable browsers (Opera/Chrome/etc.).
+        _fg_low_title = _norm(str(snap.fg_window.get("title") or ""))
+        _fg_is_browser = (
+            _get_process_basename(int(snap.fg_window.get("hwnd") or 0)) in {"chrome.exe", "opera.exe", "msedge.exe", "brave.exe", "firefox.exe"}
+            or any(b in _fg_low_title for b in ("opera", "chrome", "edge", "firefox", "brave"))
         )
-        max_dist_penalty = 0.36 if is_unique_desktop_shell else 0.50
+        strong_hits = [c for c in candidates if c[0] >= 0.96]
+        is_unique_non_browser = (
+            len(strong_hits) == 1
+            and not _fg_is_browser
+            and (
+                (bool(snap.fg_window.get("is_desktop")) or str(snap.fg_window.get("class") or "") in _DESKTOP_CLASSES)
+                and any(ndl in _SYNONYM_LOOKUP for ndl in needles)
+                or (strong_hits[0][0] >= 0.98 and any(len(_compact_alnum(ndl)) >= 5 for ndl in needles))
+            )
+        )
+        max_dist_penalty = 0.36 if is_unique_non_browser else 0.50
 
         best_score = 0.0
         best_el: IndexedElement | None = None
@@ -1038,19 +1048,33 @@ class ScreenIndexer:
         method: str = "ocr_live",
     ) -> dict[str, Any] | None:
         alias_list = [needles] if isinstance(needles, str) else list(needles)
+        candidates: list[tuple[float, IndexedElement]] = []
+        for el in items:
+            base_score = max((_fuzzy_match_score(ndl, el.norm) for ndl in alias_list), default=0.0)
+            if base_score <= 0.0:
+                continue
+            candidates.append((base_score, el))
+        if not candidates:
+            return None
+        _low_t = _norm(title)
+        _is_browser = any(b in _low_t for b in ("opera", "chrome", "edge", "firefox", "brave"))
+        strong_hits = [c for c in candidates if c[0] >= 0.96]
+        max_dist_penalty = (
+            0.36
+            if (len(strong_hits) == 1 and not _is_browser and strong_hits[0][0] >= 0.98 and any(len(_compact_alnum(ndl)) >= 5 for ndl in alias_list))
+            else 0.50
+        )
         best_score = 0.0
         best_el: IndexedElement | None = None
-        for el in items:
-            score = max((_fuzzy_match_score(ndl, el.norm) for ndl in alias_list), default=0.0)
-            if score <= 0.0:
-                continue
+        for base_score, el in candidates:
+            score = base_score
             if approx_x is not None and approx_y is not None:
                 try:
                     ay_f = float(approx_y)
                     dx = el.x_norm - float(approx_x)
                     dy = el.y_norm - ay_f
                     dist = (dx * dx + dy * dy) ** 0.5
-                    score -= min(0.50, dist * 0.72)
+                    score -= min(max_dist_penalty, dist * 0.72)
                     if ay_f >= 0.12 and el.y_norm < 0.045:
                         score -= 0.25
                 except (TypeError, ValueError):

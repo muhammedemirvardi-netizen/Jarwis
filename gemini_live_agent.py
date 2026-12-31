@@ -82,16 +82,39 @@ SILENCE_TOKEN_PATTERN = re.compile(
 FILLER_SPEECH_PATTERN = re.compile(
     r"^\s*(?:--|—|…|\.)*\s*(?:"
     r"sessizce\s+(?:bekliyorum|beklemedeyim|dinliyorum)"
-    r"|(?:yeni\s+)?(?:talimat(?:ınız|in)?[ıiuü]|komut(?:unuz|un)?[ıiuü]|isteğ(?:iniz|in)?[ıiuü])\s*(?:bekliyorum|hazır)?"
+    r"|(?:yeni\s+|bir\s+sonraki\s+)?(?:talimat(?:ınız|in)?[ıiuü]?|komut(?:unuz|un)?[ıiuü]?|isteğ(?:iniz|in)?[ıiuü]?|emr(?:iniz|in)i?)\s*(?:bekliyorum|dinliyorum|hazır)?"
     r"|bekliyorum|beklemedeyim|hazırım|anlaşıldı\s+bekliyorum"
-    r"|başka\s+(?:bir\s+)?(?:şey|ne|komut|istek|emir)(?:\s+(?:ister\s*misin(?:iz)?|istersin(?:iz)?|var\s*mı|yapayım))?)"
+    r"|başka\s+(?:bir\s+)?(?:şey|ne|komut|istek|emir)(?:\s+(?:ister\s*misin(?:iz)?|istersin(?:iz)?|var\s*mı|yapayım))?"
+    r"|(?:i\s+(?:won't|will\s+not|shall\s+not|'ll\s+not)\s+(?:speak|say\s+anything|talk)[.!?,…\s]*)+(?:i\s+(?:will|'ll)\s+(?:just\s+)?(?:wait|stay\s+silent|be\s+silent|stand\s+by)[a-z\s'.,!?…]*)?"
+    r"|(?:i(?:'m|\s+am|\s+will|'ll)\s+)?(?:staying|remaining|stay|be)\s+silent[a-z\s'.,!?…]*"
+    r"|(?:i(?:'m|\s+am|\s+will|'ll)\s+)?(?:just\s+)?(?:wait(?:ing)?|awaiting|standing\s+by)\s+(?:silently\s+)?for\s+(?:your\s+)?(?:next\s+)?(?:command|instruction|request|input|order)s?[a-z\s'.,!?…]*"
+    r"|no\s+(?:verbal|spoken)\s+(?:output|response)[a-z\s'.,!?…]*"
+    r"|silent(?:\s+mode)?)"
     r"[\s.!?,…]*$",
     re.IGNORECASE,
 )
 
+_FILLER_SUBSTRINGS = (
+    "sessizce bekliyorum",
+    "emrinizi bekliyorum",
+    "komutunuzu bekliyorum",
+    "bir sonraki komutunu bekliyorum",
+    "bir sonraki komutunuzu bekliyorum",
+    "i won't speak",
+    "i will not speak",
+    "i'll stay silent",
+    "i will stay silent",
+    "i will be silent",
+    "wait for your next command",
+    "waiting for your next command",
+    "awaiting your next command",
+    "waiting for your instructions",
+    "no verbal output",
+)
+
 
 def _is_suppressed_filler(text: str) -> bool:
-    """Return True for silence control tokens or robotic waiting/closing filler phrases."""
+    """Return True for silence control tokens or robotic waiting/closing filler phrases (TR & EN)."""
     raw = str(text or "").strip()
     if not raw:
         return False
@@ -101,7 +124,7 @@ def _is_suppressed_filler(text: str) -> bool:
     if FILLER_SPEECH_PATTERN.match(stripped):
         return True
     low = stripped.casefold()
-    if "sessizce bekliyorum" in low:
+    if any(sub in low for sub in _FILLER_SUBSTRINGS):
         return True
     return False
 
@@ -120,10 +143,12 @@ Bu isteklerde web, shell ve uygulama araçlarını çağırma; kullanıcıya Ste
 
 KONUŞMAMA KURALI (EN YÜKSEK ÖNCELİK):
 - Bir eylem istendiğinde hiç konuşmadan doğrudan aracı çağır.
-- Araç sonucu success=true döndüğünde veya çok adımlı bir görev bittiğinde konuşma; hiçbir onay, durum, bekleme cümlesi veya kapanış sorusu üretme (sıfır sözlü çıktı).
+- Araç sonucu success=true döndüğünde veya çok adımlı bir görev bittiğinde sessizce dur; hiçbir onay, durum, bekleme cümlesi veya kapanış sorusu üretme.
+- ASLA "I won't speak", "I will wait for your next command", "Standing by", "Emrinizi bekliyorum" veya "Sessizce bekliyorum" gibi bir sessizlik açıklaması seslendirme (ne Türkçe ne İngilizce)!
 - Çok adımlı bir görev devam ediyorsa konuşmadan hemen sıradaki aracı çağır.
 - Yalnızca şu durumlarda tek ve çok kısa Türkçe cümle söyle: (1) kullanıcı açıkça soru sorduğunda, (2) hata/bulunamama olduğunda, (3) onay veya eksik bilgi gerektiğinde, (4) kullanıcı kontrolü devraldığında ("Kontrol sende.").
 - Gereksiz ipucu, yorum veya öneri verme.
+- Anlamsız, tek kelimelik, belirsiz veya Türkçe olmayan mikrofon gürültüsünde ("¿Qué?", "hm", "uh" vb.) ASLA tıklama veya araç çağırma.
 
 UZUN GÖREVLER VE HIZ KURALI:
 - Kullanıcının isteğini tek bir sıralı görev olarak ele al; app, platform, browser, URL, oyun/video adı ve arama metnini aynen koru.
@@ -974,6 +999,8 @@ class GeminiLiveDesktopAgent:
         output_audio_parts: list[bytes] = []
         input_transcription_parts: list[str] = []
         turn_suppress_audio = False
+        turn_audio_released = False
+        pending_turn_audio: list[bytes] = []
         try:
             # google-genai's receive() ends after one complete model interaction.
             # Re-open the receive iterator so later user turns and tool follow-ups
@@ -1011,6 +1038,7 @@ class GeminiLiveDesktopAgent:
                     cur_out_text = "".join(output_transcription_parts).strip()
                     if _is_suppressed_filler(cur_out_text):
                         turn_suppress_audio = True
+                        pending_turn_audio.clear()
                         if self._audio_queue:
                             while not self._audio_queue.empty():
                                 try:
@@ -1018,13 +1046,35 @@ class GeminiLiveDesktopAgent:
                                 except asyncio.QueueEmpty:
                                     break
                     else:
-                        turn_suppress_audio = False
-                if getattr(server_content, "interrupted", False) and self._audio_queue:
-                    while not self._audio_queue.empty():
-                        try:
-                            self._audio_queue.get_nowait()
-                        except asyncio.QueueEmpty:
-                            break
+                        # Wait until at least 18 chars (or 4 words) before releasing post-tool audio
+                        # so English/Turkish filler like "I won't speak..." never leaks its first syllable!
+                        cur_low = cur_out_text.casefold()
+                        maybe_filler_prefix = (
+                            len(cur_out_text) < 22
+                            and any(
+                                sub.startswith(cur_low) or cur_low.startswith(sub[:max(1, len(cur_low))])
+                                for sub in _FILLER_SUBSTRINGS
+                            )
+                        )
+                        if not maybe_filler_prefix:
+                            turn_suppress_audio = False
+                            turn_audio_released = True
+                            if pending_turn_audio and self._audio_queue:
+                                self._speak_mute_until = max(self._speak_mute_until, time.monotonic() + ECHO_TAIL_SEC)
+                                for chunk_b in pending_turn_audio:
+                                    try:
+                                        self._audio_queue.put_nowait(chunk_b)
+                                    except asyncio.QueueFull:
+                                        break
+                                pending_turn_audio.clear()
+                if getattr(server_content, "interrupted", False):
+                    pending_turn_audio.clear()
+                    if self._audio_queue:
+                        while not self._audio_queue.empty():
+                            try:
+                                self._audio_queue.get_nowait()
+                            except asyncio.QueueEmpty:
+                                break
                 model_turn = server_content.model_turn
                 if model_turn:
                     for part in model_turn.parts or []:
@@ -1033,16 +1083,32 @@ class GeminiLiveDesktopAgent:
                         inline_data = getattr(part, "inline_data", None)
                         audio_data = getattr(inline_data, "data", None) if inline_data else None
                         if audio_data and self._audio_queue and not turn_suppress_audio:
-                            # Extend echo mute gate immediately as soon as real speech arrives
-                            # so mic cannot pick up the very first syllable of playback.
-                            self._speak_mute_until = max(self._speak_mute_until, time.monotonic() + ECHO_TAIL_SEC)
-                            try:
-                                self._audio_queue.put_nowait(bytes(audio_data))
-                            except asyncio.QueueFull:
-                                pass
+                            chunk_bytes = bytes(audio_data)
+                            if turn_audio_released:
+                                # Extend echo mute gate immediately as soon as real speech arrives
+                                # so mic cannot pick up the very first syllable of playback.
+                                self._speak_mute_until = max(self._speak_mute_until, time.monotonic() + ECHO_TAIL_SEC)
+                                try:
+                                    self._audio_queue.put_nowait(chunk_bytes)
+                                except asyncio.QueueFull:
+                                    pass
+                            elif len(pending_turn_audio) < 40:
+                                # Hold the opening audio packet(s) until output_transcription confirms it isn't filler.
+                                pending_turn_audio.append(chunk_bytes)
                 if server_content.turn_complete:
                     turn_was_suppressed = turn_suppress_audio
+                    raw_preview = "".join(output_transcription_parts or answer_parts).strip()
+                    if not turn_was_suppressed and not _is_suppressed_filler(raw_preview):
+                        if pending_turn_audio and self._audio_queue:
+                            self._speak_mute_until = max(self._speak_mute_until, time.monotonic() + ECHO_TAIL_SEC)
+                            for chunk_b in pending_turn_audio:
+                                try:
+                                    self._audio_queue.put_nowait(chunk_b)
+                                except asyncio.QueueFull:
+                                    break
+                    pending_turn_audio.clear()
                     turn_suppress_audio = False
+                    turn_audio_released = False
                     user_transcript = "".join(input_transcription_parts).strip()
                     input_transcription_parts.clear()
                     if user_transcript:
