@@ -34,6 +34,7 @@ SCREEN_FRAME_INTERVAL_SEC = 1.0
 SCREEN_IDLE_INTERVAL_SEC = 0.60
 SCREEN_KEEPALIVE_SEC = 12.0
 SCREEN_CHANGE_MAD_THRESHOLD = 3.2
+SCREEN_CHANGE_DEBOUNCE_SEC = 0.20
 ECHO_TAIL_SEC = 0.18
 TOOL_DEDUP_WINDOW_SEC = 3.0
 HUD_ACTIVE_TITLE = "Vardi şu an bilgisayarını kullanıyor"
@@ -226,6 +227,7 @@ class GeminiLiveDesktopAgent:
         self._last_stream_thumb: Any = None
         self._last_frame_sent_at = 0.0
         self._force_fresh_frame = False
+        self._frame_wake_event: asyncio.Event | None = None
         self._pre_action_thumb: Any = None
         self._wake_gate = LocalWakeGate(sleep_timeout_sec=86400.0) if LocalWakeGate is not None else None
         self._interrupt_guard = HumanInterruptGuard(move_threshold_px=48, double_esc_window_sec=0.85) if HumanInterruptGuard is not None else None
@@ -316,6 +318,8 @@ class GeminiLiveDesktopAgent:
         self._screen_input_error = ""
         self._input_epoch = 0
         self._frame_epoch = 0
+        self._force_fresh_frame = False
+        self._frame_wake_event = asyncio.Event()
         self._desktop_tool_task = None
         self._audio_queue = asyncio.Queue(maxsize=320)
         self._turn_finished = asyncio.Event()
@@ -628,6 +632,7 @@ class GeminiLiveDesktopAgent:
         last_thumb = None
         last_hwnd = 0
         last_sent_at = 0.0
+        pending_change_at = 0.0
         keepalive_sec = SCREEN_KEEPALIVE_SEC
         capture_fail_streak = 0
         use_fast_bytes = hasattr(self.screen_pilot, "capture_bytes")
@@ -690,10 +695,18 @@ class GeminiLiveDesktopAgent:
                 changed = False
                 if not self._screen_input_ready.is_set() or urgent:
                     changed = True
+                    pending_change_at = 0.0
                 elif thumb is not None and last_thumb is not None and np is not None and thumb.shape == last_thumb.shape:
                     # Ignore cursor blinks, clock ticks, and subtle animations to keep bitrate ~80-110 kbps.
                     mad = float(np.mean(np.abs(thumb.astype(np.int16) - last_thumb.astype(np.int16))))
-                    changed = mad >= SCREEN_CHANGE_MAD_THRESHOLD
+                    if mad >= SCREEN_CHANGE_MAD_THRESHOLD:
+                        if pending_change_at == 0.0:
+                            pending_change_at = now_ts
+                        if (now_ts - pending_change_at) >= SCREEN_CHANGE_DEBOUNCE_SEC:
+                            changed = True
+                            pending_change_at = 0.0
+                    else:
+                        pending_change_at = 0.0
                 else:
                     digest = hashlib.blake2b(raw_bytes, digest_size=8).hexdigest()
                     changed = digest != last_digest
@@ -722,11 +735,24 @@ class GeminiLiveDesktopAgent:
                         self._emit("screen_share_started", {"message": "Canlı ekran Vardi ile paylaşılıyor."})
                         self._screen_input_ready.set()
 
-                # Adaptive FPS: snappy 0.65s when screen moves, relaxed 1.15s when static.
-                target_interval = SCREEN_FRAME_INTERVAL_SEC if changed else SCREEN_IDLE_INTERVAL_SEC
+                # Adaptive 1 FPS cap when changing, 0.60s idle polling, 0.20s debounce settling;
+                # wakes up immediately on speech start via _frame_wake_event.
+                if pending_change_at > 0.0:
+                    target_interval = SCREEN_CHANGE_DEBOUNCE_SEC
+                elif changed:
+                    target_interval = SCREEN_FRAME_INTERVAL_SEC
+                else:
+                    target_interval = SCREEN_IDLE_INTERVAL_SEC
                 remaining = target_interval - (loop.time() - frame_started)
                 if remaining > 0:
-                    await asyncio.sleep(remaining)
+                    if self._frame_wake_event is not None:
+                        try:
+                            await asyncio.wait_for(self._frame_wake_event.wait(), timeout=remaining)
+                            self._frame_wake_event.clear()
+                        except asyncio.TimeoutError:
+                            pass
+                    else:
+                        await asyncio.sleep(remaining)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -1048,6 +1074,8 @@ class GeminiLiveDesktopAgent:
                             if not _is_likely_echo(recognized_request, self._recent_assistant_texts):
                                 if not self._last_user_request or len(input_transcription_parts) == 1:
                                     self._force_fresh_frame = True
+                                    if self._frame_wake_event is not None:
+                                        self._frame_wake_event.set()
                                 self._last_user_request = recognized_request[:2000]
                                 self._last_user_request_is_echo = False
                                 # Turbo v8: speculative cache warm while user is mid-sentence;
