@@ -611,7 +611,7 @@ def _owner_mode_status() -> dict:
     }
 
 
-GITHUB_RELEASES_API = "https://api.github.com/repos/muhammedemirvardi-netizen/Jarwis/releases/latest"
+GITHUB_RELEASES_API = "https://api.github.com/repos/muhammedemirvardi-netizen/Vardi/releases/latest"
 proactive_assistant = None
 timer_manager = None
 second_brain = None
@@ -639,8 +639,8 @@ def _check_github_release(current_version: str) -> dict:
         data = json.loads(resp.read().decode("utf-8", errors="ignore"))
     tag = str(data.get("tag_name") or "").strip()
     latest_ver = tag.lstrip("vV").strip() or current_version
-    release_url = str(data.get("html_url") or "https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest")
-    zip_url = str(data.get("zipball_url") or f"https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/tags/{tag or 'v1.1'}.zip")
+    release_url = str(data.get("html_url") or "https://github.com/muhammedemirvardi-netizen/Vardi/releases/latest")
+    zip_url = str(data.get("zipball_url") or f"https://github.com/muhammedemirvardi-netizen/Vardi/archive/refs/tags/{tag or 'v1.1'}.zip")
     assets = data.get("assets") if isinstance(data.get("assets"), list) else []
     download_url = zip_url
     for asset in assets:
@@ -676,7 +676,7 @@ def _run_update_check() -> dict:
             "available": False,
             "current_version": APP_VERSION,
             "latest_version": APP_VERSION,
-            "release_url": "https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest",
+            "release_url": "https://github.com/muhammedemirvardi-netizen/Vardi/releases/latest",
             "source": "github_releases",
             "configured": True,
             "error": str(exc)[:180],

@@ -1,7 +1,7 @@
 # VARDI v1.2
 
-[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-VARDI%20v1.2%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/heads/main.zip)
-[![Son Sürüm (Releases)](https://img.shields.io/badge/S%C3%BCr%C3%BCmler-Releases-22c55e?style=for-the-badge&logo=windows)](https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest)
+[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-VARDI%20v1.2%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Vardi/archive/refs/heads/main.zip)
+[![Son Sürüm (Releases)](https://img.shields.io/badge/S%C3%BCr%C3%BCmler-Releases-22c55e?style=for-the-badge&logo=windows)](https://github.com/muhammedemirvardi-netizen/Vardi/releases/latest)
 
 **VARDI**, Windows için geliştirilmiş; **gerçek zamanlı sesli sohbet**, **canlı ekran izleme ve masaüstü otomasyonu**, **yerel uyandırma/uyku kapısı**, **Telegram uzaktan kontrol**, **Wake-on-LAN (PC uyandırma)** ve **sistem yönetimi** özelliklerini tek bir modern arayüzde birleştiren yapay zeka masaüstü asistanıdır.
 
