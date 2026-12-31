@@ -43,9 +43,127 @@ _SKIP_UIA_EXES = frozenset({
     "packettracer.exe", "steamwebhelper.exe", "spotify.exe", "telegram.exe",
 })
 
+_DESKTOP_CLASSES = frozenset({"Progman", "WorkerW"})
+
+# Turkish <-> English UI / Desktop icon synonym groups (normalized via _norm)
+_TARGET_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("cop kutusu", "geri donusum kutusu", "recycle bin", "trash"),
+    ("bu bilgisayar", "bilgisayarim", "this pc", "my computer"),
+    ("denetim masasi", "control panel"),
+    ("ag", "network"),
+    ("ayarlar", "settings"),
+    ("indirilenler", "downloads"),
+    ("belgeler", "documents"),
+    ("masaustu", "desktop"),
+)
+
+_SYNONYM_LOOKUP: dict[str, tuple[str, ...]] = {}
+for _grp in _TARGET_SYNONYM_GROUPS:
+    for _term in _grp:
+        _SYNONYM_LOOKUP[_term] = _grp
+
+# Words that indicate the user actually wants to click empty canvas/relative area (NOT an icon/button by name)
+_BLANK_AREA_WORDS = (
+    "bos alan", "bos yer", "bos kisim", "bosluk", "bos ekran", "tuval", "canvas",
+    "arka plan", "masa ustu bos", "ortasina", "buraya", "suraya", "su nokta", "koordinat",
+)
+
+# Common Turkish verbs/stopwords that must never be picked as an element target
+_STOP_TARGETS = frozenset({
+    "tikla", "tiklar", "bas", "ac", "sec", "sag", "sol", "cift", "bir", "bu", "su", "o",
+    "ekran", "ekranda", "ekrandan", "ekranin", "masaustu", "masaustunde", "masaustunden",
+    "uygulama", "program", "ikon", "simge", "buton", "dugme", "lutfen", "kanka", "jarwis",
+    "jarvis", "bana", "benim", "icin", "hemen", "simdi", "ustune", "altina", "sagina", "soluna",
+    "yer", "yere", "alan", "alana", "ara", "yaz", "sil", "kapat", "kapa", "acik", "tara",
+})
+
+_CLICK_TARGET_RX = re.compile(
+    r"(?:(?:ekrandan|ekranda|masaustunden|masaustunde|soldan|sagdan|ustten|alttan)\s+)?"
+    r"([a-z0-9çğıöşüİ\s'\-]{2,48}?)"
+    r"\s*(?:simgesine|ikonuna|butonuna|dugmesine|uzerine|ustune)?\s*"
+    r"\b(?:sag\s+tikla(?:yabilir\s+misin)?|cift\s+tikla(?:yabilir\s+misin)?|tikla(?:yabilir\s+misin)?|bas(?:abilir\s+misin)?|sec(?:ebilir\s+misin)?)\b",
+    re.IGNORECASE,
+)
+
+
+def expand_target_aliases(target_text: str) -> list[str]:
+    """Return normalized target text plus any Turkish/English desktop/UI synonyms."""
+    n = _norm(target_text)
+    if not n:
+        return []
+    aliases: list[str] = [n]
+    if n in _SYNONYM_LOOKUP:
+        for alt in _SYNONYM_LOOKUP[n]:
+            if alt not in aliases:
+                aliases.append(alt)
+    else:
+        for term, grp in _SYNONYM_LOOKUP.items():
+            if len(term) >= 4 and (term in n or (len(n) >= 4 and n in term)):
+                for alt in grp:
+                    if alt not in aliases:
+                        aliases.append(alt)
+                break
+    return aliases
+
+
+def _strip_tr_case_suffix(phrase: str) -> str:
+    """Strip common Turkish apostrophe/attached dative-accusative suffixes from icon/app names."""
+    s = re.sub(r"\s+", " ", str(phrase or "")).strip()
+    if not s:
+        return ""
+    # Strip apostrophe suffix: "League of Legends'a" -> "League of Legends"
+    s = re.sub(r"['’`](?:y?[aeiıuüoö]|n[aeiıuü]|d[ae]n|t[ae]n|d[ae]|t[ae]|l[ae]|in|ın|un|ün|nin|nın|nun|nün)$", "", s, flags=re.IGNORECASE).strip()
+    # Handle attached known desktop synonym roots like "cop kutusuna" -> "cop kutusu"
+    n = _norm(s)
+    for stem, canonical in (
+        ("cop kutusu", "Çöp Kutusu"),
+        ("geri donusum kutusu", "Geri Dönüşüm Kutusu"),
+        ("geri donusum", "Geri Dönüşüm Kutusu"),
+        ("recycle bin", "Recycle Bin"),
+        ("bu bilgisayar", "Bu bilgisayar"),
+        ("bilgisayarim", "Bilgisayarım"),
+        ("denetim masasi", "Denetim Masası"),
+        ("indirilenler", "İndirilenler"),
+    ):
+        if stem in n:
+            return canonical
+    # Strip attached Turkish dative/accusative endings on last word if safe
+    parts = s.split()
+    if parts:
+        last = parts[-1]
+        if len(last) >= 5 and re.search(r"(?:suna|süne|sına|sine|y[ae]|n[ae])$", last, re.IGNORECASE):
+            # Keep words ending naturally like "chrome" or "opera" untouched
+            if not re.search(r"(?:e|a)$", last[:-1]):
+                cand = re.sub(r"(?:una|üne|ına|ine|na|ne|ya|ye)$", "", last, flags=re.IGNORECASE)
+                if len(cand) >= 3:
+                    parts[-1] = cand
+                    s = " ".join(parts)
+    return s.strip()
+
+
+def is_blank_canvas_request(text: str) -> bool:
+    """Return True when user explicitly asked to click an empty area / canvas."""
+    n = _norm(text)
+    if not n:
+        return False
+    return any(w in n for w in _BLANK_AREA_WORDS)
+
+
+def is_desktop_window(fg: dict[str, Any]) -> bool:
+    """Return True when the active window is the Windows desktop icon layer."""
+    if not fg:
+        return True
+    if fg.get("is_desktop"):
+        return True
+    if str(fg.get("class") or "") in _DESKTOP_CLASSES:
+        return True
+    return int(fg.get("hwnd") or 0) == 0
+
 
 def is_browser_or_canvas_window(fg: dict[str, Any]) -> bool:
     """Return True when Tier 1 UIA should be skipped in favor of fast ROI Windows OCR."""
+    if is_desktop_window(fg):
+        return True
     hwnd = int(fg.get("hwnd") or 0)
     if not hwnd:
         return False
@@ -432,30 +550,53 @@ def get_foreground_window_info() -> dict[str, Any]:
         vs_w = max(1, vs_r - vs_l)
         vs_h = max(1, vs_b - vs_t)
 
-        def _check(hwnd: int) -> dict[str, Any] | None:
+        def _check(hwnd: int, allow_desktop: bool = False) -> dict[str, Any] | None:
             if not hwnd or not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
-                return None
-            title = str(win32gui.GetWindowText(hwnd) or "").strip()
-            if not title:
                 return None
             _, pid = win32gui.GetWindowThreadProcessId(hwnd)
             if pid == current_pid:
+                return None
+            cls_name = ""
+            try:
+                cls_name = str(win32gui.GetClassName(hwnd) or "")
+            except Exception:
+                cls_name = ""
+            if cls_name in _DESKTOP_CLASSES:
+                if not allow_desktop:
+                    return None
+                return {
+                    "hwnd": int(hwnd),
+                    "title": "Desktop",
+                    "class": cls_name,
+                    "rect": _virtual_screen_bbox(),
+                    "is_fullscreen": True,
+                    "is_desktop": True,
+                }
+            title = str(win32gui.GetWindowText(hwnd) or "").strip()
+            if not title:
                 return None
             rect = win32gui.GetWindowRect(hwnd)
             rw, rh = rect[2] - rect[0], rect[3] - rect[1]
             if rw < 100 or rh < 80:
                 return None
             is_fs = rw >= vs_w * 0.94 and rh >= vs_h * 0.92
-            return {"hwnd": int(hwnd), "title": title, "rect": tuple(int(v) for v in rect), "is_fullscreen": is_fs}
+            return {
+                "hwnd": int(hwnd),
+                "title": title,
+                "class": cls_name,
+                "rect": tuple(int(v) for v in rect),
+                "is_fullscreen": is_fs,
+                "is_desktop": False,
+            }
 
-        fg = _check(int(win32gui.GetForegroundWindow() or 0))
+        fg = _check(int(win32gui.GetForegroundWindow() or 0), allow_desktop=True)
         if fg is not None:
             return fg
-        # Fallback: first visible non-JARWIS window
+        # Fallback: first visible non-JARWIS window (excluding hidden WorkerW layers)
         found: list[dict[str, Any]] = []
 
         def _enum(hwnd: int, _extra: Any) -> bool:
-            info = _check(int(hwnd))
+            info = _check(int(hwnd), allow_desktop=False)
             if info is not None:
                 found.append(info)
                 return False
@@ -689,6 +830,60 @@ class ScreenIndexer:
             "ocr_ready": self._ocr._ready,
         }
 
+    def extract_target_from_utterance(self, text: str) -> str:
+        """Infer a click target_text from Turkish utterance/reason when model omitted target_text.
+
+        Checks: (1) desktop/UI synonym phrases, (2) currently indexed RAM elements,
+        (3) phrase right before click verbs (with Turkish suffix stripping).
+        """
+        raw = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not raw or is_blank_canvas_request(raw):
+            return ""
+        norm = _norm(raw)
+
+        # 1) Explicit Turkish/English desktop synonym match (e.g. "çöp kutusuna sağ tıkla")
+        for stem, canonical in (
+            ("geri donusum kutusu", "Geri Dönüşüm Kutusu"),
+            ("geri donusum", "Geri Dönüşüm Kutusu"),
+            ("cop kutusu", "Çöp Kutusu"),
+            ("recycle bin", "Recycle Bin"),
+            ("bu bilgisayar", "Bu bilgisayar"),
+            ("bilgisayarim", "Bilgisayarım"),
+            ("denetim masasi", "Denetim Masası"),
+            ("control panel", "Control Panel"),
+            ("indirilenler", "İndirilenler"),
+        ):
+            if stem in norm:
+                return canonical
+
+        # 2) Direct match against currently indexed RAM elements (zero capture, <0.1ms!)
+        with self._lock:
+            snap = self._snapshot
+        if snap.elements and (time.monotonic() - snap.indexed_at) <= 8.0:
+            best_el_text = ""
+            best_len = 0
+            for el in snap.elements:
+                en = el.norm
+                if len(en) < 4 or en in _STOP_TARGETS:
+                    continue
+                if re.search(rf"(?<![a-z0-9]){re.escape(en)}(?![a-z0-9])", norm):
+                    if len(en) > best_len:
+                        best_len = len(en)
+                        best_el_text = el.text
+            if best_el_text:
+                return best_el_text[:120]
+
+        # 3) Fallback: phrase before click verb ("League of Legends'a tıkla", "Nvidia App aç")
+        m = _CLICK_TARGET_RX.search(raw)
+        if m:
+            cand = _strip_tr_case_suffix(m.group(1))
+            # Drop leading filler words like "ekranda", "lütfen", "önce", "şimdi"
+            cand_parts = [p for p in cand.split() if _norm(p) not in {"once", "simdi", "hemen", "lutfen", "kanka", "jarwis", "jarvis", "bana", "benim", "buradaki", "oradaki", "su", "bu", "o", "bir", "ekrandan", "ekranda", "ekrandaki", "masaustunden", "masaustunde", "masaustundeki", "soldan", "sagdan", "ustten", "alttan"}]
+            clean = " ".join(cand_parts).strip()
+            if len(clean) >= 3 and _norm(clean) not in _STOP_TARGETS:
+                return clean[:120]
+        return ""
+
     def resolve_target(
         self,
         target_text: str,
@@ -697,8 +892,8 @@ class ScreenIndexer:
         max_age_sec: float = 6.0,
     ) -> dict[str, Any] | None:
         """Tier 0 lookup against the pre-indexed RAM map (returns in ~1-5 ms)."""
-        needle = _norm(target_text)
-        if not needle:
+        needles = expand_target_aliases(target_text)
+        if not needles:
             return None
         with self._lock:
             snap = self._snapshot
@@ -709,23 +904,25 @@ class ScreenIndexer:
         if fg_now.get("hwnd") and snap.fg_window.get("hwnd") and fg_now["hwnd"] != snap.fg_window["hwnd"]:
             return None
 
-        # O(1) exact match fast-path (~0.01ms) when no tie-breaking approx coords are needed
-        if approx_x is None and approx_y is None and needle in snap.exact_map:
-            el = snap.exact_map[needle]
-            self._cache_hits += 1
-            return {
-                "point": (el.x_norm, el.y_norm),
-                "bounds": list(el.bounds),
-                "text": el.text,
-                "method": f"preindex_{el.source}",
-                "score": 1.04 if el.source == "uia" else 1.0,
-                "window": snap.fg_window.get("title", ""),
-            }
+        # O(1) exact match fast-path (~0.01ms) across target + synonyms when no tie-breaking approx coords are needed
+        if approx_x is None and approx_y is None:
+            for ndl in needles:
+                if ndl in snap.exact_map:
+                    el = snap.exact_map[ndl]
+                    self._cache_hits += 1
+                    return {
+                        "point": (el.x_norm, el.y_norm),
+                        "bounds": list(el.bounds),
+                        "text": el.text,
+                        "method": f"preindex_{el.source}",
+                        "score": 1.04 if el.source == "uia" else 1.0,
+                        "window": snap.fg_window.get("title", ""),
+                    }
 
         best_score = 0.0
         best_el: IndexedElement | None = None
         for el in snap.elements:
-            score = _fuzzy_match_score(needle, el.norm)
+            score = max((_fuzzy_match_score(ndl, el.norm) for ndl in needles), default=0.0)
             if score <= 0.0:
                 continue
             # Slight preference for UIA precision over OCR when scores tie
@@ -762,16 +959,17 @@ class ScreenIndexer:
     def _match_ocr_items(
         self,
         items: list[IndexedElement],
-        needle: str,
+        needles: str | list[str],
         approx_x: float | None,
         approx_y: float | None,
         title: str,
         method: str = "ocr_live",
     ) -> dict[str, Any] | None:
+        alias_list = [needles] if isinstance(needles, str) else list(needles)
         best_score = 0.0
         best_el: IndexedElement | None = None
         for el in items:
-            score = _fuzzy_match_score(needle, el.norm)
+            score = max((_fuzzy_match_score(ndl, el.norm) for ndl in alias_list), default=0.0)
             if score <= 0.0:
                 continue
             if approx_x is not None and approx_y is not None:
@@ -805,15 +1003,15 @@ class ScreenIndexer:
         approx_x: float | None = None,
         approx_y: float | None = None,
     ) -> dict[str, Any] | None:
-        """Tier 2 live OCR scan: tries tight ~29ms ROI around (approx_x, approx_y) first!"""
+        """Tier 2 live OCR scan: tries tight ~20ms ROI (180ms cap) before 300ms full-window OCR."""
         if not IS_WINDOWS:
             return None
-        needle = _norm(target_text)
-        if not needle:
+        needles = expand_target_aliases(target_text)
+        if not needles:
             return None
         fg = get_foreground_window_info()
         title = str(fg.get("title") or "")
-        # Fast path: tight 760x420 grayscale ROI centered on model's approx hint (~29ms total!).
+        # Fast path: tight 760x420 grayscale ROI centered on model's approx hint (~18-29ms total, 180ms hard cap!).
         if approx_x is not None and approx_y is not None:
             try:
                 bbox = _virtual_screen_bbox()
@@ -827,17 +1025,17 @@ class ScreenIndexer:
                 rx2 = min(s_r, rx1 + roi_w)
                 ry2 = min(s_b, ry1 + roi_h)
                 if (rx2 - rx1) >= 120 and (ry2 - ry1) >= 80:
-                    roi_items = self._capture_and_ocr(fg, override_rect=(rx1, ry1, rx2, ry2), force_gray=True)
-                    roi_hit = self._match_ocr_items(roi_items, needle, approx_x, approx_y, title, method="ocr_roi")
+                    roi_items = self._capture_and_ocr(fg, override_rect=(rx1, ry1, rx2, ry2), force_gray=True, timeout_sec=0.18)
+                    roi_hit = self._match_ocr_items(roi_items, needles, approx_x, approx_y, title, method="ocr_roi")
                     if roi_hit is not None:
                         return roi_hit
             except Exception:
                 pass
-        # Full foreground window fallback
-        items = self._capture_and_ocr(fg)
+        # Full foreground window fallback (300ms hard cap to eliminate 485ms stalls!)
+        items = self._capture_and_ocr(fg, timeout_sec=0.30)
         if not items:
             return None
-        return self._match_ocr_items(items, needle, approx_x, approx_y, title, method="ocr_live")
+        return self._match_ocr_items(items, needles, approx_x, approx_y, title, method="ocr_live")
 
     def capture_thumb(self) -> Any:
         """Grab a fast 64x36 grayscale thumbnail via Win32 GDI BitBlt (~11ms)."""
@@ -953,6 +1151,7 @@ class ScreenIndexer:
         fg: dict[str, Any],
         override_rect: tuple[int, int, int, int] | None = None,
         force_gray: bool = False,
+        timeout_sec: float = 0.30,
     ) -> list[IndexedElement]:
         """Crop the foreground window (or tight ROI!) for crisp fast local Windows OCR."""
         if not IS_WINDOWS:
@@ -998,7 +1197,7 @@ class ScreenIndexer:
                 img.convert("RGB").save(img_path, format="JPEG", quality=74)
             except Exception:
                 return []
-        raw_items = self._ocr.recognize_image_file(img_path)
+        raw_items = self._ocr.recognize_image_file(img_path, timeout_sec=timeout_sec)
         inv_s = 1.0 / ocr_scale
         results: list[IndexedElement] = []
         for item in raw_items:

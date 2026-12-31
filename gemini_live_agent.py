@@ -128,8 +128,8 @@ UZUN GÖREVLER VE HIZ KURALI:
 - Tekrar yasağı: aynı cümleyi veya onayı iki kez söyleme. "Sıraya alındı" deme.
 
 NOKTA ATIŞI TIKLAMA KURALI:
-- Tıklarken HER ZAMAN hem target_text (ekrandaki tam yazı/ad) HEM DE yaklaşık (x, y) (0.0-1.0) koordinatını birlikte gönder! Bu ikisi birlikte 20ms ROI OCR'ı devreye sokar ve üst sekme çubuğu veya aynı isimli diğer öğelerle karışmasını önler.
-- Boş alan/tuval tıklamasında target_text boş bırakılabilir; öğe ekranda yoksa tahmini köşelere tıklama.
+- Tıklarken HER ZAMAN hem target_text (ekrandaki tam yazı/ad; ör. "League of Legends", "Nvidia App", "Geri Dönüşüm Kutusu", "Recycle Bin") HEM DE yaklaşık (x, y) (0.0-1.0) koordinatını birlikte gönder! Asla target_text boş bırakarak simge/buton tıklama.
+- Masaüstü simgeleri (özellikle sağ tık veya çift tık) için de target_text zorunludur. Boş alan/tuval tıklamasında target_text boş bırakılabilir; öğe ekranda yoksa tahmini köşelere tıklama.
 - FORM / GİRİŞ KUTUSU: "IPv4 Address", "Subnet Mask", "Default Gateway", "DNS Server", "Username", "Password" etiketlerinde mutlaka target_relation="right_input" ver.
 - GÖRELİ KONUM: "altına" -> target_relation="below", "üstüne" -> "above", "sağına" -> "right", "soluna" -> "left" (gerekirse offset_x/offset_y).
 - CTRL+CLICK / SHIFT+CLICK: Packet Tracer çoklu cihaz/seçimde mutlaka modifiers=["ctrl"] (veya ["shift"]) gönder!
@@ -1522,6 +1522,7 @@ class GeminiLiveDesktopAgent:
             if key in args:
                 raw_action[key] = args[key]
         target_text = str(args.get("target_text") or "").strip()[:160]
+        target_auto_extracted = False
         target_relation = str(args.get("target_relation") or "").strip().lower()
         try:
             offset_x = float(args.get("offset_x") or 0.0)
@@ -1531,10 +1532,25 @@ class GeminiLiveDesktopAgent:
             offset_y = float(args.get("offset_y") or 0.0)
         except (TypeError, ValueError):
             offset_y = 0.0
+        is_pointer_action = action_type in {"click", "double_click", "right_click"}
+        # Prevent raw_live misclicks (e.g. Nvidia App/LoL 2 icons left, Çöp Kutusu on right side!)
+        # by auto-extracting target_text from reason / last user utterance when model left it blank.
+        if is_pointer_action and not target_text:
+            try:
+                from screen_indexer import get_screen_indexer
+
+                _auto_idx = get_screen_indexer()
+                inferred = _auto_idx.extract_target_from_utterance(reason) or _auto_idx.extract_target_from_utterance(self._last_user_request)
+                if inferred:
+                    target_text = inferred[:160]
+                    target_auto_extracted = True
+            except Exception:
+                pass
         # Auto-infer relative target from Turkish phrasing if the model forgot target_relation.
         if not target_relation and target_text:
             _ctx_tr = f"{reason} {self._last_user_request}".lower()
-            if any(w in _ctx_tr for w in ("giriş kutu", "giris kutu", "girme çubuğ", "girme cubug", "yazma kutu", "metin kutu", "kutucuğ", "kutusuna", "alanına tıkla", "alanina tikla", "input box")):
+            _is_bin_target = any(b in _ctx_tr for b in ("çöp kutu", "cop kutu", "dönüşüm kutu", "donusum kutu", "recycle bin"))
+            if not _is_bin_target and any(w in _ctx_tr for w in ("giriş kutu", "giris kutu", "girme çubuğ", "girme cubug", "yazma kutu", "metin kutu", "arama kutu", "adres kutu", "kutucuğ", "input box", "alanına tıkla", "alanina tikla")):
                 target_relation = "right_input"
             elif any(w in _ctx_tr for w in ("altına", "altina", "altındaki", "altindaki", "aşağısına", "asagisina")):
                 target_relation = "below"
@@ -1549,7 +1565,6 @@ class GeminiLiveDesktopAgent:
             _req_low = f"{reason} {self._last_user_request}".lower()
             if any(w in _req_low for w in ("ctrl bas", "ctrl ile", "ctrl'ye bas", "kontrol bas")):
                 raw_action["modifiers"] = ["ctrl"]
-        is_pointer_action = action_type in {"click", "double_click", "right_click"}
         has_valid_xy = False
         if is_pointer_action:
             try:
@@ -1592,9 +1607,11 @@ class GeminiLiveDesktopAgent:
             #   Tier 2:  Live 2x-upscaled cropped Turkish Windows.Media.Ocr (~55 ms)
             #   Tier 3:  Ultra-fast cropped keep-alive REST Vision (512px q55 LOW, ~500-650 ms)
             t_res_start = time.perf_counter()
+            # When target_text was auto-extracted (model omitted it), DO NOT trust model's drifted (x, y)
+            # for ROI centering or tie-breaking (e.g. Çöp Kutusu on far left while model sent x=0.77!).
             safe_ax: float | None = None
             safe_ay: float | None = None
-            if has_valid_xy:
+            if has_valid_xy and not target_auto_extracted:
                 try:
                     safe_ax, safe_ay = float(args.get("x")), float(args.get("y"))
                 except (TypeError, ValueError):
@@ -1664,8 +1681,28 @@ class GeminiLiveDesktopAgent:
                 raw_action["x"], raw_action["y"] = hit["point"]
                 raw_action.pop("box_2d", None)
                 click_method = str(hit.get("method") or "hybrid_local")
+                if target_auto_extracted:
+                    click_method = f"{click_method}_auto"
                 if isinstance(hit.get("bounds"), (list, tuple)) and len(hit["bounds"]) == 4:
                     raw_action["_screen_bounds"] = list(hit["bounds"])
+                # On Windows desktop, OCR hits the icon's text caption below the graphic;
+                # shift slightly upward (-22px) to hit dead center on the icon image itself.
+                if (
+                    not target_relation
+                    and not offset_y
+                    and (
+                        str(hit.get("method") or "").endswith("ocr")
+                        or str(hit.get("method") or "").startswith("ocr_")
+                    )
+                ):
+                    try:
+                        from screen_indexer import is_desktop_window
+
+                        if is_desktop_window(fg_info_now):
+                            vs_h_d = max(1.0, float(coordinate_screen.get("height") or 1080))
+                            raw_action["y"] = max(0.008, float(raw_action["y"]) - (22.0 / vs_h_d))
+                    except Exception:
+                        pass
                 if _idx is not None:
                     _idx.clear_failure(target_text)
                 t_resolve_ms = (time.perf_counter() - t_res_start) * 1000.0
@@ -1678,8 +1715,8 @@ class GeminiLiveDesktopAgent:
                 refine_detail = await asyncio.to_thread(
                     self.screen_pilot.refine_click_point_detailed,
                     target_text,
-                    args.get("x"),
-                    args.get("y"),
+                    None if target_auto_extracted else args.get("x"),
+                    None if target_auto_extracted else args.get("y"),
                     None,
                     reason,
                     True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to cropped Vision!
