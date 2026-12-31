@@ -86,23 +86,39 @@ _CLICK_TARGET_RX = re.compile(
 )
 
 
+_APOSTROPHE_SUFFIX_RX = re.compile(
+    r"^(.{2,}?)['’`](?:y?[aeiuo]|s[iu]|l[ae]|d[ae]n?|t[ae]n?|n[aeiuo]|n[iu]n|[iu]?m(?:[iu]z[iu]?)?|[iu]?n)$"
+)
+_COMPACT_ALNUM_RX = re.compile(r"[^a-z0-9]+")
+
+
+def _compact_alnum(text: str) -> str:
+    return _COMPACT_ALNUM_RX.sub("", text or "")
+
+
 def expand_target_aliases(target_text: str) -> list[str]:
-    """Return normalized target text plus any Turkish/English desktop/UI synonyms."""
+    """Return normalized target text plus apostrophe-stripped and Turkish/English UI synonyms."""
     n = _norm(target_text)
     if not n:
         return []
     aliases: list[str] = [n]
-    if n in _SYNONYM_LOOKUP:
-        for alt in _SYNONYM_LOOKUP[n]:
-            if alt not in aliases:
-                aliases.append(alt)
-    else:
-        for term, grp in _SYNONYM_LOOKUP.items():
-            if len(term) >= 4 and (term in n or (len(n) >= 4 and n in term)):
-                for alt in grp:
-                    if alt not in aliases:
-                        aliases.append(alt)
-                break
+    m_ap = _APOSTROPHE_SUFFIX_RX.match(n)
+    if m_ap:
+        stem = m_ap.group(1).strip()
+        if stem and stem not in aliases:
+            aliases.append(stem)
+    for seed in list(aliases):
+        if seed in _SYNONYM_LOOKUP:
+            for alt in _SYNONYM_LOOKUP[seed]:
+                if alt not in aliases:
+                    aliases.append(alt)
+        else:
+            for term, grp in _SYNONYM_LOOKUP.items():
+                if len(term) >= 4 and (term in seed or (len(seed) >= 4 and seed in term)):
+                    for alt in grp:
+                        if alt not in aliases:
+                            aliases.append(alt)
+                    break
     return aliases
 
 
@@ -259,32 +275,52 @@ def _norm(text: str) -> str:
 def _fuzzy_match_score(needle: str, candidate: str) -> float:
     """Digit-safe Turkish fuzzy text match score (0.0..1.0).
 
+    Compares both spaced and spaceless compact forms so 'TheHunterCallOfTheWild'
+    matches 'TheHunter Call of the Wild' and OCR-merged labels still resolve.
     Never lets 'ipv4 address' match 'ipv6 address' when digits disagree.
     """
     if not needle or not candidate:
         return 0.0
     if candidate == needle:
         return 1.0
-    if needle in candidate:
-        return 0.82 + 0.14 * (len(needle) / max(1, len(candidate)))
-    if candidate in needle and len(candidate) >= 4:
-        return 0.74
+    n_cmp = _compact_alnum(needle)
+    c_cmp = _compact_alnum(candidate)
+    if len(n_cmp) >= 3 and n_cmp == c_cmp:
+        return 0.99
     n_digits = _DIGIT_RX.findall(needle)
     c_digits = _DIGIT_RX.findall(candidate)
+    if n_digits and c_digits and n_digits != c_digits:
+        if not re.search(rf"(?<![0-9]){re.escape(needle)}(?![0-9])", candidate):
+            return 0.0
+    if needle in candidate:
+        return 0.82 + 0.14 * (len(needle) / max(1, len(candidate)))
+    if len(n_cmp) >= 5 and n_cmp in c_cmp:
+        return 0.81 + 0.14 * (len(n_cmp) / max(1, len(c_cmp)))
+    if candidate in needle and len(candidate) >= 4:
+        return 0.74
+    if len(c_cmp) >= 5 and c_cmp in n_cmp:
+        return 0.72
     if n_digits and c_digits and n_digits != c_digits:
         return 0.0
     if len(needle) < 4 or len(candidate) < 4:
         return 0.0
     # Avoid matching very different lengths
     ratio_len = min(len(needle), len(candidate)) / float(max(len(needle), len(candidate)))
-    if ratio_len < 0.62:
-        return 0.0
-    sim = SequenceMatcher(None, needle, candidate).ratio()
-    if sim >= 0.78:
-        # Guard against single-digit substitution even when missing in one string (e.g. "ipv4" vs "ipv6")
-        if n_digits and not c_digits:
-            return sim * 0.72
-        return sim * 0.90
+    if ratio_len >= 0.62:
+        sim = SequenceMatcher(None, needle, candidate).ratio()
+        if sim >= 0.78:
+            # Guard against single-digit substitution even when missing in one string (e.g. "ipv4" vs "ipv6")
+            if n_digits and not c_digits:
+                return sim * 0.72
+            return sim * 0.90
+    if len(n_cmp) >= 4 and len(c_cmp) >= 4:
+        ratio_cmp = min(len(n_cmp), len(c_cmp)) / float(max(len(n_cmp), len(c_cmp)))
+        if ratio_cmp >= 0.62:
+            sim_cmp = SequenceMatcher(None, n_cmp, c_cmp).ratio()
+            if sim_cmp >= 0.78:
+                if n_digits and not c_digits:
+                    return sim_cmp * 0.72
+                return sim_cmp * 0.89
     return 0.0
 
 
@@ -386,6 +422,8 @@ class WindowRelativeCache:
     ) -> dict[str, Any] | None:
         if not IS_WINDOWS or not target_text or not fg.get("hwnd"):
             return None
+        if bool(fg.get("is_desktop")) or str(fg.get("class") or "") in _DESKTOP_CLASSES:
+            return None
         app_key = make_window_app_key(fg)
         if not app_key or app_key == "|":
             return None
@@ -419,6 +457,8 @@ class WindowRelativeCache:
                 from screen_pilot import _gdi_grab_patch_gray16
 
                 saved_patch = np.frombuffer(base64.b64decode(patch_b64), dtype=np.uint8)
+                if saved_patch.size == 256 and float(np.std(saved_patch)) < 5.0:
+                    return None
                 cur_patch = _gdi_grab_patch_gray16(int(round(px)), int(round(py)))
                 if saved_patch.size == 256 and cur_patch is not None and cur_patch.size == 256:
                     mad = float(np.mean(np.abs(cur_patch.reshape(-1).astype(np.int16) - saved_patch.astype(np.int16))))
@@ -465,6 +505,8 @@ class WindowRelativeCache:
         bbox: tuple[int, int, int, int] | None = None,
     ) -> None:
         if not IS_WINDOWS or not target_text or not fg.get("hwnd"):
+            return
+        if bool(fg.get("is_desktop")) or str(fg.get("class") or "") in _DESKTOP_CLASSES:
             return
         app_key = make_window_app_key(fg)
         if not app_key or app_key == "|":
@@ -741,6 +783,7 @@ class ScreenMapSnapshot:
     index_ms: float = 0.0
     uia_count: int = 0
     ocr_count: int = 0
+    thumb_gray: Any = None
 
 
 class ScreenIndexer:
@@ -890,6 +933,7 @@ class ScreenIndexer:
         approx_x: float | None = None,
         approx_y: float | None = None,
         max_age_sec: float = 6.0,
+        current_thumb: Any = None,
     ) -> dict[str, Any] | None:
         """Tier 0 lookup against the pre-indexed RAM map (returns in ~1-5 ms)."""
         needles = expand_target_aliases(target_text)
@@ -903,6 +947,17 @@ class ScreenIndexer:
         fg_now = get_foreground_window_info()
         if fg_now.get("hwnd") and snap.fg_window.get("hwnd") and fg_now["hwnd"] != snap.fg_window["hwnd"]:
             return None
+        # Zero-cost perceptual stale-screen guard (catches fullscreen hwnd==0 app/game switches!)
+        if current_thumb is not None and snap.thumb_gray is not None:
+            try:
+                if current_thumb.shape == snap.thumb_gray.shape:
+                    import numpy as np
+
+                    mad = float(np.mean(np.abs(current_thumb.astype(np.int16) - snap.thumb_gray.astype(np.int16))))
+                    if mad >= 4.0:
+                        return None
+            except Exception:
+                pass
 
         # O(1) exact match fast-path (~0.01ms) across target + synonyms when no tie-breaking approx coords are needed
         if approx_x is None and approx_y is None:
@@ -919,12 +974,29 @@ class ScreenIndexer:
                         "window": snap.fg_window.get("title", ""),
                     }
 
+        candidates: list[tuple[float, IndexedElement]] = []
+        for el in snap.elements:
+            base_score = max((_fuzzy_match_score(ndl, el.norm) for ndl in needles), default=0.0)
+            if base_score <= 0.0:
+                continue
+            candidates.append((base_score, el))
+        if not candidates:
+            return None
+
+        # Only soften penalty for a unique OS shell desktop icon synonym (e.g. drifted "Çöp Kutusu" right-click),
+        # ignoring partial single-line fragments like "Geri Dönüşüm" or "Kutusu" (score ~0.74).
+        strong_hits = [c for c in candidates if c[0] >= 0.96]
+        is_unique_desktop_shell = (
+            len(strong_hits) == 1
+            and (bool(snap.fg_window.get("is_desktop")) or str(snap.fg_window.get("class") or "") in _DESKTOP_CLASSES)
+            and any(ndl in _SYNONYM_LOOKUP for ndl in needles)
+        )
+        max_dist_penalty = 0.36 if is_unique_desktop_shell else 0.50
+
         best_score = 0.0
         best_el: IndexedElement | None = None
-        for el in snap.elements:
-            score = max((_fuzzy_match_score(ndl, el.norm) for ndl in needles), default=0.0)
-            if score <= 0.0:
-                continue
+        for base_score, el in candidates:
+            score = base_score
             # Slight preference for UIA precision over OCR when scores tie
             if el.source == "uia":
                 score += 0.04
@@ -935,7 +1007,7 @@ class ScreenIndexer:
                     dx = el.x_norm - float(approx_x)
                     dy = el.y_norm - ay_f
                     dist = (dx * dx + dy * dy) ** 0.5
-                    score -= min(0.36, dist * 0.55)
+                    score -= min(max_dist_penalty, dist * 0.72)
                     if ay_f >= 0.12 and el.y_norm < 0.045:
                         score -= 0.25
                 except (TypeError, ValueError):
@@ -978,7 +1050,7 @@ class ScreenIndexer:
                     dx = el.x_norm - float(approx_x)
                     dy = el.y_norm - ay_f
                     dist = (dx * dx + dy * dy) ** 0.5
-                    score -= min(0.36, dist * 0.55)
+                    score -= min(0.50, dist * 0.72)
                     if ay_f >= 0.12 and el.y_norm < 0.045:
                         score -= 0.25
                 except (TypeError, ValueError):
@@ -1146,6 +1218,68 @@ class ScreenIndexer:
             pass
         return elements
 
+    @staticmethod
+    def _merge_stacked_ocr_lines(
+        items: list[IndexedElement],
+        s_l: int,
+        s_t: int,
+        s_w: float,
+        s_h: float,
+    ) -> list[IndexedElement]:
+        """Append 2-line vertically stacked captions (e.g. 'Geri Dönüşüm' + 'Kutusu') without replacing singles."""
+        if len(items) < 2:
+            return items
+        seen_norms = {el.norm for el in items}
+        ordered = sorted(items, key=lambda e: (e.bounds[1], e.bounds[0]))
+        merged_extra: list[IndexedElement] = []
+        n = len(ordered)
+        for i in range(n):
+            a = ordered[i]
+            ax1, ay1, ax2, ay2 = a.bounds
+            aw, ah = max(1, ax2 - ax1), max(1, ay2 - ay1)
+            acx = (ax1 + ax2) * 0.5
+            for j in range(i + 1, n):
+                b = ordered[j]
+                bx1, by1, bx2, by2 = b.bounds
+                gap_y = by1 - ay2
+                if gap_y > 26:
+                    break
+                if gap_y < -4:
+                    continue
+                bh = max(1, by2 - by1)
+                if gap_y > max(14, int(1.35 * max(ah, bh))):
+                    continue
+                h_ratio = ah / float(bh)
+                if h_ratio < 0.55 or h_ratio > 1.85:
+                    continue
+                bw = max(1, bx2 - bx1)
+                bcx = (bx1 + bx2) * 0.5
+                if abs(acx - bcx) > max(70.0, 0.65 * max(aw, bw)):
+                    continue
+                comb_text = f"{a.text} {b.text}"
+                if len(comb_text) > 80:
+                    continue
+                comb_norm = _norm(comb_text)
+                if not comb_norm or comb_norm in seen_norms:
+                    continue
+                seen_norms.add(comb_norm)
+                mx1, my1 = min(ax1, bx1), min(ay1, by1)
+                mx2, my2 = max(ax2, bx2), max(ay2, by2)
+                mcx = (mx1 + mx2) * 0.5
+                mcy = (my1 + my2) * 0.5
+                merged_extra.append(
+                    IndexedElement(
+                        text=comb_text,
+                        norm=comb_norm,
+                        x_norm=max(0.0, min(1.0, (mcx - s_l) / s_w)),
+                        y_norm=max(0.0, min(1.0, (mcy - s_t) / s_h)),
+                        bounds=(mx1, my1, mx2, my2),
+                        source="ocr",
+                        window_hwnd=a.window_hwnd,
+                    )
+                )
+        return items + merged_extra if merged_extra else items
+
     def _capture_and_ocr(
         self,
         fg: dict[str, Any],
@@ -1222,15 +1356,15 @@ class ScreenIndexer:
                     window_hwnd=int(fg.get("hwnd") or 0),
                 )
             )
-        return results
+        return self._merge_stacked_ocr_lines(results, s_l, s_t, s_w, s_h)
 
-    def index_once(self) -> ScreenMapSnapshot:
+    def index_once(self, thumb_gray: Any = None) -> ScreenMapSnapshot:
         """Build a fresh hybrid UIA + OCR snapshot of the active foreground window."""
         t0 = time.monotonic()
         bbox = _virtual_screen_bbox()
         fg = get_foreground_window_info()
         uia_items = [] if is_browser_or_canvas_window(fg) else self._collect_uia_elements(fg, bbox)
-        ocr_items = self._capture_and_ocr(fg)
+        ocr_items = self._capture_and_ocr(fg, timeout_sec=0.35)
         merged = uia_items + ocr_items
         exact_map: dict[str, IndexedElement] = {}
         # UIA entries inserted first so exact matches prefer UIA precision over OCR
@@ -1246,6 +1380,7 @@ class ScreenIndexer:
             index_ms=(time.monotonic() - t0) * 1000.0,
             uia_count=len(uia_items),
             ocr_count=len(ocr_items),
+            thumb_gray=thumb_gray if thumb_gray is not None else self._last_thumb,
         )
         with self._lock:
             self._snapshot = snap
@@ -1280,7 +1415,7 @@ class ScreenIndexer:
                     self._last_thumb = thumb
                     self._idle_streak = 0
                     self._poll_sec = self._active_poll_sec
-                    self.index_once()
+                    self.index_once(thumb_gray=thumb)
                 else:
                     self._idle_streak += 1
                     if self._idle_streak >= 4:

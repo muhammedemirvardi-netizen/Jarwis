@@ -1644,10 +1644,15 @@ class GeminiLiveDesktopAgent:
                 except Exception:
                     hit = None
 
-            # Tier 0b: Synchronous O(1) / RAM screen map lookup (~0.04ms, zero thread hop!)
+            # Tier 0b: Synchronous O(1) / RAM screen map lookup (~0.04ms, stale-screen guarded!)
             if hit is None and not skip_local and _idx is not None:
                 try:
-                    hit = _idx.resolve_target(target_text, approx_x=safe_ax, approx_y=safe_ay)
+                    hit = _idx.resolve_target(
+                        target_text,
+                        approx_x=safe_ax,
+                        approx_y=safe_ay,
+                        current_thumb=self._last_stream_thumb,
+                    )
                 except Exception:
                     hit = None
 
@@ -1696,9 +1701,8 @@ class GeminiLiveDesktopAgent:
                     )
                 ):
                     try:
-                        from screen_indexer import is_desktop_window
-
-                        if is_desktop_window(fg_info_now):
+                        # Only shift -22px on true desktop shell windows (Progman/WorkerW), NOT fullscreen hwnd==0 games!
+                        if bool(fg_info_now.get("is_desktop")) or str(fg_info_now.get("class") or "") in {"Progman", "WorkerW"}:
                             vs_h_d = max(1.0, float(coordinate_screen.get("height") or 1080))
                             raw_action["y"] = max(0.008, float(raw_action["y"]) - (22.0 / vs_h_d))
                     except Exception:

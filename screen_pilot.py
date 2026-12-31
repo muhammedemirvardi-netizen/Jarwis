@@ -662,24 +662,17 @@ class ScreenPilot:
                         is_cropped = (rx2 - rx1) < vs_w * 0.94 or (ry2 - ry1) < vs_h * 0.92
 
             target_desc = f'"{needle}"' if needle else f'"{fallback_reason}"'
-            # Transform optional approx hint into crop-relative [0..1]
-            crop_ax: float | None = None
-            crop_ay: float | None = None
-            if safe_ax is not None and safe_ay is not None:
-                px_a = vs_l + safe_ax * vs_w
-                py_a = vs_t + safe_ay * vs_h
-                cw_f = max(1.0, float(eff_crop[2] - eff_crop[0]))
-                ch_f = max(1.0, float(eff_crop[3] - eff_crop[1]))
-                if eff_crop[0] <= px_a <= eff_crop[2] and eff_crop[1] <= py_a <= eff_crop[3]:
-                    crop_ax = (px_a - eff_crop[0]) / cw_f
-                    crop_ay = (py_a - eff_crop[1]) / ch_f
+            # Include Turkish/English synonyms in Vision prompt so e.g. "Çöp Kutusu" matches "Recycle Bin"
+            try:
+                from screen_indexer import expand_target_aliases
 
-            # Benchmarked ultra-short prompt -> cuts output tokens & latency significantly (~632ms on 3.1-flash-lite!)
-            hint = ""
-            if crop_ax is not None and crop_ay is not None:
-                hint = f" Near ({int(round(crop_ax * 1000))},{int(round(crop_ay * 1000))})."
-            prompt = f"Find {target_desc}.{hint} Output ONLY [ymin,xmin,ymax,xmax] 0-1000 or []."
-
+                if needle:
+                    _als = expand_target_aliases(needle)
+                    if len(_als) >= 2:
+                        alt_hint = ", ".join(f'"{a}"' for a in _als[1:3])
+                        target_desc = f'"{needle}" (also known as {alt_hint})'
+            except Exception:
+                pass
             # Benchmarked fastest working models on Google AI Studio (separate 15-RPM buckets!)
             # Note: gemini-2.5-flash-lite is 404 (deprecated); gemini-3.5-flash-lite rejects thinkingBudget=0.
             # Tight per-model timeouts eliminate multi-second tail stalls (normal replies are 600-1100ms).
@@ -689,8 +682,28 @@ class ScreenPilot:
                 ("gemini-3.5-flash-lite", {"mediaResolution": "MEDIA_RESOLUTION_LOW"}, 3.8),
             ]
 
-            def _call_rest(img_b: bytes, crop_box: tuple[int, int, int, int], use_crop_flag: bool) -> dict[str, Any]:
+            def _call_rest(
+                img_b: bytes,
+                crop_box: tuple[int, int, int, int],
+                use_crop_flag: bool,
+                media_res_override: str | None = None,
+            ) -> dict[str, Any]:
                 nonlocal vision_ms
+                # Recompute approx hint relative to the actual crop_box passed to this call
+                local_ax: float | None = None
+                local_ay: float | None = None
+                if safe_ax is not None and safe_ay is not None:
+                    px_a = vs_l + safe_ax * vs_w
+                    py_a = vs_t + safe_ay * vs_h
+                    cw_f = max(1.0, float(crop_box[2] - crop_box[0]))
+                    ch_f = max(1.0, float(crop_box[3] - crop_box[1]))
+                    if crop_box[0] <= px_a <= crop_box[2] and crop_box[1] <= py_a <= crop_box[3]:
+                        local_ax = (px_a - crop_box[0]) / cw_f
+                        local_ay = (py_a - crop_box[1]) / ch_f
+                local_hint = ""
+                if local_ax is not None and local_ay is not None:
+                    local_hint = f" Near ({int(round(local_ax * 1000))},{int(round(local_ay * 1000))})."
+                local_prompt = f"Find {target_desc}.{local_hint} Output ONLY [ymin,xmin,ymax,xmax] 0-1000 or []."
                 b64_img = base64.b64encode(img_b).decode("ascii")
                 sess = _get_vision_session()
                 headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
@@ -700,12 +713,15 @@ class ScreenPilot:
                 if not ordered:
                     ordered = list(grounding_models)
                 for model_name, extra_cfg, model_timeout in ordered:
-                    gen_cfg: dict[str, Any] = {"temperature": 0.0, "maxOutputTokens": 28, **extra_cfg}
+                    eff_extra = dict(extra_cfg)
+                    if media_res_override:
+                        eff_extra["mediaResolution"] = media_res_override
+                    gen_cfg: dict[str, Any] = {"temperature": 0.0, "maxOutputTokens": 28, **eff_extra}
                     payload = {
                         "contents": [{
                             "parts": [
                                 {"inlineData": {"mimeType": "image/jpeg", "data": b64_img}},
-                                {"text": prompt},
+                                {"text": local_prompt},
                             ]
                         }],
                         "generationConfig": gen_cfg,
@@ -743,10 +759,15 @@ class ScreenPilot:
                             if "thinkingConfig" in extra_cfg and hasattr(types, "ThinkingConfig"):
                                 sdk_cfg["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
                             if hasattr(types, "MediaResolution"):
-                                sdk_cfg["media_resolution"] = types.MediaResolution.MEDIA_RESOLUTION_LOW
+                                res_enum = (
+                                    types.MediaResolution.MEDIA_RESOLUTION_MEDIUM
+                                    if media_res_override == "MEDIA_RESOLUTION_MEDIUM"
+                                    else types.MediaResolution.MEDIA_RESOLUTION_LOW
+                                )
+                                sdk_cfg["media_resolution"] = res_enum
                             r_sdk = client.models.generate_content(
                                 model=model_name,
-                                contents=[types.Part.from_bytes(data=img_b, mime_type="image/jpeg"), prompt],
+                                contents=[types.Part.from_bytes(data=img_b, mime_type="image/jpeg"), local_prompt],
                                 config=types.GenerateContentConfig(**sdk_cfg),
                             )
                             vision_ms += (time.perf_counter() - t_v) * 1000.0
@@ -763,7 +784,7 @@ class ScreenPilot:
                                 "capture_ms": round(capture_ms, 1),
                                 "vision_ms": round(vision_ms, 1),
                             }
-                        picked = _pick_best_box(boxes, crop_ax if use_crop_flag else safe_ax, crop_ay if use_crop_flag else safe_ay)
+                        picked = _pick_best_box(boxes, local_ax if use_crop_flag else safe_ax, local_ay if use_crop_flag else safe_ay)
                         if picked is not None:
                             by1, bx1, by2, bx2 = picked
                             cx_l, cy_t, cx_r, cy_b = crop_box
@@ -807,14 +828,55 @@ class ScreenPilot:
                 }
 
             res = _call_rest(full_img_bytes, eff_crop, is_cropped)
-            # If a foreground-window crop didn't find the target (e.g. taskbar/desktop icon), retry full screen once.
-            if res.get("method") == "vision_not_found" and is_cropped and image_bytes is None:
+            # Detect false 'vision_not_found' OR suspiciously giant box (>35% width & >22% height on short label)
+            # and retry once at higher resolution (1024q76 MEDIUM) so visible small icons/buttons are never rejected!
+            def _is_giant_box(r_obj: dict[str, Any]) -> bool:
+                b = r_obj.get("box_2d")
+                if not isinstance(b, (list, tuple)) or len(b) != 4 or len(needle) > 28:
+                    return False
+                bh, bw = abs(float(b[2]) - float(b[0])), abs(float(b[3]) - float(b[1]))
+                return bw >= 250.0 and bh >= 220.0
+
+            if image_bytes is None and (res.get("method") == "vision_not_found" or _is_giant_box(res)):
                 t_c2 = time.perf_counter()
-                full_fb = self.capture_bytes(delay_sec=0.0, max_dim=640, quality=50)
-                capture_ms += (time.perf_counter() - t_c2) * 1000.0
-                fb_bytes = full_fb.get("raw_bytes") or b""
-                if fb_bytes:
-                    res = _call_rest(fb_bytes, (vs_l, vs_t, vs_r, vs_b), False)
+                if is_cropped:
+                    full_fb = self.capture_bytes(delay_sec=0.0, max_dim=1024, quality=74)
+                    capture_ms += (time.perf_counter() - t_c2) * 1000.0
+                    fb_bytes = full_fb.get("raw_bytes") or b""
+                    if fb_bytes:
+                        res2 = _call_rest(fb_bytes, (vs_l, vs_t, vs_r, vs_b), False, media_res_override="MEDIA_RESOLUTION_MEDIUM")
+                        if res2.get("point") is not None:
+                            res = res2
+                elif safe_ax is not None and safe_ay is not None and IS_WINDOWS:
+                    # Sharp native ROI crop around (safe_ax, safe_ay) at MEDIUM resolution catches tiny icons/labels!
+                    try:
+                        import cv2
+
+                        cx_p = vs_l + int(round(safe_ax * vs_w))
+                        cy_p = vs_t + int(round(safe_ay * vs_h))
+                        rw, rh = 640, 420
+                        rx1 = max(vs_l, min(vs_r - 120, cx_p - rw // 2))
+                        ry1 = max(vs_t, min(vs_b - 80, cy_p - rh // 2))
+                        rx2 = min(vs_r, rx1 + rw)
+                        ry2 = min(vs_b, ry1 + rh)
+                        bgr_r = _gdi_grab_bgr(rx1, ry1, rx2 - rx1, ry2 - ry1)
+                        if bgr_r is not None:
+                            ok_r, enc_r = cv2.imencode(".jpg", bgr_r, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
+                            capture_ms += (time.perf_counter() - t_c2) * 1000.0
+                            if ok_r:
+                                res2 = _call_rest(enc_r.tobytes(), (rx1, ry1, rx2, ry2), True, media_res_override="MEDIA_RESOLUTION_MEDIUM")
+                                if res2.get("point") is not None:
+                                    res = res2
+                    except Exception:
+                        pass
+                else:
+                    hi_fb = self.capture_bytes(delay_sec=0.0, max_dim=1024, quality=76)
+                    capture_ms += (time.perf_counter() - t_c2) * 1000.0
+                    hi_bytes = hi_fb.get("raw_bytes") or b""
+                    if hi_bytes:
+                        res2 = _call_rest(hi_bytes, (vs_l, vs_t, vs_r, vs_b), False, media_res_override="MEDIA_RESOLUTION_MEDIUM")
+                        if res2.get("point") is not None:
+                            res = res2
             return res
         except Exception as exc:
             return {
