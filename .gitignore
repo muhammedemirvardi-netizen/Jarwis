@@ -48,3 +48,5 @@ data/.write-test
 .cursor/
 .vardi_desktop_exe_created
 .vardi_autostart_configured
+.jarwis_desktop_exe_created
+.jarwis_autostart_configured
