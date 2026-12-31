@@ -31,7 +31,7 @@ except Exception:
 LIVE_MODEL = "gemini-3.8-live"
 SCREEN_FRAME_INTERVAL_SEC = 0.10
 SCREEN_IDLE_INTERVAL_SEC = 0.38
-ECHO_TAIL_SEC = 0.22
+ECHO_TAIL_SEC = 0.18
 TOOL_DEDUP_WINDOW_SEC = 3.0
 HUD_ACTIVE_TITLE = "Jarvis şu an bilgisayarını kullanıyor"
 MAX_EVENTS = 120
@@ -1393,7 +1393,7 @@ class GeminiLiveDesktopAgent:
             post_bytes = None
             post_mime = "image/jpeg"
             if any_visual_ok:
-                cap_dim, cap_q = 768, 42
+                cap_dim, cap_q = 640, 38
                 post_thumb = None
                 try:
                     from screen_indexer import get_screen_indexer
@@ -1401,7 +1401,7 @@ class GeminiLiveDesktopAgent:
                     _idx = get_screen_indexer()
                     # Trigger immediate re-index so next click uses fresh RAM element map
                     _idx.trigger_reindex()
-                    max_wait = 0.20 if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.07
+                    max_wait = 0.15 if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.045
                     await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, max_wait, 1.2)
                 except Exception:
                     if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"}:
@@ -1699,6 +1699,8 @@ class GeminiLiveDesktopAgent:
                 if not _in_sequence:
                     if self._last_stream_thumb is not None:
                         self._pre_action_thumb = self._last_stream_thumb
+                    elif getattr(_idx, "_last_thumb", None) is not None:
+                        self._pre_action_thumb = _idx._last_thumb
                     else:
                         self._pre_action_thumb = await asyncio.to_thread(_idx.capture_thumb)
             except Exception:
@@ -1746,12 +1748,63 @@ class GeminiLiveDesktopAgent:
                     except Exception:
                         hit = None
 
-            # Tier 2: Live 2x-upscaled cropped Turkish Windows OCR (~55ms!)
-            if hit is None and not skip_local and _idx is not None:
+            # Tier 2a: Ultra-fast 560x300 grayscale ROI OCR (~23.7ms p50, 25.4ms max!)
+            if hit is None and not skip_local and _idx is not None and safe_ax is not None and safe_ay is not None:
                 try:
-                    hit = await asyncio.to_thread(_idx.scan_ocr_region_live, target_text, safe_ax, safe_ay)
+                    if hasattr(_idx, "scan_ocr_roi_only"):
+                        hit = await asyncio.to_thread(_idx.scan_ocr_roi_only, target_text, safe_ax, safe_ay, 0.18)
                 except Exception:
                     hit = None
+
+            # Tier 2b/3 Turbo: Skip duplicate 106ms full OCR if RAM snapshot is already fresh & unchanged;
+            # otherwise RACE full OCR (106ms) + cropped REST Vision (566ms) in parallel!
+            _raced_vision_detail: dict[str, Any] | None = None
+            if hit is None and not skip_local and _idx is not None:
+                _fresh_snap = False
+                try:
+                    if hasattr(_idx, "is_fresh_full_snapshot"):
+                        _fresh_snap = _idx.is_fresh_full_snapshot(self._last_stream_thumb, 0.65)
+                except Exception:
+                    _fresh_snap = False
+                if not _fresh_snap:
+                    can_race_vision = hasattr(self.screen_pilot, "refine_click_point_detailed")
+                    if can_race_vision and hasattr(_idx, "scan_ocr_full_only"):
+                        _crop_r = None
+                        _fgr = fg_info_now.get("rect")
+                        if isinstance(_fgr, (list, tuple)) and len(_fgr) == 4 and not fg_info_now.get("is_fullscreen"):
+                            _crop_r = (int(_fgr[0]), int(_fgr[1]), int(_fgr[2]), int(_fgr[3]))
+                        ocr_task = asyncio.create_task(
+                            asyncio.to_thread(_idx.scan_ocr_full_only, target_text, safe_ax, safe_ay, 0.30)
+                        )
+                        vis_task = asyncio.create_task(
+                            asyncio.to_thread(
+                                self.screen_pilot.refine_click_point_detailed,
+                                target_text,
+                                None if target_auto_extracted else args.get("x"),
+                                None if target_auto_extracted else args.get("y"),
+                                None,
+                                reason,
+                                True,
+                                _crop_r,
+                            )
+                        )
+                        try:
+                            ocr_res = await ocr_task
+                            if isinstance(ocr_res, dict) and ocr_res.get("point") is not None:
+                                hit = ocr_res
+                                vis_task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+                            else:
+                                _raced_vision_detail = await vis_task
+                        except Exception:
+                            try:
+                                _raced_vision_detail = await vis_task
+                            except Exception:
+                                _raced_vision_detail = None
+                    else:
+                        try:
+                            hit = await asyncio.to_thread(_idx.scan_ocr_region_live, target_text, safe_ax, safe_ay)
+                        except Exception:
+                            hit = None
 
             if isinstance(hit, dict) and hit.get("point") is not None:
                 raw_action["x"], raw_action["y"] = hit["point"]
@@ -1781,22 +1834,25 @@ class GeminiLiveDesktopAgent:
                 if _idx is not None:
                     _idx.clear_failure(target_text)
                 t_resolve_ms = (time.perf_counter() - t_res_start) * 1000.0
-            elif hasattr(self.screen_pilot, "refine_click_point_detailed"):
-                # Tier 3: Pass crop_rect directly (NO eager 1024px full capture!) for keep-alive REST Vision
-                crop_rect = None
-                fg_r = fg_info_now.get("rect")
-                if isinstance(fg_r, (list, tuple)) and len(fg_r) == 4 and not fg_info_now.get("is_fullscreen"):
-                    crop_rect = (int(fg_r[0]), int(fg_r[1]), int(fg_r[2]), int(fg_r[3]))
-                refine_detail = await asyncio.to_thread(
-                    self.screen_pilot.refine_click_point_detailed,
-                    target_text,
-                    None if target_auto_extracted else args.get("x"),
-                    None if target_auto_extracted else args.get("y"),
-                    None,
-                    reason,
-                    True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to cropped Vision!
-                    crop_rect,
-                )
+            elif _raced_vision_detail is not None or hasattr(self.screen_pilot, "refine_click_point_detailed"):
+                if _raced_vision_detail is not None:
+                    refine_detail = _raced_vision_detail
+                else:
+                    # Tier 3: Pass crop_rect directly (NO eager 1024px full capture!) for keep-alive REST Vision
+                    crop_rect = None
+                    fg_r = fg_info_now.get("rect")
+                    if isinstance(fg_r, (list, tuple)) and len(fg_r) == 4 and not fg_info_now.get("is_fullscreen"):
+                        crop_rect = (int(fg_r[0]), int(fg_r[1]), int(fg_r[2]), int(fg_r[3]))
+                    refine_detail = await asyncio.to_thread(
+                        self.screen_pilot.refine_click_point_detailed,
+                        target_text,
+                        None if target_auto_extracted else args.get("x"),
+                        None if target_auto_extracted else args.get("y"),
+                        None,
+                        reason,
+                        True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to cropped Vision!
+                        crop_rect,
+                    )
                 t_capture_ms = float(refine_detail.get("capture_ms") or 0.0)
                 t_vision_ms = float(refine_detail.get("vision_ms") or 0.0)
                 refined = refine_detail.get("point")
@@ -2473,8 +2529,8 @@ class GeminiLiveDesktopAgent:
             live_cfg_kwargs["media_resolution"] = types.MediaResolution.MEDIA_RESOLUTION_LOW
         if hasattr(types, "RealtimeInputConfig") and hasattr(types, "AutomaticActivityDetection"):
             vad_kwargs: dict[str, Any] = {
-                "prefix_padding_ms": 100,
-                "silence_duration_ms": 380,
+                "prefix_padding_ms": 80,
+                "silence_duration_ms": 250,
             }
             if hasattr(types, "StartSensitivity"):
                 vad_kwargs["start_of_speech_sensitivity"] = types.StartSensitivity.START_SENSITIVITY_HIGH

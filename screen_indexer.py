@@ -1093,13 +1093,67 @@ class ScreenIndexer:
             "window": title,
         }
 
-    def scan_ocr_region_live(
+    def is_fresh_full_snapshot(self, current_thumb: Any = None, max_age_sec: float = 0.65) -> bool:
+        """Return True when the RAM snapshot already covers the current unchanged screen (skip duplicate 106ms full OCR)."""
+        with self._lock:
+            snap = self._snapshot
+        if not snap.elements or snap.ocr_count == 0 or (time.monotonic() - snap.indexed_at) > max_age_sec:
+            return False
+        fg_now = get_foreground_window_info()
+        if fg_now.get("hwnd") and snap.fg_window.get("hwnd") and fg_now["hwnd"] != snap.fg_window["hwnd"]:
+            return False
+        if current_thumb is not None and snap.thumb_gray is not None:
+            try:
+                if current_thumb.shape == snap.thumb_gray.shape:
+                    import numpy as np
+
+                    mad = float(np.mean(np.abs(current_thumb.astype(np.int16) - snap.thumb_gray.astype(np.int16))))
+                    return mad < 1.8
+            except Exception:
+                return False
+        return current_thumb is None
+
+    def scan_ocr_roi_only(
         self,
         target_text: str,
         approx_x: float | None = None,
         approx_y: float | None = None,
+        timeout_sec: float = 0.18,
     ) -> dict[str, Any] | None:
-        """Tier 2 live OCR scan: tries tight ~20ms ROI (180ms cap) before 300ms full-window OCR."""
+        """Ultra-fast 560x300 grayscale ROI OCR (~23.7ms p50, 25.4ms max)."""
+        if not IS_WINDOWS or approx_x is None or approx_y is None:
+            return None
+        needles = expand_target_aliases(target_text)
+        if not needles:
+            return None
+        fg = get_foreground_window_info()
+        title = str(fg.get("title") or "")
+        try:
+            bbox = _virtual_screen_bbox()
+            s_l, s_t, s_r, s_b = bbox
+            s_w, s_h = max(1, s_r - s_l), max(1, s_b - s_t)
+            cx = s_l + int(round(float(approx_x) * s_w))
+            cy = s_t + int(round(float(approx_y) * s_h))
+            roi_w, roi_h = 560, 300
+            rx1 = max(s_l, min(s_r - 120, cx - roi_w // 2))
+            ry1 = max(s_t, min(s_b - 80, cy - roi_h // 2))
+            rx2 = min(s_r, rx1 + roi_w)
+            ry2 = min(s_b, ry1 + roi_h)
+            if (rx2 - rx1) >= 120 and (ry2 - ry1) >= 80:
+                roi_items = self._capture_and_ocr(fg, override_rect=(rx1, ry1, rx2, ry2), force_gray=True, timeout_sec=timeout_sec)
+                return self._match_ocr_items(roi_items, needles, approx_x, approx_y, title, method="ocr_roi")
+        except Exception:
+            pass
+        return None
+
+    def scan_ocr_full_only(
+        self,
+        target_text: str,
+        approx_x: float | None = None,
+        approx_y: float | None = None,
+        timeout_sec: float = 0.30,
+    ) -> dict[str, Any] | None:
+        """Full foreground-window OCR (~106ms p50, 300ms hard cap); ideal to race against Tier 3 Vision."""
         if not IS_WINDOWS:
             return None
         needles = expand_target_aliases(target_text)
@@ -1107,7 +1161,26 @@ class ScreenIndexer:
             return None
         fg = get_foreground_window_info()
         title = str(fg.get("title") or "")
-        # Fast path: tight 760x420 grayscale ROI centered on model's approx hint (~18-29ms total, 180ms hard cap!).
+        items = self._capture_and_ocr(fg, timeout_sec=timeout_sec)
+        if not items:
+            return None
+        return self._match_ocr_items(items, needles, approx_x, approx_y, title, method="ocr_live")
+
+    def scan_ocr_region_live(
+        self,
+        target_text: str,
+        approx_x: float | None = None,
+        approx_y: float | None = None,
+    ) -> dict[str, Any] | None:
+        """Tier 2 live OCR scan: tries tight ~24ms 560x300 ROI (180ms cap) before 300ms full-window OCR."""
+        if not IS_WINDOWS:
+            return None
+        needles = expand_target_aliases(target_text)
+        if not needles:
+            return None
+        fg = get_foreground_window_info()
+        title = str(fg.get("title") or "")
+        # Fast path: tight 560x300 grayscale ROI centered on model's approx hint (~24ms p50, 180ms hard cap!).
         if approx_x is not None and approx_y is not None:
             try:
                 bbox = _virtual_screen_bbox()
@@ -1115,7 +1188,7 @@ class ScreenIndexer:
                 s_w, s_h = max(1, s_r - s_l), max(1, s_b - s_t)
                 cx = s_l + int(round(float(approx_x) * s_w))
                 cy = s_t + int(round(float(approx_y) * s_h))
-                roi_w, roi_h = 760, 420
+                roi_w, roi_h = 560, 300
                 rx1 = max(s_l, min(s_r - 120, cx - roi_w // 2))
                 ry1 = max(s_t, min(s_b - 80, cy - roi_h // 2))
                 rx2 = min(s_r, rx1 + roi_w)
@@ -1127,7 +1200,7 @@ class ScreenIndexer:
                         return roi_hit
             except Exception:
                 pass
-        # Full foreground window fallback (300ms hard cap to eliminate 485ms stalls!)
+        # Full foreground window fallback (300ms hard cap to eliminate stalls!)
         items = self._capture_and_ocr(fg, timeout_sec=0.30)
         if not items:
             return None
@@ -1179,7 +1252,7 @@ class ScreenIndexer:
                 if mad >= threshold:
                     self.trigger_reindex()
                     return True
-            time.sleep(0.010)
+            time.sleep(0.002)
         self.trigger_reindex()
         return False
 

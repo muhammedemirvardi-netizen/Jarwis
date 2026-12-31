@@ -625,8 +625,8 @@ class ScreenPilot:
                         eff_crop = (rx1, ry1, rx2, ry2)
                         is_cropped = (rx2 - rx1) < vs_w * 0.94 or (ry2 - ry1) < vs_h * 0.92
                 cw, ch = eff_crop[2] - eff_crop[0], eff_crop[3] - eff_crop[1]
-                max_dim = 512 if is_cropped else 768
-                q = 55 if is_cropped else 52
+                max_dim = 512 if is_cropped else 640
+                q = 52 if is_cropped else 45
                 full_img_bytes = b""
                 if IS_WINDOWS:
                     try:
@@ -2270,7 +2270,7 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
             results.append({"success": False, "type": kind, "error": str(exc)})
             break
         if idx + 1 < len(batch):
-            time.sleep(0.004)
+            time.sleep(0.001)
     return results
 
 
