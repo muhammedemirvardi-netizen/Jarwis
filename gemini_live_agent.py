@@ -28,9 +28,10 @@ except Exception:
     HumanInterruptGuard = None  # type: ignore[assignment,misc]
 
 
-LIVE_MODEL = "gemini-3.8-live"
-SCREEN_FRAME_INTERVAL_SEC = 0.10
-SCREEN_IDLE_INTERVAL_SEC = 0.38
+LIVE_MODEL = "gemini-4-live"
+LIVE_FALLBACK_MODEL = "gemini-3.8-live"
+SCREEN_FRAME_INTERVAL_SEC = 0.08
+SCREEN_IDLE_INTERVAL_SEC = 0.32
 ECHO_TAIL_SEC = 0.18
 TOOL_DEDUP_WINDOW_SEC = 3.0
 HUD_ACTIVE_TITLE = "Jarvis şu an bilgisayarını kullanıyor"
@@ -436,7 +437,9 @@ class GeminiLiveDesktopAgent:
                     self._screen_input_error = ""
                     if self._turn_finished:
                         self._turn_finished.set()
-                    async with self._client.aio.live.connect(model=LIVE_MODEL, config=config) as session:
+                    active_model = getattr(self, "_active_live_model", LIVE_MODEL)
+                    self._status["model"] = active_model
+                    async with self._client.aio.live.connect(model=active_model, config=config) as session:
                         self._session = session
                         self._send_lock = asyncio.Lock()
                         reader_task = asyncio.create_task(self._reader_loop(session, types, session_dead), name="jarwis-gemini-live-reader")
@@ -476,7 +479,7 @@ class GeminiLiveDesktopAgent:
                             if reconnect_count > 0
                             else "Gemini Live aktif. Mikrofon ve ekran paylaşımı açık; doğal sesli yanıt hazır."
                         )
-                        self._emit("session_started", {"model": LIVE_MODEL, "message": msg})
+                        self._emit("session_started", {"model": active_model, "message": msg})
                         if self._ready and not self._ready.is_set():
                             self._ready.set()
                         await self._writer_loop(session, types, session_dead)
@@ -487,6 +490,10 @@ class GeminiLiveDesktopAgent:
                     self._status["last_error"] = message or type(exc).__name__
                     # Only truly fatal auth/config errors stop the always-on Live loop.
                     low_msg = message.lower()
+                    cur_m = getattr(self, "_active_live_model", LIVE_MODEL)
+                    if cur_m != LIVE_FALLBACK_MODEL and any(k in low_msg for k in ("404", "not found", "not supported", "invalid model", "unknown model")):
+                        self._active_live_model = LIVE_FALLBACK_MODEL
+                        self._status["model"] = LIVE_FALLBACK_MODEL
                     fatal = any(k in low_msg for k in ("api_key_invalid", "invalid api key", "api key not valid"))
                     if fatal:
                         self._status["state"] = "error"
@@ -1401,7 +1408,7 @@ class GeminiLiveDesktopAgent:
                     _idx = get_screen_indexer()
                     # Trigger immediate re-index so next click uses fresh RAM element map
                     _idx.trigger_reindex()
-                    max_wait = 0.15 if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.045
+                    max_wait = 0.12 if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.035
                     await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, max_wait, 1.2)
                 except Exception:
                     if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"}:
@@ -1637,10 +1644,24 @@ class GeminiLiveDesktopAgent:
             if any(w in _req_low for w in ("ctrl bas", "ctrl ile", "ctrl'ye bas", "kontrol bas")):
                 raw_action["modifiers"] = ["ctrl"]
         has_valid_xy = False
+        norm_fx: float | None = None
+        norm_fy: float | None = None
+        # Normalize 0..1000 coords emitted by gemini-4-live into 0.0..1.0 seamlessly!
+        for _xk, _yk in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
+            if _xk in raw_action and _yk in raw_action:
+                try:
+                    _vx, _vy = float(raw_action[_xk]), float(raw_action[_yk])
+                    if (_vx > 1.0 or _vy > 1.0) and (0.0 <= _vx <= 1000.0) and (0.0 <= _vy <= 1000.0):
+                        raw_action[_xk] = _vx / 1000.0
+                        raw_action[_yk] = _vy / 1000.0
+                except (TypeError, ValueError):
+                    pass
         if is_pointer_action:
             try:
-                fx, fy = float(args.get("x")), float(args.get("y"))
+                fx, fy = float(raw_action.get("x")), float(raw_action.get("y"))
                 has_valid_xy = (0.0 <= fx <= 1.0) and (0.0 <= fy <= 1.0) and (fx > 0.0 or fy > 0.0)
+                if has_valid_xy:
+                    norm_fx, norm_fy = fx, fy
             except (TypeError, ValueError):
                 has_valid_xy = False
         # Zero-cost virtual desktop geometry — NEVER eagerly capture a full-res screenshot before Tier 0/1/2!
@@ -1661,7 +1682,7 @@ class GeminiLiveDesktopAgent:
         coordinate_screen["image_width"] = coordinate_screen.get("width")
         coordinate_screen["image_height"] = coordinate_screen.get("height")
         click_method = "raw_live"
-        raw_xy = (args.get("x"), args.get("y"))
+        raw_xy = (raw_action.get("x"), raw_action.get("y"))
         refine_detail: dict[str, Any] = {}
         t_click_start = time.perf_counter()
         t_resolve_ms = 0.0
@@ -1683,10 +1704,7 @@ class GeminiLiveDesktopAgent:
             safe_ax: float | None = None
             safe_ay: float | None = None
             if has_valid_xy and not target_auto_extracted:
-                try:
-                    safe_ax, safe_ay = float(args.get("x")), float(args.get("y"))
-                except (TypeError, ValueError):
-                    safe_ax, safe_ay = None, None
+                safe_ax, safe_ay = norm_fx, norm_fy
 
             _idx = None
             skip_local = False
@@ -1780,8 +1798,8 @@ class GeminiLiveDesktopAgent:
                             asyncio.to_thread(
                                 self.screen_pilot.refine_click_point_detailed,
                                 target_text,
-                                None if target_auto_extracted else args.get("x"),
-                                None if target_auto_extracted else args.get("y"),
+                                None if target_auto_extracted else norm_fx,
+                                None if target_auto_extracted else norm_fy,
                                 None,
                                 reason,
                                 True,
@@ -1846,8 +1864,8 @@ class GeminiLiveDesktopAgent:
                     refine_detail = await asyncio.to_thread(
                         self.screen_pilot.refine_click_point_detailed,
                         target_text,
-                        None if target_auto_extracted else args.get("x"),
-                        None if target_auto_extracted else args.get("y"),
+                        None if target_auto_extracted else norm_fx,
+                        None if target_auto_extracted else norm_fy,
                         None,
                         reason,
                         True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to cropped Vision!
@@ -2529,8 +2547,8 @@ class GeminiLiveDesktopAgent:
             live_cfg_kwargs["media_resolution"] = types.MediaResolution.MEDIA_RESOLUTION_LOW
         if hasattr(types, "RealtimeInputConfig") and hasattr(types, "AutomaticActivityDetection"):
             vad_kwargs: dict[str, Any] = {
-                "prefix_padding_ms": 80,
-                "silence_duration_ms": 250,
+                "prefix_padding_ms": 70,
+                "silence_duration_ms": 220,
             }
             if hasattr(types, "StartSensitivity"):
                 vad_kwargs["start_of_speech_sensitivity"] = types.StartSensitivity.START_SENSITIVITY_HIGH
