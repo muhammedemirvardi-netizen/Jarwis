@@ -30,8 +30,8 @@ except Exception:
 
 LIVE_MODEL = "gemini-4-live"
 LIVE_FALLBACK_MODEL = "gemini-3.8-live"
-SCREEN_FRAME_INTERVAL_SEC = 0.08
-SCREEN_IDLE_INTERVAL_SEC = 0.32
+SCREEN_FRAME_INTERVAL_SEC = 0.05
+SCREEN_IDLE_INTERVAL_SEC = 0.25
 ECHO_TAIL_SEC = 0.18
 TOOL_DEDUP_WINDOW_SEC = 3.0
 HUD_ACTIVE_TITLE = "Jarvis şu an bilgisayarını kullanıyor"
@@ -216,6 +216,8 @@ class GeminiLiveDesktopAgent:
         self._recent_assistant_texts: deque[tuple[float, str]] = deque(maxlen=6)
         self._last_tool_call_sig = ""
         self._last_tool_call_at = 0.0
+        self._instant_click_dedup: tuple[str, str, float] = ("", "", 0.0)
+        self._instant_transcript_fired = ""
         self._last_stream_thumb: Any = None
         self._last_frame_sent_at = 0.0
         self._pre_action_thumb: Any = None
@@ -323,6 +325,8 @@ class GeminiLiveDesktopAgent:
         self._recent_assistant_texts.clear()
         self._last_tool_call_sig = ""
         self._last_tool_call_at = 0.0
+        self._instant_click_dedup: tuple[str, str, float] = ("", "", 0.0)
+        self._instant_transcript_fired = ""
         self._verification_pending = False
         self._verification_turn_active = False
         self._last_user_request = ""
@@ -634,13 +638,13 @@ class GeminiLiveDesktopAgent:
                         capture = await asyncio.to_thread(
                             self.screen_pilot.capture_bytes,
                             0,
-                            768,
-                            45,
+                            640,
+                            40,
                             np is not None,
                         )
                         raw_bytes = capture.get("raw_bytes") or b""
                     else:
-                        capture = await asyncio.to_thread(self.screen_pilot.capture, 0, 768, 45)
+                        capture = await asyncio.to_thread(self.screen_pilot.capture, 0, 640, 40)
                         image_b64 = str(capture.get("image_b64") or "")
                         raw_bytes = base64.b64decode(image_b64) if image_b64 else b""
                 except Exception as cap_exc:
@@ -1023,6 +1027,15 @@ class GeminiLiveDesktopAgent:
                             if not _is_likely_echo(recognized_request, self._recent_assistant_texts):
                                 self._last_user_request = recognized_request[:2000]
                                 self._last_user_request_is_echo = False
+                                # Turbo v7 Zero-Cloud Instant Voice Reflex (~0.1-2ms click on sentence end!)
+                                if (
+                                    recognized_request != self._instant_transcript_fired
+                                    and recognized_request[-1] in ".!?"
+                                    and not (self._wake_gate is not None and self._wake_gate.is_sleeping)
+                                    and not (skydive_overlay is not None and skydive_overlay.is_takeover_active())
+                                    and not _is_piracy_download_request(recognized_request)
+                                ):
+                                    await self._try_instant_voice_click(recognized_request)
                         self._last_activity = time.monotonic()
                 if response.tool_call:
                     calls = list(response.tool_call.function_calls or [])
@@ -1408,8 +1421,11 @@ class GeminiLiveDesktopAgent:
                     _idx = get_screen_indexer()
                     # Trigger immediate re-index so next click uses fresh RAM element map
                     _idx.trigger_reindex()
-                    max_wait = 0.12 if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"} else 0.035
-                    await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, max_wait, 1.2)
+                    if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"}:
+                        await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, 0.11, 1.2)
+                    else:
+                        # Instant single-click path: tiny 10ms OS settle instead of 35ms polling BitBlt loop
+                        await asyncio.sleep(0.010)
                 except Exception:
                     if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"}:
                         await asyncio.sleep(0.03)
@@ -1440,6 +1456,58 @@ class GeminiLiveDesktopAgent:
             raise
         except Exception as exc:
             self._emit("live_error", {"message": f"Masaüstü adımı bitti, Gemini'ye sonuç gönderilemedi: {str(exc)[:240]}"})
+
+    async def _try_instant_voice_click(self, transcript: str) -> bool:
+        """Fire a unique exact/compact desktop click locally in ~0.1-2ms before cloud tool_call even arrives."""
+        t0 = time.perf_counter()
+        try:
+            from screen_indexer import get_screen_indexer
+            from screen_pilot import virtual_screen_bbox
+
+            _idx = get_screen_indexer()
+            hit = _idx.resolve_instant_voice_click(transcript, current_thumb=self._last_stream_thumb)
+            if hit is None:
+                return False
+            self._instant_transcript_fired = transcript
+            act_type = str(hit["action"])
+            cx_n, cy_n = float(hit["point"][0]), float(hit["point"][1])
+            bbox = virtual_screen_bbox()
+            vs_w = max(1, bbox[2] - bbox[0])
+            vs_h = max(1, bbox[3] - bbox[1])
+            fg_w = hit.get("fg_window") or {}
+            if bool(fg_w.get("is_desktop")) or str(fg_w.get("class") or "") in {"Progman", "WorkerW"}:
+                cy_n = max(0.008, cy_n - (22.0 / float(vs_h)))
+            action_obj: dict[str, Any] = {
+                "type": act_type,
+                "x": cx_n,
+                "y": cy_n,
+                "target_text": str(hit.get("text") or hit.get("target_text") or "")[:80],
+                "reason": transcript[:120],
+            }
+            if isinstance(hit.get("bounds"), (list, tuple)) and len(hit["bounds"]) == 4:
+                action_obj["_screen_bounds"] = list(hit["bounds"])
+            capture = {"success": True, "virtual_screen": {"left": bbox[0], "top": bbox[1], "width": vs_w, "height": vs_h}}
+            executed = await asyncio.to_thread(self.screen_pilot.execute_actions, [action_obj], capture)
+            res0 = (executed or [{}])[0]
+            ok = bool(res0.get("success")) and not res0.get("error")
+            if ok:
+                t_norm = str(hit.get("target_norm") or "")
+                self._instant_click_dedup = (t_norm, act_type, time.monotonic())
+                _idx.trigger_reindex()
+                dt_ms = (time.perf_counter() - t0) * 1000.0
+                self._emit(
+                    "tool_action",
+                    {
+                        "message": f"Işık hızı: {act_type} [instant_voice_ocr → {res0.get('x')},{res0.get('y')} · {dt_ms:.1f}ms]",
+                        "success": True,
+                        "action": act_type,
+                        "method": "instant_voice_ocr",
+                        "timings": {"total_ms": round(dt_ms, 2), "input_ms": round(float(res0.get("input_ms") or 0.0), 2)},
+                    },
+                )
+            return ok
+        except Exception:
+            return False
 
     async def _execute_function(self, name: str, args: dict[str, Any], *, _in_sequence: bool = False) -> dict[str, Any]:
         if _is_piracy_download_request(self._last_user_request):
@@ -1611,6 +1679,26 @@ class GeminiLiveDesktopAgent:
         except (TypeError, ValueError):
             offset_y = 0.0
         is_pointer_action = action_type in {"click", "double_click", "right_click"}
+        # Deduplicate cloud screen_action arriving ~440ms after Turbo v7 Instant Voice Reflex already clicked!
+        if is_pointer_action and not _in_sequence:
+            ded_norm, ded_act, ded_ts = self._instant_click_dedup
+            if ded_norm and (time.monotonic() - ded_ts) <= 2.5 and action_type == ded_act:
+                try:
+                    from screen_indexer import expand_target_aliases, _compact_alnum
+
+                    _t_chk = target_text or ""
+                    _als = expand_target_aliases(_t_chk) if _t_chk else []
+                    _ded_cmp = _compact_alnum(ded_norm)
+                    if (not _t_chk) or any(_compact_alnum(a) == _ded_cmp for a in _als):
+                        self._instant_click_dedup = ("", "", 0.0)
+                        return {
+                            "success": True,
+                            "already_executed": True,
+                            "grounding_method": "instant_voice_ocr_dedup",
+                            "timings": {"total_ms": 0.01},
+                        }
+                except Exception:
+                    pass
         # Prevent raw_live misclicks (e.g. Nvidia App/LoL 2 icons left, Çöp Kutusu on right side!)
         # by auto-extracting target_text from reason / last user utterance when model left it blank.
         if is_pointer_action and not target_text:

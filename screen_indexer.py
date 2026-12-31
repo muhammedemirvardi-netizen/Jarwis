@@ -777,6 +777,7 @@ class IndexedElement:
 class ScreenMapSnapshot:
     elements: list[IndexedElement] = field(default_factory=list)
     exact_map: dict[str, IndexedElement] = field(default_factory=dict)
+    compact_map: dict[str, IndexedElement] = field(default_factory=dict)
     fg_window: dict[str, Any] = field(default_factory=dict)
     screen_bbox: tuple[int, int, int, int] = (0, 0, 1920, 1080)
     indexed_at: float = 0.0
@@ -855,6 +856,101 @@ class ScreenIndexer:
         """Anti-loop escalation: if local match failed twice in the same window, jump to Vision."""
         key = f"{self._snapshot.fg_window.get('hwnd', 0)}:{_norm(target_text)}"
         return self._fail_counts.get(key, 0) >= 2
+
+    def resolve_instant_voice_click(
+        self,
+        transcript: str,
+        current_thumb: Any = None,
+        max_age_sec: float = 4.0,
+    ) -> dict[str, Any] | None:
+        """0.05ms zero-cloud reflex resolver for complete standalone Turkish desktop click commands.
+
+        Requires sentence-final punctuation (. ! ?), no multi-step/relative words, fresh RAM map,
+        and a UNIQUE exact/compact match (>= 0.98) so it never misclicks or double-fires mid-sentence.
+        """
+        raw = str(transcript or "").strip()
+        if not raw or raw[-1] not in ".!?" or is_blank_canvas_request(raw):
+            return None
+        # Strip trailing punctuation after checking sentence completion
+        body = raw.rstrip(".!? ").strip()
+        norm_full = _norm(body)
+        if not norm_full or len(norm_full) > 72:
+            return None
+        # Reject multi-step, relative, launch, or destructive phrases -> hand off to gemini-4-live
+        _reject_tokens = (
+            " ve ", " sonra ", " once ", " ac ", " kapat", " kapa", " yaz", " ara ", " git ",
+            " sil", " kaldir", " gonder", " altina", " ustune", " sagina", " soluna", " ctrl",
+            " shift", " bos ", " giris", " arama ", " adres", " degil", " ama ", " neden", " niye",
+        )
+        padded = f" {norm_full} "
+        if any(tok in padded for tok in _reject_tokens):
+            return None
+        m = re.match(
+            r"^(?:(?:kanka|jarwis|jarvis|lutfen|bana|simdi|hemen|ekrandan|ekranda|ekranimdan|ekranindan|masaustunden|masaustunde)\s+)*"
+            r"(.{2,44}?)"
+            r"\s*(?:simgesine|ikonuna|butonuna|dugmesine|uzerine|ustune)?\s*"
+            r"(sag\s+tikla|cift\s+tikla|iki\s+kez\s+tikla|tikla|bas)(?:yabilir\s+misin|r\s+misin)?$",
+            norm_full,
+        )
+        if not m:
+            return None
+        raw_target = _strip_tr_case_suffix(m.group(1))
+        if not raw_target or _norm(raw_target) in _STOP_TARGETS:
+            return None
+        verb = m.group(2)
+        if "sag" in verb:
+            action_type = "right_click"
+        elif "cift" in verb or "iki" in verb:
+            action_type = "double_click"
+        else:
+            action_type = "click"
+        needles = expand_target_aliases(raw_target)
+        if not needles:
+            return None
+        with self._lock:
+            snap = self._snapshot
+        if not snap.elements or (time.monotonic() - snap.indexed_at) > max_age_sec:
+            return None
+        fg_now = get_foreground_window_info()
+        if fg_now.get("hwnd") and snap.fg_window.get("hwnd") and fg_now["hwnd"] != snap.fg_window["hwnd"]:
+            return None
+        if current_thumb is not None and snap.thumb_gray is not None:
+            try:
+                if current_thumb.shape == snap.thumb_gray.shape:
+                    import numpy as np
+
+                    if float(np.mean(np.abs(current_thumb.astype(np.int16) - snap.thumb_gray.astype(np.int16)))) >= 4.0:
+                        return None
+            except Exception:
+                return None
+        # Require strictly UNIQUE exact/compact match (>= 0.98) — zero guessing!
+        strong: list[tuple[float, IndexedElement]] = []
+        seen_ids: set[int] = set()
+        for el in snap.elements:
+            sc = max((_fuzzy_match_score(ndl, el.norm) for ndl in needles), default=0.0)
+            if sc >= 0.98 and id(el) not in seen_ids:
+                seen_ids.add(id(el))
+                strong.append((sc, el))
+        # Deduplicate stacked single/merged items occupying the exact same icon slot (<35px apart)
+        if len(strong) > 1:
+            p0 = strong[0][1]
+            if all(abs(e.x_norm - p0.x_norm) < 0.025 and abs(e.y_norm - p0.y_norm) < 0.035 for _, e in strong[1:]):
+                strong.sort(key=lambda pair: len(pair[1].text), reverse=True)
+                strong = [strong[0]]
+        if len(strong) != 1:
+            return None
+        el = strong[0][1]
+        self._cache_hits += 1
+        return {
+            "action": action_type,
+            "target_text": el.text,
+            "target_norm": _norm(el.text),
+            "point": (el.x_norm, el.y_norm),
+            "bounds": list(el.bounds),
+            "method": "instant_voice_ocr",
+            "score": round(strong[0][0], 3),
+            "fg_window": fg_now,
+        }
 
     def stats(self) -> dict[str, Any]:
         with self._lock:
@@ -959,7 +1055,7 @@ class ScreenIndexer:
             except Exception:
                 pass
 
-        # O(1) exact match fast-path (~0.01ms) across target + synonyms when no tie-breaking approx coords are needed
+        # O(1) exact & spaceless compact match fast-path (~0.01ms) across target + synonyms
         if approx_x is None and approx_y is None:
             for ndl in needles:
                 if ndl in snap.exact_map:
@@ -971,6 +1067,19 @@ class ScreenIndexer:
                         "text": el.text,
                         "method": f"preindex_{el.source}",
                         "score": 1.04 if el.source == "uia" else 1.0,
+                        "window": snap.fg_window.get("title", ""),
+                    }
+            for ndl in needles:
+                ck = _compact_alnum(ndl)
+                if len(ck) >= 3 and ck in snap.compact_map:
+                    el = snap.compact_map[ck]
+                    self._cache_hits += 1
+                    return {
+                        "point": (el.x_norm, el.y_norm),
+                        "bounds": list(el.bounds),
+                        "text": el.text,
+                        "method": f"preindex_{el.source}",
+                        "score": 1.03 if el.source == "uia" else 0.99,
                         "window": snap.fg_window.get("title", ""),
                     }
 
@@ -1409,9 +1518,11 @@ class ScreenIndexer:
         saved = False
         try:
             import cv2
-            from screen_pilot import _gdi_grab_bgr
+            from screen_pilot import _gdi_grab_bgr, get_cached_bgr_slice
 
-            bgr = _gdi_grab_bgr(rx1, ry1, cw, ch)
+            bgr = get_cached_bgr_slice(rx1, ry1, rx2, ry2, max_age_sec=0.14)
+            if bgr is None:
+                bgr = _gdi_grab_bgr(rx1, ry1, cw, ch)
             if bgr is not None:
                 proc = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY) if use_gray else bgr
                 if ocr_scale > 1.0:
@@ -1466,13 +1577,18 @@ class ScreenIndexer:
         ocr_items = self._capture_and_ocr(fg, timeout_sec=0.35)
         merged = uia_items + ocr_items
         exact_map: dict[str, IndexedElement] = {}
-        # UIA entries inserted first so exact matches prefer UIA precision over OCR
+        compact_map: dict[str, IndexedElement] = {}
+        # UIA entries inserted first so exact/compact matches prefer UIA precision over OCR
         for el in merged:
             if el.norm and el.norm not in exact_map:
                 exact_map[el.norm] = el
+            ck = _compact_alnum(el.norm)
+            if len(ck) >= 3 and ck not in compact_map:
+                compact_map[ck] = el
         snap = ScreenMapSnapshot(
             elements=merged,
             exact_map=exact_map,
+            compact_map=compact_map,
             fg_window=fg,
             screen_bbox=bbox,
             indexed_at=time.monotonic(),

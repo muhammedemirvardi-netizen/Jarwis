@@ -150,6 +150,35 @@ def _pick_best_box(boxes: list[list[float]], approx_x: float | None = None, appr
     return best
 
 
+_LAST_BGR_LOCK = threading.Lock()
+_LAST_BGR_CACHE: tuple[float, tuple[int, int, int, int], Any] | None = None
+
+
+def get_cached_bgr_slice(
+    rx1: int,
+    ry1: int,
+    rx2: int,
+    ry2: int,
+    max_age_sec: float = 0.14,
+) -> Any:
+    """Return a zero-BitBlt read-only view sliced from the latest full-desktop BGR grab (~0.01ms)."""
+    with _LAST_BGR_LOCK:
+        item = _LAST_BGR_CACHE
+    if item is None or (time.monotonic() - item[0]) > max_age_sec:
+        return None
+    cl, ct, cr, cb = item[1]
+    if rx1 < cl or ry1 < ct or rx2 > cr or ry2 > cb or rx2 <= rx1 or ry2 <= ry1:
+        return None
+    bgr = item[2]
+    if bgr is None:
+        return None
+    x0, y0 = rx1 - cl, ry1 - ct
+    x1, y1 = rx2 - cl, ry2 - ct
+    if y1 > bgr.shape[0] or x1 > bgr.shape[1]:
+        return None
+    return bgr[y0:y1, x0:x1]
+
+
 def _gdi_grab_bgr(left: int, top: int, width: int, height: int) -> Any:
     """Thread-local reusable Win32 GDI BitBlt grab returning BGR ndarray (~11ms on 1080p)."""
     if not IS_WINDOWS:
@@ -425,6 +454,8 @@ class ScreenPilot:
 
                 bgr_full = _gdi_grab_bgr(vs_l, vs_t, original_width, original_height)
                 if bgr_full is not None:
+                    with _LAST_BGR_LOCK:
+                        globals()["_LAST_BGR_CACHE"] = (time.monotonic(), bbox, bgr_full)
                     if original_width > limit or original_height > limit:
                         scale = min(limit / float(original_width), limit / float(original_height))
                         step = max(1, int(round(1.0 / scale)))
@@ -640,7 +671,9 @@ class ScreenPilot:
                     try:
                         import cv2
 
-                        bgr = _gdi_grab_bgr(eff_crop[0], eff_crop[1], cw, ch)
+                        bgr = get_cached_bgr_slice(eff_crop[0], eff_crop[1], eff_crop[2], eff_crop[3], max_age_sec=0.14)
+                        if bgr is None:
+                            bgr = _gdi_grab_bgr(eff_crop[0], eff_crop[1], cw, ch)
                         if bgr is not None:
                             if max(cw, ch) > max_dim:
                                 sc = max_dim / float(max(cw, ch))
@@ -873,7 +906,9 @@ class ScreenPilot:
                         ry1 = max(vs_t, min(vs_b - 80, cy_p - rh // 2))
                         rx2 = min(vs_r, rx1 + rw)
                         ry2 = min(vs_b, ry1 + rh)
-                        bgr_r = _gdi_grab_bgr(rx1, ry1, rx2 - rx1, ry2 - ry1)
+                        bgr_r = get_cached_bgr_slice(rx1, ry1, rx2, ry2, max_age_sec=0.25)
+                        if bgr_r is None:
+                            bgr_r = _gdi_grab_bgr(rx1, ry1, rx2 - rx1, ry2 - ry1)
                         if bgr_r is not None:
                             ok_r, enc_r = cv2.imencode(".jpg", bgr_r, [int(cv2.IMWRITE_JPEG_QUALITY), 78])
                             capture_ms += (time.perf_counter() - t_c2) * 1000.0
@@ -2202,6 +2237,9 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
     """Execute validated mouse and keyboard actions on Windows."""
     if not IS_WINDOWS:
         return [{"success": False, "error": "windows_only"}]
+    # Invalidate cached raw BGR frame as soon as real mouse/keyboard input runs.
+    with _LAST_BGR_LOCK:
+        globals()["_LAST_BGR_CACHE"] = None
     results: list[dict[str, Any]] = []
     batch = actions[:MAX_ACTIONS]
     for idx, action in enumerate(batch):
