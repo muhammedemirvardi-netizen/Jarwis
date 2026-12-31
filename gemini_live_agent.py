@@ -1032,15 +1032,25 @@ class GeminiLiveDesktopAgent:
                             if not _is_likely_echo(recognized_request, self._recent_assistant_texts):
                                 self._last_user_request = recognized_request[:2000]
                                 self._last_user_request_is_echo = False
-                                # Turbo v7 Zero-Cloud Instant Voice Reflex (~0.1-2ms click on sentence end!)
+                                # Turbo v8: speculative cache warm while user is mid-sentence;
+                                # zero-cloud instant reflex (<1ms!) on sentence end (. ! ?).
                                 if (
-                                    recognized_request != self._instant_transcript_fired
-                                    and recognized_request[-1] in ".!?"
-                                    and not (self._wake_gate is not None and self._wake_gate.is_sleeping)
+                                    not (self._wake_gate is not None and self._wake_gate.is_sleeping)
                                     and not (skydive_overlay is not None and skydive_overlay.is_takeover_active())
                                     and not _is_piracy_download_request(recognized_request)
                                 ):
-                                    await self._try_instant_voice_click(recognized_request)
+                                    if recognized_request[-1] in ".!?":
+                                        if recognized_request != self._instant_transcript_fired:
+                                            await self._try_instant_voice_click(recognized_request)
+                                    elif len(recognized_request) >= 5:
+                                        try:
+                                            from screen_indexer import get_screen_indexer
+
+                                            asyncio.create_task(
+                                                asyncio.to_thread(get_screen_indexer().pre_resolve_partial_voice, recognized_request)
+                                            )
+                                        except Exception:
+                                            pass
                         self._last_activity = time.monotonic()
                 if response.tool_call:
                     calls = list(response.tool_call.function_calls or [])
@@ -1473,9 +1483,33 @@ class GeminiLiveDesktopAgent:
             self._emit("live_error", {"message": f"Masaüstü adımı bitti, Gemini'ye sonuç gönderilemedi: {str(exc)[:240]}"})
 
     async def _try_instant_voice_click(self, transcript: str) -> bool:
-        """Fire a unique exact/compact desktop click locally in ~0.1-2ms before cloud tool_call even arrives."""
+        """Fire a direct OS shell action or unique Win32/OCR click locally in <2ms before cloud tool_call."""
         t0 = time.perf_counter()
         try:
+            # Direct Windows Shell shortcut: "Geri dönüşüm kutusunu boşalt." -> SHEmptyRecycleBinW (1ms, native confirm UI!)
+            _low_tr = transcript.casefold()
+            if (
+                ("geri dönüşüm" in _low_tr or "geri donusum" in _low_tr or "çöp kutusu" in _low_tr or "cop kutusu" in _low_tr)
+                and ("boşalt" in _low_tr or "bosalt" in _low_tr)
+            ):
+                from win32_native_map import empty_recycle_bin_native
+
+                self._instant_transcript_fired = transcript
+                self._instant_click_dedup = ("geridonusumkutusunubosalt", "click", time.monotonic())
+                sh_res = await asyncio.to_thread(empty_recycle_bin_native, True)
+                dt_ms = (time.perf_counter() - t0) * 1000.0
+                self._emit(
+                    "tool_action",
+                    {
+                        "message": f"Işık hızı: Geri Dönüşüm Kutusu boşaltma [win32_shell · {dt_ms:.1f}ms]",
+                        "success": bool(sh_res.get("success")),
+                        "action": "empty_recycle_bin",
+                        "method": "win32_shell",
+                        "timings": {"total_ms": round(dt_ms, 2)},
+                    },
+                )
+                return bool(sh_res.get("success"))
+
             from screen_indexer import get_screen_indexer
             from screen_pilot import virtual_screen_bbox
 
@@ -1485,12 +1519,14 @@ class GeminiLiveDesktopAgent:
                 return False
             self._instant_transcript_fired = transcript
             act_type = str(hit["action"])
+            hit_method = str(hit.get("method") or "instant_voice_ocr")
             cx_n, cy_n = float(hit["point"][0]), float(hit["point"][1])
             bbox = virtual_screen_bbox()
             vs_w = max(1, bbox[2] - bbox[0])
             vs_h = max(1, bbox[3] - bbox[1])
             fg_w = hit.get("fg_window") or {}
-            if bool(fg_w.get("is_desktop")) or str(fg_w.get("class") or "") in {"Progman", "WorkerW"}:
+            # Only apply -22px caption shift for OCR hits; Win32 SysListView32/Dialog already return exact icon/button center!
+            if "ocr" in hit_method and (bool(fg_w.get("is_desktop")) or str(fg_w.get("class") or "") in {"Progman", "WorkerW"}):
                 cy_n = max(0.008, cy_n - (22.0 / float(vs_h)))
             action_obj: dict[str, Any] = {
                 "type": act_type,
@@ -1524,10 +1560,10 @@ class GeminiLiveDesktopAgent:
                 self._emit(
                     "tool_action",
                     {
-                        "message": f"Işık hızı: {act_type} [instant_voice_ocr → {res0.get('x')},{res0.get('y')} · {dt_ms:.1f}ms]",
+                        "message": f"Işık hızı: {act_type} [{hit_method} → {res0.get('x')},{res0.get('y')} · {dt_ms:.1f}ms]",
                         "success": True,
                         "action": act_type,
-                        "method": "instant_voice_ocr",
+                        "method": hit_method,
                         "timings": {"total_ms": round(dt_ms, 2), "input_ms": round(float(res0.get("input_ms") or 0.0), 2)},
                     },
                 )
@@ -1867,8 +1903,30 @@ class GeminiLiveDesktopAgent:
                 _idx = None
 
             hit: dict[str, Any] | None = None
+            _prefer_taskbar = any(
+                k in f"{reason} {self._last_user_request}".lower()
+                for k in ("aşağıdan", "asagidan", "aşağıdaki", "asagidaki", "görev çubuğu", "gorev cubugu", "taskbar")
+            )
+            # Tier 0.0: Exact Win32 Native Map (#32770 dialogs, SysListView32 desktop icons, Taskbar — <1ms, 0px error!)
+            if not skip_local and not target_relation and not offset_x and not offset_y:
+                try:
+                    from win32_native_map import get_win32_native_map
+                    from screen_indexer import is_desktop_window
+
+                    _nat_hit = get_win32_native_map().resolve_native(
+                        target_text,
+                        bbox,
+                        prefer_taskbar=_prefer_taskbar,
+                        fg_is_desktop=is_desktop_window(fg_info_now),
+                        fg_hwnd=int(fg_info_now.get("hwnd") or 0),
+                    )
+                    if _nat_hit is not None:
+                        hit = _nat_hit
+                except Exception:
+                    hit = None
+
             # Tier 0a: Window-relative coordinate cache (<2ms, includes relative offset already!)
-            if not skip_local and _idx is not None and fg_info_now.get("hwnd") and not offset_x and not offset_y:
+            if hit is None and not skip_local and _idx is not None and fg_info_now.get("hwnd") and not offset_x and not offset_y:
                 try:
                     wc_hit = _idx.coord_cache.lookup(fg_info_now, target_text, cache_rel, bbox=bbox)
                     if wc_hit is not None:
@@ -1886,6 +1944,17 @@ class GeminiLiveDesktopAgent:
                         approx_y=safe_ay,
                         current_thumb=self._last_stream_thumb,
                     )
+                except Exception:
+                    hit = None
+
+            # Tier 0c: Learned BGR widget template cache (~1.8ms for icon-only buttons/apps!)
+            if hit is None and not skip_local and not target_relation and not offset_x and not offset_y:
+                try:
+                    from screen_pilot import match_icon_template
+
+                    _tmpl_hit = match_icon_template(target_text, bbox)
+                    if _tmpl_hit is not None:
+                        hit = _tmpl_hit
                 except Exception:
                     hit = None
 
@@ -2025,6 +2094,58 @@ class GeminiLiveDesktopAgent:
                 t_vision_ms = float(refine_detail.get("vision_ms") or 0.0)
                 refined = refine_detail.get("point")
                 if refined is not None:
+                    # Cross-validate Vision click against real Win32 desktop icons (~0.05ms):
+                    # blocks "LoL -> Counter-Strike 2" wrong-neighbor clicks completely!
+                    _vs_l_c, _vs_t_c = int(coordinate_screen.get("left") or 0), int(coordinate_screen.get("top") or 0)
+                    _vs_w_c, _vs_h_c = max(1, int(coordinate_screen.get("width") or 1)), max(1, int(coordinate_screen.get("height") or 1))
+                    _chk_px = _vs_l_c + int(round(float(refined[0]) * (_vs_w_c - 1)))
+                    _chk_py = _vs_t_c + int(round(float(refined[1]) * (_vs_h_c - 1)))
+                    _wrong_nb = None
+                    if not target_relation and (bool(fg_info_now.get("is_desktop")) or int(fg_info_now.get("hwnd") or 0) == 0):
+                        try:
+                            from win32_native_map import get_win32_native_map
+
+                            _wrong_nb = get_win32_native_map().check_wrong_desktop_neighbor(_chk_px, _chk_py, target_text)
+                        except Exception:
+                            _wrong_nb = None
+                    if _wrong_nb is not None and (vis_ax is not None or vis_ay is not None):
+                        # Retry Vision once with neutral hint (full screen, no poisoned Near coords!)
+                        try:
+                            _retry_v = await asyncio.to_thread(
+                                self.screen_pilot.refine_click_point_detailed,
+                                target_text,
+                                None,
+                                None,
+                                None,
+                                reason,
+                                True,
+                                None,
+                            )
+                            if _retry_v.get("point") is not None:
+                                _r_px = _vs_l_c + int(round(float(_retry_v["point"][0]) * (_vs_w_c - 1)))
+                                _r_py = _vs_t_c + int(round(float(_retry_v["point"][1]) * (_vs_h_c - 1)))
+                                _wrong_nb2 = get_win32_native_map().check_wrong_desktop_neighbor(_r_px, _r_py, target_text)
+                                if _wrong_nb2 is None:
+                                    refine_detail = _retry_v
+                                    refined = _retry_v["point"]
+                                    _wrong_nb = None
+                        except Exception:
+                            pass
+                    if _wrong_nb is not None:
+                        self._emit(
+                            "tool_action",
+                            {
+                                "message": f"Yanlış komşu engellendi: '{target_text}' yerine '{_wrong_nb['text']}'",
+                                "success": False,
+                                "action": action_type,
+                                "method": "wrong_neighbor_blocked",
+                            },
+                        )
+                        return {
+                            "success": False,
+                            "clicked": False,
+                            "error": f"'{target_text}' yerine komşu simge '{_wrong_nb['text']}' üzerine gidildiği için tıklama engellendi.",
+                        }
                     raw_action["x"], raw_action["y"] = refined
                     raw_action.pop("box_2d", None)
                     click_method = str(refine_detail.get("method") or "vision_box2d")
@@ -2133,7 +2254,7 @@ class GeminiLiveDesktopAgent:
             "total_ms": round(t_total_ms, 2),
         }
         if success and is_pointer_action and target_text and not used_win_cache and not offset_x and not offset_y:
-            if fg_info_now.get("hwnd") and not click_method.startswith(("raw_live", "live_direct")):
+            if fg_info_now.get("hwnd") and not click_method.startswith(("raw_live", "live_direct", "win32_")):
                 try:
                     from screen_indexer import get_screen_indexer
 
@@ -2146,6 +2267,14 @@ class GeminiLiveDesktopAgent:
                         bounds=saved_bounds_for_cache,
                         bbox=bbox,
                     )
+                except Exception:
+                    pass
+            # Learn icon template whenever Vision succeeded on a non-desktop target -> future clicks hit ~1.8ms!
+            if click_method.startswith("vision_") and saved_bounds_for_cache and not bool(fg_info_now.get("is_desktop")):
+                try:
+                    from screen_pilot import record_icon_template
+
+                    record_icon_template(target_text, saved_bounds_for_cache)
                 except Exception:
                     pass
         if not success and skydive_overlay is not None and not skydive_overlay.is_takeover_active():

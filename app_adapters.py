@@ -240,7 +240,9 @@ def _activate_window_by_title_hints(hints: list[str], timeout: float = 2.5) -> b
                     title = str(win32gui.GetWindowText(hwnd) or "").strip()
                     if not title:
                         return True
-                    _, pid = win32gui.GetWindowThreadProcessId(hwnd)
+                    import win32process
+
+                    _, pid = win32process.GetWindowThreadProcessId(hwnd)
                     if pid == cur_pid:
                         return True
                     tl = title.lower()

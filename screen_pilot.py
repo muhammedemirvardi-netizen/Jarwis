@@ -36,23 +36,239 @@ _VISION_SESSION: Any = None
 _VISION_TLS_WARMED_AT = 0.0
 _VISION_MODEL_COOLDOWN: dict[str, float] = {}
 _VISION_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_DXCAM_LOCK = threading.Lock()
+_DXCAM_INST: Any = None
+_DXCAM_FAILED = False
+_TEMPLATE_CACHE_LOCK = threading.Lock()
+_TEMPLATE_CACHE_PATH = Path(__file__).resolve().parent / "data" / "icon_templates.npz"
+_ICON_TEMPLATES: dict[str, Any] = {}
+_ICON_TEMPLATES_LOADED = False
+
+
+class _Httpx2SessionAdapter:
+    """Thin requests-compatible adapter over httpx2 HTTP/2 multiplexed persistent client."""
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
+    def post(self, url: str, headers: dict[str, str] | None = None, json: Any = None, timeout: Any = None) -> Any:
+        t_val = timeout[1] if isinstance(timeout, (tuple, list)) and len(timeout) >= 2 else (timeout or 4.0)
+        return self._client.post(url, headers=headers, json=json, timeout=float(t_val))
+
+    def get(self, url: str, headers: dict[str, str] | None = None, timeout: Any = None) -> Any:
+        t_val = timeout[1] if isinstance(timeout, (tuple, list)) and len(timeout) >= 2 else (timeout or 6.0)
+        return self._client.get(url, headers=headers, timeout=float(t_val))
 
 
 def _get_vision_session() -> Any:
-    """Thread-safe persistent HTTP/1.1 keep-alive Session for Gemini Vision REST calls."""
+    """Thread-safe persistent HTTP/2 (httpx2+h2) keep-alive client with requests HTTP/1.1 fallback."""
     global _VISION_SESSION
     with _VISION_LOCK:
-        if _VISION_SESSION is None and requests is not None:
-            s = requests.Session()
+        if _VISION_SESSION is None:
             try:
-                from requests.adapters import HTTPAdapter
+                import httpx2
 
-                adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8, max_retries=0)
-                s.mount("https://", adapter)
+                hc = httpx2.Client(
+                    http2=True,
+                    timeout=4.0,
+                    limits=httpx2.Limits(max_connections=8, max_keepalive_connections=6),
+                )
+                _VISION_SESSION = _Httpx2SessionAdapter(hc)
             except Exception:
-                pass
-            _VISION_SESSION = s
+                if requests is not None:
+                    s = requests.Session()
+                    try:
+                        from requests.adapters import HTTPAdapter
+
+                        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=8, max_retries=0)
+                        s.mount("https://", adapter)
+                    except Exception:
+                        pass
+                    _VISION_SESSION = s
         return _VISION_SESSION
+
+
+def _dxcam_grab_bgr(left: int, top: int, width: int, height: int) -> Any:
+    """Ultra-fast DXGI Desktop Duplication grab (~1.14ms vs 11.2ms BitBlt); None means unchanged/fallback."""
+    global _DXCAM_INST, _DXCAM_FAILED
+    if not IS_WINDOWS or _DXCAM_FAILED or left != 0 or top != 0:
+        return None
+    if not _DXCAM_LOCK.acquire(blocking=False):
+        return None
+    try:
+        if _DXCAM_INST is None:
+            try:
+                import dxcam
+
+                _DXCAM_INST = dxcam.create(output_color="BGR")
+            except Exception:
+                _DXCAM_FAILED = True
+                return None
+        frame = _DXCAM_INST.grab()
+        if frame is not None and frame.shape[0] == height and frame.shape[1] == width:
+            return frame
+        return None
+    except Exception:
+        return None
+    finally:
+        _DXCAM_LOCK.release()
+
+
+def _snap_box_to_widget_center(
+    px1: float,
+    py1: float,
+    px2: float,
+    py2: float,
+    vs_l: int,
+    vs_t: int,
+    vs_r: int,
+    vs_b: int,
+) -> tuple[float, float] | None:
+    """Snap a Vision box center to the nearest crisp UI widget/icon contour inside ±20px (~0.35ms)."""
+    try:
+        import cv2
+
+        bw, bh = px2 - px1, py2 - py1
+        if bw < 14 or bh < 12 or bw > 220 or bh > 120:
+            return None
+        pad = 16
+        rx1 = max(vs_l, int(round(px1)) - pad)
+        ry1 = max(vs_t, int(round(py1)) - pad)
+        rx2 = min(vs_r, int(round(px2)) + pad)
+        ry2 = min(vs_b, int(round(py2)) + pad)
+        patch = get_cached_bgr_slice(rx1, ry1, rx2, ry2, max_age_sec=0.35)
+        if patch is None or patch.size == 0:
+            return None
+        gray = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY)
+        edges = cv2.Canny(gray, 55, 145)
+        cnts, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not cnts:
+            return None
+        target_cx = ((px1 + px2) * 0.5) - rx1
+        target_cy = ((py1 + py2) * 0.5) - ry1
+        best_score = 999999.0
+        best_pt: tuple[float, float] | None = None
+        for c in cnts:
+            x, y, w, h = cv2.boundingRect(c)
+            if w < 18 or h < 14 or w > (bw + 24) or h > (bh + 24):
+                continue
+            if w < bw * 0.45 or h < bh * 0.40:
+                continue
+            cx, cy = x + w * 0.5, y + h * 0.5
+            dist = ((cx - target_cx) ** 2 + (cy - target_cy) ** 2) ** 0.5
+            if dist <= 18.0 and dist < best_score:
+                best_score = dist
+                best_pt = (rx1 + cx, ry1 + cy)
+        return best_pt
+    except Exception:
+        return None
+
+
+def _load_icon_templates() -> None:
+    global _ICON_TEMPLATES_LOADED
+    if _ICON_TEMPLATES_LOADED:
+        return
+    _ICON_TEMPLATES_LOADED = True
+    try:
+        if _TEMPLATE_CACHE_PATH.exists():
+            import numpy as np
+
+            data = np.load(str(_TEMPLATE_CACHE_PATH), allow_pickle=False)
+            for k in data.files:
+                _ICON_TEMPLATES[k] = data[k]
+    except Exception:
+        pass
+
+
+def record_icon_template(target_key: str, bounds: list[int] | tuple[int, int, int, int]) -> None:
+    """Save a compact BGR template of a Vision-found non-desktop widget for future ~2ms local hits."""
+    key = re.sub(r"[^a-z0-9]+", "", (target_key or "").lower())[:40]
+    if not key or len(key) < 3 or not isinstance(bounds, (list, tuple)) or len(bounds) != 4:
+        return
+    try:
+        import cv2
+        import numpy as np
+
+        x1, y1, x2, y2 = (int(v) for v in bounds)
+        w, h = x2 - x1, y2 - y1
+        if w < 16 or h < 14 or w > 180 or h > 110:
+            return
+        patch = get_cached_bgr_slice(x1, y1, x2, y2, max_age_sec=0.5)
+        if patch is None or patch.shape[0] < 14 or patch.shape[1] < 16:
+            return
+        if float(np.std(patch)) < 12.0:
+            return
+        # Store exact native resolution (avoid aspect-distorted resize which breaks cv2.matchTemplate!)
+        tmpl = patch.copy()
+        with _TEMPLATE_CACHE_LOCK:
+            _load_icon_templates()
+            if len(_ICON_TEMPLATES) >= 60 and key not in _ICON_TEMPLATES:
+                _ICON_TEMPLATES.pop(next(iter(_ICON_TEMPLATES)), None)
+            _ICON_TEMPLATES[key] = tmpl
+            _TEMPLATE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(str(_TEMPLATE_CACHE_PATH), **_ICON_TEMPLATES)
+    except Exception:
+        pass
+
+
+def match_icon_template(target_key: str, bbox: tuple[int, int, int, int], threshold: float = 0.90) -> dict[str, Any] | None:
+    """Match a previously learned widget template on the current screen (~1.5-3.5 ms)."""
+    key = re.sub(r"[^a-z0-9]+", "", (target_key or "").lower())[:40]
+    if not key or len(key) < 3:
+        return None
+    with _TEMPLATE_CACHE_LOCK:
+        _load_icon_templates()
+        tmpl = _ICON_TEMPLATES.get(key)
+    if tmpl is None:
+        return None
+    try:
+        import cv2
+
+        vs_l, vs_t, vs_r, vs_b = bbox
+        frame = get_cached_bgr_slice(vs_l, vs_t, vs_r, vs_b, max_age_sec=0.25)
+        if frame is None:
+            frame = _gdi_grab_bgr(vs_l, vs_t, vs_r - vs_l, vs_b - vs_t)
+        if frame is None:
+            return None
+        th, tw = tmpl.shape[:2]
+        if frame.shape[0] < th or frame.shape[1] < tw:
+            return None
+        # Half-res scan for speed (~1.8ms on 1080p!)
+        fs = frame[::2, ::2]
+        ts = tmpl[::2, ::2]
+        if ts.shape[0] < 6 or ts.shape[1] < 6 or fs.shape[0] < ts.shape[0] or fs.shape[1] < ts.shape[1]:
+            return None
+        res = cv2.matchTemplate(fs, ts, cv2.TM_CCOEFF_NORMED)
+        _, max_val, _, max_loc = cv2.minMaxLoc(res)
+        if float(max_val) < threshold:
+            return None
+        px1 = vs_l + max_loc[0] * 2
+        py1 = vs_t + max_loc[1] * 2
+        px2 = px1 + tw
+        py2 = py1 + th
+        # Exact full-res verification around candidate (~0.1ms)
+        crop = frame[max(0, max_loc[1] * 2 - 4):min(frame.shape[0], py2 - vs_t + 4), max(0, max_loc[0] * 2 - 4):min(frame.shape[1], px2 - vs_l + 4)]
+        if crop.shape[0] >= th and crop.shape[1] >= tw:
+            r2 = cv2.matchTemplate(crop, tmpl, cv2.TM_CCOEFF_NORMED)
+            _, v2, _, l2 = cv2.minMaxLoc(r2)
+            if float(v2) < threshold:
+                return None
+            px1 = vs_l + max(0, max_loc[0] * 2 - 4) + l2[0]
+            py1 = vs_t + max(0, max_loc[1] * 2 - 4) + l2[1]
+            px2 = px1 + tw
+            py2 = py1 + th
+            max_val = v2
+        vs_w = max(1.0, float(vs_r - vs_l))
+        vs_h = max(1.0, float(vs_b - vs_t))
+        return {
+            "point": (((px1 + px2) * 0.5 - vs_l) / vs_w, ((py1 + py2) * 0.5 - vs_t) / vs_h),
+            "bounds": [int(px1), int(py1), int(px2), int(py2)],
+            "text": target_key,
+            "method": "template_match",
+            "score": round(float(max_val), 3),
+        }
+    except Exception:
+        return None
 
 
 def _parse_retry_delay_sec(text: str, default: float = 35.0) -> float:
@@ -452,7 +668,9 @@ class ScreenPilot:
             try:
                 import cv2
 
-                bgr_full = _gdi_grab_bgr(vs_l, vs_t, original_width, original_height)
+                bgr_full = _dxcam_grab_bgr(vs_l, vs_t, original_width, original_height)
+                if bgr_full is None:
+                    bgr_full = _gdi_grab_bgr(vs_l, vs_t, original_width, original_height)
                 if bgr_full is not None:
                     with _LAST_BGR_LOCK:
                         globals()["_LAST_BGR_CACHE"] = (time.monotonic(), bbox, bgr_full)
@@ -729,6 +947,98 @@ class ScreenPilot:
                 ("gemini-3.5-flash-lite", {"mediaResolution": "MEDIA_RESOLUTION_LOW"}, 3.8),
             ]
 
+            def _call_single_model(
+                sess: Any,
+                headers: dict[str, str],
+                b64_img: str,
+                local_prompt: str,
+                crop_box: tuple[int, int, int, int],
+                use_crop_flag: bool,
+                model_name: str,
+                extra_cfg: dict[str, Any],
+                model_timeout: float,
+                media_res_override: str | None,
+                local_ax: float | None,
+                local_ay: float | None,
+            ) -> tuple[dict[str, Any] | None, str, float]:
+                eff_extra = dict(extra_cfg)
+                if media_res_override:
+                    eff_extra["mediaResolution"] = media_res_override
+                gen_cfg: dict[str, Any] = {"temperature": 0.0, "maxOutputTokens": 24, **eff_extra}
+                payload = {
+                    "contents": [{
+                        "parts": [
+                            {"inlineData": {"mimeType": "image/jpeg", "data": b64_img}},
+                            {"text": local_prompt},
+                        ]
+                    }],
+                    "generationConfig": gen_cfg,
+                }
+                url = f"{_VISION_API_BASE}/models/{model_name}:generateContent"
+                t_v = time.perf_counter()
+                try:
+                    resp = sess.post(url, headers=headers, json=payload, timeout=(1.5, model_timeout))
+                    dt_v = (time.perf_counter() - t_v) * 1000.0
+                    if resp.status_code in (429, 503, 504):
+                        delay = _parse_retry_delay_sec(resp.text, 35.0 if resp.status_code == 429 else 12.0)
+                        _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + delay
+                        return None, f"{model_name}:HTTP_{resp.status_code}", dt_v
+                    if resp.status_code == 404:
+                        _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + 300.0
+                        return None, f"{model_name}:HTTP_404", dt_v
+                    if resp.status_code != 200:
+                        return None, f"{model_name}:HTTP_{resp.status_code}:{resp.text[:120]}", dt_v
+                    data = resp.json()
+                    parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])
+                    raw_txt = "".join(str(p.get("text") or "") for p in parts)
+                    boxes, not_found = _parse_box2d_candidates(raw_txt)
+                    if not_found:
+                        return {
+                            "point": None,
+                            "method": "vision_not_found",
+                            "model": model_name,
+                            "cropped": use_crop_flag,
+                            "uia_error": uia_err,
+                            "capture_ms": round(capture_ms, 1),
+                            "vision_ms": round(dt_v, 1),
+                        }, "", dt_v
+                    picked = _pick_best_box(boxes, local_ax if use_crop_flag else safe_ax, local_ay if use_crop_flag else safe_ay)
+                    if picked is not None:
+                        by1, bx1, by2, bx2 = picked
+                        cx_l, cy_t, cx_r, cy_b = crop_box
+                        cw_i = max(1.0, float(cx_r - cx_l))
+                        ch_i = max(1.0, float(cy_b - cy_t))
+                        px1 = cx_l + (bx1 / 1000.0) * cw_i
+                        py1 = cy_t + (by1 / 1000.0) * ch_i
+                        px2 = cx_l + (bx2 / 1000.0) * cw_i
+                        py2 = cy_t + (by2 / 1000.0) * ch_i
+                        # OpenCV box-to-widget edge snap (~0.35ms) eliminates 8-18px Vision drift!
+                        snapped = _snap_box_to_widget_center(px1, py1, px2, py2, vs_l, vs_t, vs_r, vs_b)
+                        mid_px = snapped[0] if snapped is not None else (px1 + px2) * 0.5
+                        mid_py = snapped[1] if snapped is not None else (py1 + py2) * 0.5
+                        mid_x = max(0.0, min(1.0, (mid_px - vs_l) / float(vs_w)))
+                        mid_y = max(0.0, min(1.0, (mid_py - vs_t) / float(vs_h)))
+                        return {
+                            "point": (mid_x, mid_y),
+                            "method": "vision_crop_box2d" if use_crop_flag else "vision_box2d",
+                            "box_2d": picked,
+                            "bounds": [int(round(px1)), int(round(py1)), int(round(px2)), int(round(py2))],
+                            "label": needle[:120],
+                            "model": model_name,
+                            "cropped": use_crop_flag,
+                            "snapped": snapped is not None,
+                            "uia_error": uia_err,
+                            "capture_ms": round(capture_ms, 1),
+                            "vision_ms": round(dt_v, 1),
+                        }, "", dt_v
+                    return None, f"{model_name}:invalid_box:{raw_txt[:100]}", dt_v
+                except Exception as model_exc:
+                    dt_v = (time.perf_counter() - t_v) * 1000.0
+                    emsg = str(model_exc)[:180]
+                    if any(k in emsg for k in ("429", "503", "504", "404", "timed out", "Timeout")):
+                        _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + 18.0
+                    return None, f"{model_name}:{emsg}", dt_v
+
             def _call_rest(
                 img_b: bytes,
                 crop_box: tuple[int, int, int, int],
@@ -759,67 +1069,88 @@ class ScreenPilot:
                 ordered = [m for m in grounding_models if now_m >= _VISION_MODEL_COOLDOWN.get(m[0], 0.0)]
                 if not ordered:
                     ordered = list(grounding_models)
+
+                # Hedged Dual-Vision Race on HTTP/2: start primary model at t=0ms;
+                # if still pending after 420ms, launch backup model in parallel — first valid reply wins!
+                if sess is not None and len(ordered) >= 2 and media_res_override is None:
+                    done_ev = threading.Event()
+                    t1_fail_ev = threading.Event()
+                    out_lock = threading.Lock()
+                    winner: list[dict[str, Any]] = []
+                    errors: list[str] = []
+                    t_race0 = time.perf_counter()
+
+                    def _run_hedge(m_tuple: tuple[str, dict[str, Any], float], is_primary: bool = False) -> None:
+                        res_m, err_m, dt_m = _call_single_model(
+                            sess, headers, b64_img, local_prompt, crop_box, use_crop_flag,
+                            m_tuple[0], m_tuple[1], m_tuple[2], media_res_override, local_ax, local_ay,
+                        )
+                        with out_lock:
+                            if res_m is not None and not winner:
+                                winner.append(res_m)
+                                done_ev.set()
+                            elif err_m:
+                                errors.append(err_m)
+                                if is_primary:
+                                    t1_fail_ev.set()
+
+                    t1 = threading.Thread(target=_run_hedge, args=(ordered[0], True), name="jarwis-vis-h1", daemon=True)
+                    t1.start()
+                    wait_end = time.monotonic() + 0.42
+                    while not done_ev.is_set() and not t1_fail_ev.is_set() and time.monotonic() < wait_end:
+                        done_ev.wait(timeout=0.025)
+                    if not done_ev.is_set():
+                        t2 = threading.Thread(target=_run_hedge, args=(ordered[1], False), name="jarwis-vis-h2", daemon=True)
+                        t2.start()
+                        deadline = time.monotonic() + 2.6
+                        while not done_ev.is_set() and time.monotonic() < deadline and (t1.is_alive() or t2.is_alive()):
+                            done_ev.wait(timeout=0.025)
+                    if winner:
+                        win = winner[0]
+                        wall_v = (time.perf_counter() - t_race0) * 1000.0
+                        vision_ms += wall_v
+                        win["vision_ms"] = round(wall_v, 1)
+                        return win
+                    last_err = "; ".join(errors[:2])
+                    ordered = ordered[2:]
+
                 for model_name, extra_cfg, model_timeout in ordered:
-                    eff_extra = dict(extra_cfg)
-                    if media_res_override:
-                        eff_extra["mediaResolution"] = media_res_override
-                    gen_cfg: dict[str, Any] = {"temperature": 0.0, "maxOutputTokens": 28, **eff_extra}
-                    payload = {
-                        "contents": [{
-                            "parts": [
-                                {"inlineData": {"mimeType": "image/jpeg", "data": b64_img}},
-                                {"text": local_prompt},
-                            ]
-                        }],
-                        "generationConfig": gen_cfg,
-                    }
-                    url = f"{_VISION_API_BASE}/models/{model_name}:generateContent"
                     t_v = time.perf_counter()
+                    if sess is not None:
+                        res_m, err_m, dt_m = _call_single_model(
+                            sess, headers, b64_img, local_prompt, crop_box, use_crop_flag,
+                            model_name, extra_cfg, model_timeout, media_res_override, local_ax, local_ay,
+                        )
+                        vision_ms += dt_m
+                        if res_m is not None:
+                            return res_m
+                        last_err = err_m
+                        continue
                     try:
-                        if sess is not None:
-                            resp = sess.post(url, headers=headers, json=payload, timeout=(1.5, model_timeout))
-                            vision_ms += (time.perf_counter() - t_v) * 1000.0
-                            if resp.status_code in (429, 503, 504):
-                                delay = _parse_retry_delay_sec(resp.text, 35.0 if resp.status_code == 429 else 12.0)
-                                _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + delay
-                                last_err = f"{model_name}:HTTP_{resp.status_code}"
-                                continue
-                            if resp.status_code == 404:
-                                _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + 300.0
-                                last_err = f"{model_name}:HTTP_404"
-                                continue
-                            if resp.status_code != 200:
-                                last_err = f"{model_name}:HTTP_{resp.status_code}:{resp.text[:120]}"
-                                continue
-                            data = resp.json()
-                            parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])
-                            raw_txt = "".join(str(p.get("text") or "") for p in parts)
-                        else:
-                            from google import genai
-                            from google.genai import types
+                        from google import genai
+                        from google.genai import types
 
-                            client = _GENAI_CLIENTS.get(api_key)
-                            if client is None:
-                                client = genai.Client(api_key=api_key, http_options={"timeout": 10000})
-                                _GENAI_CLIENTS[api_key] = client
-                            sdk_cfg: dict[str, Any] = {"temperature": 0.0, "max_output_tokens": 28}
-                            if "thinkingConfig" in extra_cfg and hasattr(types, "ThinkingConfig"):
-                                sdk_cfg["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-                            if hasattr(types, "MediaResolution"):
-                                res_enum = (
-                                    types.MediaResolution.MEDIA_RESOLUTION_MEDIUM
-                                    if media_res_override == "MEDIA_RESOLUTION_MEDIUM"
-                                    else types.MediaResolution.MEDIA_RESOLUTION_LOW
-                                )
-                                sdk_cfg["media_resolution"] = res_enum
-                            r_sdk = client.models.generate_content(
-                                model=model_name,
-                                contents=[types.Part.from_bytes(data=img_b, mime_type="image/jpeg"), local_prompt],
-                                config=types.GenerateContentConfig(**sdk_cfg),
+                        client = _GENAI_CLIENTS.get(api_key)
+                        if client is None:
+                            client = genai.Client(api_key=api_key, http_options={"timeout": 10000})
+                            _GENAI_CLIENTS[api_key] = client
+                        sdk_cfg: dict[str, Any] = {"temperature": 0.0, "max_output_tokens": 24}
+                        if "thinkingConfig" in extra_cfg and hasattr(types, "ThinkingConfig"):
+                            sdk_cfg["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+                        if hasattr(types, "MediaResolution"):
+                            res_enum = (
+                                types.MediaResolution.MEDIA_RESOLUTION_MEDIUM
+                                if media_res_override == "MEDIA_RESOLUTION_MEDIUM"
+                                else types.MediaResolution.MEDIA_RESOLUTION_LOW
                             )
-                            vision_ms += (time.perf_counter() - t_v) * 1000.0
-                            raw_txt = str(r_sdk.text or "")
-
+                            sdk_cfg["media_resolution"] = res_enum
+                        r_sdk = client.models.generate_content(
+                            model=model_name,
+                            contents=[types.Part.from_bytes(data=img_b, mime_type="image/jpeg"), local_prompt],
+                            config=types.GenerateContentConfig(**sdk_cfg),
+                        )
+                        vision_ms += (time.perf_counter() - t_v) * 1000.0
+                        raw_txt = str(r_sdk.text or "")
                         boxes, not_found = _parse_box2d_candidates(raw_txt)
                         if not_found:
                             return {
@@ -861,8 +1192,6 @@ class ScreenPilot:
                         emsg = str(model_exc)[:180]
                         if any(k in emsg for k in ("429", "503", "504", "404", "timed out", "Timeout")):
                             _VISION_MODEL_COOLDOWN[model_name] = time.monotonic() + 18.0
-                            last_err = f"{model_name}:{emsg}"
-                            continue
                         last_err = f"{model_name}:{emsg}"
                         continue
                 return {
@@ -1808,7 +2137,13 @@ def find_ui_element_point(
             title_cf = title.casefold()
             if "jarwis omega" in title_cf or title_cf in {"jarwis", "jarwis v1.0", "jarwis v1.1", "jarwis v1.2"}:
                 return
-            _, win_pid = win32gui.GetWindowThreadProcessId(hwnd) if hasattr(win32gui, "GetWindowThreadProcessId") else (0, 0)
+            _, win_pid = (0, 0)
+            try:
+                import win32process
+
+                _, win_pid = win32process.GetWindowThreadProcessId(hwnd)
+            except Exception:
+                pass
             if win_pid == current_pid:
                 return
             rect = win32gui.GetWindowRect(hwnd)
@@ -2260,14 +2595,24 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                 try:
                     from skydive_overlay import animate_cursor_to, mark_agent_cursor, show_click_ripple
 
-                    animate_cursor_to(x, y, duration_ms=75, color=accent)
                     mark_agent_cursor(x, y)
                 except Exception:
                     animate_cursor_to = None  # type: ignore[assignment]
-                    mark_agent_cursor = None  # type: ignore[assignment]
                     show_click_ripple = None  # type: ignore[assignment]
+                # Dispatch real SendInput click FIRST (~0.1ms) before queuing visual animations!
                 t_inp = time.perf_counter()
+                mods = action.get("modifiers") if isinstance(action.get("modifiers"), list) else []
+                atomic_click(
+                    x,
+                    y,
+                    button="right" if kind == "right_click" else "left",
+                    double=(kind == "double_click"),
+                    modifiers=mods,
+                )
+                input_ms = round((time.perf_counter() - t_inp) * 1000.0, 2)
                 try:
+                    if animate_cursor_to is not None:
+                        animate_cursor_to(x, y, duration_ms=65, color=accent)
                     if show_click_ripple is not None:
                         show_click_ripple(
                             x,
@@ -2278,15 +2623,6 @@ def execute_pc_actions(actions: list[dict[str, Any]], screen: dict[str, Any]) ->
                         )
                 except Exception:
                     pass
-                mods = action.get("modifiers") if isinstance(action.get("modifiers"), list) else []
-                atomic_click(
-                    x,
-                    y,
-                    button="right" if kind == "right_click" else "left",
-                    double=(kind == "double_click"),
-                    modifiers=mods,
-                )
-                input_ms = round((time.perf_counter() - t_inp) * 1000.0, 2)
                 results.append({"success": True, "type": kind, "x": x, "y": y, "modifiers": mods, "input_ms": input_ms})
             elif kind == "type":
                 text_val = str(action.get("text") or "")
