@@ -875,14 +875,19 @@ class ScreenPilot:
                 }
 
             res = _call_rest(full_img_bytes, eff_crop, is_cropped)
-            # Detect false 'vision_not_found' OR suspiciously giant box (>35% width & >22% height on short label)
-            # and retry once at higher resolution (1024q76 MEDIUM) so visible small icons/buttons are never rejected!
+            # Detect false 'vision_not_found' OR giant box OR wide multi-button box (e.g. "Evet  Hayır" merged!)
+            # and retry once at higher resolution (1024q76 MEDIUM) so small buttons/icons hit dead center.
             def _is_giant_box(r_obj: dict[str, Any]) -> bool:
                 b = r_obj.get("box_2d")
                 if not isinstance(b, (list, tuple)) or len(b) != 4 or len(needle) > 28:
                     return False
                 bh, bw = abs(float(b[2]) - float(b[0])), abs(float(b[3]) - float(b[1]))
-                return bw >= 250.0 and bh >= 220.0
+                if bw >= 250.0 and bh >= 220.0:
+                    return True
+                # Short dialog button labels like "Evet", "OK", "Hayır", "Tamam" are never >95/1000 wide on full screen
+                if not r_obj.get("cropped") and len(needle) <= 8 and bw >= 95.0 and bh <= 90.0:
+                    return True
+                return False
 
             if image_bytes is None and (res.get("method") == "vision_not_found" or _is_giant_box(res)):
                 t_c2 = time.perf_counter()

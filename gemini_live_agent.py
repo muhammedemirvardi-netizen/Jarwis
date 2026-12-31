@@ -145,6 +145,7 @@ Bu isteklerde web, shell ve uygulama araçlarını çağırma; kullanıcıya Ste
 KONUŞMAMA KURALI (EN YÜKSEK ÖNCELİK):
 - Bir eylem istendiğinde hiç konuşmadan doğrudan aracı çağır.
 - Araç sonucu success=true döndüğünde veya çok adımlı bir görev bittiğinde sessizce dur; hiçbir onay, durum, bekleme cümlesi veya kapanış sorusu üretme.
+- TEK TIKLAMA KURALI: Kullanıcı bir simgeye veya butona ("Evet", "Tamam", "Discord", "Anti-Gravity", "Steam", "Denetim Masası" vb.) tıklamanı istediğinde YALNIZCA BİR KEZ tıkla ve success=true / clicked=true dönünce DUR! Asla aynı öğeye veya etrafına 2., 3., 4. kez tıklama; "emin olmak için kontrol edeyim" diye tekrar tıklama!
 - ASLA "I won't speak", "I will wait for your next command", "Standing by", "Emrinizi bekliyorum" veya "Sessizce bekliyorum" gibi bir sessizlik açıklaması seslendirme (ne Türkçe ne İngilizce)!
 - Çok adımlı bir görev devam ediyorsa konuşmadan hemen sıradaki aracı çağır.
 - Yalnızca şu durumlarda tek ve çok kısa Türkçe cümle söyle: (1) kullanıcı açıkça soru sorduğunda, (2) hata/bulunamama olduğunda, (3) onay veya eksik bilgi gerektiğinde, (4) kullanıcı kontrolü devraldığında ("Kontrol sende.").
@@ -164,7 +165,7 @@ NOKTA ATIŞI TIKLAMA KURALI:
 - FORM / GİRİŞ KUTUSU: "IPv4 Address", "Subnet Mask", "Default Gateway", "DNS Server", "Username", "Password" etiketlerinde mutlaka target_relation="right_input" ver.
 - GÖRELİ KONUM: "altına" -> target_relation="below", "üstüne" -> "above", "sağına" -> "right", "soluna" -> "left" (gerekirse offset_x/offset_y).
 - CTRL+CLICK / SHIFT+CLICK: Packet Tracer çoklu cihaz/seçimde mutlaka modifiers=["ctrl"] (veya ["shift"]) gönder!
-- Bir tıklama/indirme/yazma ekranda gerçekten görünmeden asla başarı varsayma; taze ekran karesinde görünmüyorsa hemen düzeltici adımı at.
+- Bir tıklama success=true ve clicked=true döndüğünde o tıklamayı tamamlanmış say ve tekrar aynı yere tıklama. Yalnızca açık bir pencere/indirme/yazma adımı gerçekten başarısız olduysa (success=false) düzeltici adım at.
 - JARWIS penceresine tıklama. Satın alma, ödeme, abonelik, parola/2FA, dosya silme/biçimlendirme veya mesaj göndermede onaysız ilerleme. Ekranda parola/gizli anahtar okuma veya yazma.
 - Kullanıcı fareyi hareket ettirip veya ESC basıp kontrolü devralırsa (paused=true) hemen dur ve yalnızca "Kontrol sende." de.
 - Duyduğun ifade anlaşılmaz veya eksikse işlem yapma; kısaca "Tekrar söyler misin?" de.
@@ -218,6 +219,8 @@ class GeminiLiveDesktopAgent:
         self._last_tool_call_at = 0.0
         self._instant_click_dedup: tuple[str, str, float] = ("", "", 0.0)
         self._instant_transcript_fired = ""
+        self._recent_clicks_for_utterance: dict[tuple[str, str], float] = {}
+        self._last_click_guard_utt = ""
         self._last_stream_thumb: Any = None
         self._last_frame_sent_at = 0.0
         self._pre_action_thumb: Any = None
@@ -327,6 +330,8 @@ class GeminiLiveDesktopAgent:
         self._last_tool_call_at = 0.0
         self._instant_click_dedup: tuple[str, str, float] = ("", "", 0.0)
         self._instant_transcript_fired = ""
+        self._recent_clicks_for_utterance: dict[tuple[str, str], float] = {}
+        self._last_click_guard_utt = ""
         self._verification_pending = False
         self._verification_turn_active = False
         self._last_user_request = ""
@@ -1139,6 +1144,11 @@ class GeminiLiveDesktopAgent:
                             self._last_user_request = user_transcript[:2000]
                             self._last_user_request_is_echo = False
                             self._steps_for_task = 0
+                            # New user utterance resets per-command repeat-click guard so deliberate repeats work.
+                            _utt_key = user_transcript.strip().casefold()
+                            if _utt_key != self._last_click_guard_utt:
+                                self._recent_clicks_for_utterance.clear()
+                                self._last_click_guard_utt = _utt_key
                             if self._wake_gate is not None:
                                 prev_sleeping = self._wake_gate.is_sleeping
                                 utt_kind = self._wake_gate.confirm_transcript(user_transcript)
@@ -1421,11 +1431,16 @@ class GeminiLiveDesktopAgent:
                     _idx = get_screen_indexer()
                     # Trigger immediate re-index so next click uses fresh RAM element map
                     _idx.trigger_reindex()
+                    _last_target_low = str(getattr(self, "_last_clicked_target_norm", "") or "")
+                    _is_dialog_btn = any(w in _last_target_low for w in ("evet", "hayir", "tamam", "bosalt", "sil", "uygula", "kapat", "iptal", "devam", "yes", "ok", "apply", "confirm"))
                     if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"}:
-                        await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, 0.11, 1.2)
+                        await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, 0.14, 1.2)
+                    elif _is_dialog_btn:
+                        # Let confirmation dialogs (e.g. Empty Recycle Bin "Evet") finish closing before snapping!
+                        await asyncio.to_thread(_idx.wait_for_screen_change, self._pre_action_thumb, 0.14, 1.2)
                     else:
-                        # Instant single-click path: tiny 10ms OS settle instead of 35ms polling BitBlt loop
-                        await asyncio.sleep(0.010)
+                        # Short 35ms OS settle avoids sending a stale pre-highlight frame back to gemini-4-live
+                        await asyncio.sleep(0.035)
                 except Exception:
                     if last_visual_name in {"open_application", "open_url", "browser_search", "steam_install"}:
                         await asyncio.sleep(0.03)
@@ -1492,7 +1507,18 @@ class GeminiLiveDesktopAgent:
             ok = bool(res0.get("success")) and not res0.get("error")
             if ok:
                 t_norm = str(hit.get("target_norm") or "")
-                self._instant_click_dedup = (t_norm, act_type, time.monotonic())
+                now_c = time.monotonic()
+                self._instant_click_dedup = (t_norm, act_type, now_c)
+                try:
+                    from screen_indexer import _compact_alnum
+
+                    _rk = (_compact_alnum(t_norm), act_type)
+                    if _rk[0]:
+                        self._recent_clicks_for_utterance[_rk] = now_c
+                        self._last_click_guard_utt = transcript.strip().casefold()
+                        self._last_clicked_target_norm = t_norm
+                except Exception:
+                    pass
                 _idx.trigger_reindex()
                 dt_ms = (time.perf_counter() - t0) * 1000.0
                 self._emit(
@@ -1679,10 +1705,12 @@ class GeminiLiveDesktopAgent:
         except (TypeError, ValueError):
             offset_y = 0.0
         is_pointer_action = action_type in {"click", "double_click", "right_click"}
-        # Deduplicate cloud screen_action arriving ~440ms after Turbo v7 Instant Voice Reflex already clicked!
-        if is_pointer_action and not _in_sequence:
+        # Deduplicate cloud screen_action arriving after Turbo v7 Instant Voice Reflex OR repeat-clicking
+        # the exact same icon/button ("Evet" 6x, "Anti-Gravity" 3x, "Discord" 2x!) during one command.
+        if is_pointer_action and not _in_sequence and not raw_action.get("modifiers"):
+            now_d = time.monotonic()
             ded_norm, ded_act, ded_ts = self._instant_click_dedup
-            if ded_norm and (time.monotonic() - ded_ts) <= 2.5 and action_type == ded_act:
+            if ded_norm and (now_d - ded_ts) <= 3.5 and action_type == ded_act:
                 try:
                     from screen_indexer import expand_target_aliases, _compact_alnum
 
@@ -1690,13 +1718,33 @@ class GeminiLiveDesktopAgent:
                     _als = expand_target_aliases(_t_chk) if _t_chk else []
                     _ded_cmp = _compact_alnum(ded_norm)
                     if (not _t_chk) or any(_compact_alnum(a) == _ded_cmp for a in _als):
-                        self._instant_click_dedup = ("", "", 0.0)
                         return {
                             "success": True,
+                            "clicked": True,
                             "already_executed": True,
                             "grounding_method": "instant_voice_ocr_dedup",
                             "timings": {"total_ms": 0.01},
                         }
+                except Exception:
+                    pass
+            if target_text and not target_relation:
+                try:
+                    from screen_indexer import expand_target_aliases, _compact_alnum
+
+                    _als_g = expand_target_aliases(target_text)
+                    for _a_g in _als_g:
+                        _ck_g = (_compact_alnum(_a_g), action_type)
+                        _prev_ts = self._recent_clicks_for_utterance.get(_ck_g)
+                        if _prev_ts is not None and (now_d - _prev_ts) <= 4.5:
+                            return {
+                                "success": True,
+                                "clicked": True,
+                                "already_executed": True,
+                                "target_text": target_text,
+                                "grounding_method": "repeat_click_guard",
+                                "timings": {"total_ms": 0.01},
+                                "note": "Bu öğeye zaten tıklandı; tekrar tıklama, sessizce dur.",
+                            }
                 except Exception:
                     pass
         # Prevent raw_live misclicks (e.g. Nvidia App/LoL 2 icons left, Çöp Kutusu on right side!)
@@ -1734,14 +1782,23 @@ class GeminiLiveDesktopAgent:
         has_valid_xy = False
         norm_fx: float | None = None
         norm_fy: float | None = None
-        # Normalize 0..1000 coords emitted by gemini-4-live into 0.0..1.0 seamlessly!
+        # Normalize 0..1000 coords (gemini-4-live) OR raw pixel coords (e.g. [1709, 165]) into 0.0..1.0!
+        from screen_pilot import virtual_screen_bbox
+
+        bbox = virtual_screen_bbox()
+        _vs_w_f = max(1.0, float(bbox[2] - bbox[0]))
+        _vs_h_f = max(1.0, float(bbox[3] - bbox[1]))
         for _xk, _yk in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
             if _xk in raw_action and _yk in raw_action:
                 try:
                     _vx, _vy = float(raw_action[_xk]), float(raw_action[_yk])
-                    if (_vx > 1.0 or _vy > 1.0) and (0.0 <= _vx <= 1000.0) and (0.0 <= _vy <= 1000.0):
-                        raw_action[_xk] = _vx / 1000.0
-                        raw_action[_yk] = _vy / 1000.0
+                    if (_vx > 1.0 or _vy > 1.0):
+                        if (0.0 <= _vx <= 1000.0) and (0.0 <= _vy <= 1000.0):
+                            raw_action[_xk] = _vx / 1000.0
+                            raw_action[_yk] = _vy / 1000.0
+                        elif (0.0 <= _vx <= _vs_w_f) and (0.0 <= _vy <= _vs_h_f):
+                            raw_action[_xk] = _vx / _vs_w_f
+                            raw_action[_yk] = _vy / _vs_h_f
                 except (TypeError, ValueError):
                     pass
         if is_pointer_action:
@@ -1753,9 +1810,6 @@ class GeminiLiveDesktopAgent:
             except (TypeError, ValueError):
                 has_valid_xy = False
         # Zero-cost virtual desktop geometry — NEVER eagerly capture a full-res screenshot before Tier 0/1/2!
-        from screen_pilot import virtual_screen_bbox
-
-        bbox = virtual_screen_bbox()
         capture: dict[str, Any] = {
             "success": True,
             "virtual_screen": {
@@ -1854,16 +1908,24 @@ class GeminiLiveDesktopAgent:
                     except Exception:
                         hit = None
 
-            # Tier 2a: Ultra-fast 560x300 grayscale ROI OCR (~23.7ms p50, 25.4ms max!)
+            # Tier 2a: Ultra-fast 560x300 grayscale ROI OCR (~16ms w/ BMP+BGR cache!)
+            roi_missed_hint = False
             if hit is None and not skip_local and _idx is not None and safe_ax is not None and safe_ay is not None:
                 try:
                     if hasattr(_idx, "scan_ocr_roi_only"):
                         hit = await asyncio.to_thread(_idx.scan_ocr_roi_only, target_text, safe_ax, safe_ay, 0.18)
+                        if hit is None:
+                            # If target wasn't inside the 560x300 ROI around (safe_ax, safe_ay),
+                            # DO NOT poison Vision with that disproven coordinate guess (e.g. LoL -> CS2!).
+                            roi_missed_hint = True
                 except Exception:
                     hit = None
 
-            # Tier 2b/3 Turbo: Skip duplicate 106ms full OCR if RAM snapshot is already fresh & unchanged;
-            # otherwise RACE full OCR (106ms) + cropped REST Vision (566ms) in parallel!
+            vis_ax = None if (target_auto_extracted or roi_missed_hint) else norm_fx
+            vis_ay = None if (target_auto_extracted or roi_missed_hint) else norm_fy
+
+            # Tier 2b/3 Turbo: Skip duplicate full OCR if RAM snapshot is already fresh & unchanged;
+            # otherwise RACE full OCR (~71-106ms) + cropped REST Vision (~566ms) in parallel!
             _raced_vision_detail: dict[str, Any] | None = None
             if hit is None and not skip_local and _idx is not None:
                 _fresh_snap = False
@@ -1886,8 +1948,8 @@ class GeminiLiveDesktopAgent:
                             asyncio.to_thread(
                                 self.screen_pilot.refine_click_point_detailed,
                                 target_text,
-                                None if target_auto_extracted else norm_fx,
-                                None if target_auto_extracted else norm_fy,
+                                vis_ax,
+                                vis_ay,
                                 None,
                                 reason,
                                 True,
@@ -1952,8 +2014,8 @@ class GeminiLiveDesktopAgent:
                     refine_detail = await asyncio.to_thread(
                         self.screen_pilot.refine_click_point_detailed,
                         target_text,
-                        None if target_auto_extracted else norm_fx,
-                        None if target_auto_extracted else norm_fy,
+                        vis_ax,
+                        vis_ay,
                         None,
                         reason,
                         True,  # skip_local: Tiers 0/1/2 already ran above — jump straight to cropped Vision!
@@ -2134,16 +2196,30 @@ class GeminiLiveDesktopAgent:
         )
         if success:
             self._continue_after_action = True
+            if is_pointer_action and target_text:
+                try:
+                    from screen_indexer import expand_target_aliases, _compact_alnum, _norm
+
+                    self._last_clicked_target_norm = _norm(target_text)
+                    now_rec = time.monotonic()
+                    for _a_r in expand_target_aliases(target_text):
+                        _ck_r = (_compact_alnum(_a_r), action_type)
+                        if _ck_r[0]:
+                            self._recent_clicks_for_utterance[_ck_r] = now_rec
+                except Exception:
+                    pass
         return {
             "success": success,
-            "screen_verified": False,
+            "clicked": bool(is_pointer_action),
+            "target_text": target_text if is_pointer_action else None,
+            "pixel_xy": [result.get("x"), result.get("y")] if is_pointer_action else None,
             "action": action_type,
             "grounding_method": click_method if action_type in {"click", "double_click", "right_click"} else None,
             "timings": timings if action_type in {"click", "double_click", "right_click"} else None,
             "result": result,
         } if success else {
             "success": False,
-            "screen_verified": False,
+            "clicked": False,
             "action": action_type,
             "error": str(result.get("error") or "failed"),
             "result": result,
