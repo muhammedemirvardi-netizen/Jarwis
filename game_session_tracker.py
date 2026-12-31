@@ -10,8 +10,8 @@ from typing import Any
 
 import psutil
 
-from jarwis_core import data_dir, load_json, save_json
-from jarwis_services import NotificationCenter
+from vardi_core import data_dir, load_json, save_json
+from vardi_services import NotificationCenter
 from gpu_probe import max_gpu_load_percent
 
 

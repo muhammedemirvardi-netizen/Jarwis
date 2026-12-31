@@ -1,4 +1,4 @@
-"""Windowless self-installer for the JARWIS OMEGA portable bundle."""
+"""Windowless self-installer for the VARDI portable bundle."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ import zipfile
 from pathlib import Path
 
 
-APP_NAME = "JARWIS OMEGA"
-PROCESS_NAME = "JarwisOmega.exe"
-PAYLOAD_NAME = "JarwisOmega_payload.zip"
-OLD_DIR_PREFIX = "JarwisOmega.old."
-FALLBACK_DIR_PREFIX = "JarwisOmega.install."
+APP_NAME = "VARDI"
+PROCESS_NAME = "Vardi.exe"
+PAYLOAD_NAME = "Vardi_payload.zip"
+OLD_DIR_PREFIX = "Vardi.old."
+FALLBACK_DIR_PREFIX = "Vardi.install."
 
 CREATE_NO_WINDOW = 0x08000000
 STARTF_USESHOWWINDOW = 0x00000001
@@ -45,11 +45,11 @@ def local_app_dir() -> Path:
     local_app_data = os.environ.get("LOCALAPPDATA")
     if not local_app_data:
         raise RuntimeError("LOCALAPPDATA bulunamadı.")
-    return Path(local_app_data) / "Programs" / "JarwisOmega"
+    return Path(local_app_data) / "Programs" / "Vardi"
 
 
 def install_parent_dir() -> Path:
-    """Return the per-user Programs directory used for JARWIS installs."""
+    """Return the per-user Programs directory used for VARDI installs."""
     return local_app_dir().parent
 
 
@@ -69,7 +69,7 @@ def run_hidden(args: list[str], timeout: int = 15) -> subprocess.CompletedProces
 
 
 def installed_process_ids(install_dir: Path) -> set[int]:
-    """Find running JARWIS processes whose binaries live in known install dirs."""
+    """Find running VARDI processes whose binaries live in known install dirs."""
     if os.name != "nt":
         return set()
 
@@ -77,7 +77,7 @@ def installed_process_ids(install_dir: Path) -> set[int]:
     install_parent = install_dir.parent
     install_roots = [
         str(path).casefold()
-        for path in install_parent.glob("JarwisOmega*")
+        for path in install_parent.glob("Vardi*")
         if path.is_dir() or path == install_dir
     ]
     if str(install_dir).casefold() not in install_roots:
@@ -92,13 +92,13 @@ def installed_process_ids(install_dir: Path) -> set[int]:
             wmi = win32com.client.GetObject("winmgmts:")
             for proc in wmi.ExecQuery("SELECT ProcessId, Name, ExecutablePath, CommandLine FROM Win32_Process"):
                 name = str(getattr(proc, "Name", "") or "").casefold()
-                if name == "jarwisomega_setup.exe":
+                if name == "vardi_setup.exe":
                     continue
                 exe_path = str(getattr(proc, "ExecutablePath", "") or "")
                 command_line = str(getattr(proc, "CommandLine", "") or "")
                 haystack = f"{exe_path}\n{command_line}".casefold()
-                is_jarwis_process = name in {PROCESS_NAME.casefold(), "qtwebengineprocess.exe"} or "jarwisomega" in name
-                if is_jarwis_process and any(root and root in haystack for root in install_roots):
+                is_vardi_process = name in {PROCESS_NAME.casefold(), "qtwebengineprocess.exe"} or "vardi" in name
+                if is_vardi_process and any(root and root in haystack for root in install_roots):
                     process_ids.add(int(proc.ProcessId))
         finally:
             pythoncom.CoUninitialize()
@@ -108,7 +108,7 @@ def installed_process_ids(install_dir: Path) -> set[int]:
 
 
 def kill_running_app(install_dir: Path) -> None:
-    """Stop running JARWIS processes and their child process trees."""
+    """Stop running VARDI processes and their child process trees."""
     if os.name != "nt":
         return
     for _ in range(4):
@@ -152,7 +152,7 @@ def remove_best_effort(path: Path) -> None:
 
 
 def unique_install_sibling(install_dir: Path, prefix: str) -> Path:
-    """Return a unique sibling directory under the JARWIS install parent."""
+    """Return a unique sibling directory under the VARDI install parent."""
     install_parent = install_dir.parent.resolve()
     for attempt in range(100):
         candidate = install_dir.with_name(f"{prefix}{int(time.time())}.{os.getpid()}.{attempt}").resolve()
@@ -299,7 +299,7 @@ def show_error(message: str) -> None:
 
 
 def main() -> int:
-    """Install the bundled JARWIS build and start it."""
+    """Install the bundled VARDI build and start it."""
     try:
         payload_zip = bundle_dir() / PAYLOAD_NAME
         install_dir = local_app_dir()

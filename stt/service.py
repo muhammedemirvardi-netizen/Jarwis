@@ -7,7 +7,7 @@ from typing import Any
 from contextlib import contextmanager
 import socket
 
-from jarwis_core import data_dir
+from vardi_core import data_dir
 
 from .downloads import ModelDownloadManager
 from .engines import RuntimeSTTEngineLoader

@@ -34,7 +34,7 @@ SCREEN_FRAME_INTERVAL_SEC = 0.05
 SCREEN_IDLE_INTERVAL_SEC = 0.25
 ECHO_TAIL_SEC = 0.18
 TOOL_DEDUP_WINDOW_SEC = 3.0
-HUD_ACTIVE_TITLE = "Jarvis şu an bilgisayarını kullanıyor"
+HUD_ACTIVE_TITLE = "Vardi şu an bilgisayarını kullanıyor"
 MAX_EVENTS = 120
 
 VALID_GEMINI_VOICES = ("Kore", "Aoede", "Zephyr", "Leda", "Charon", "Fenrir", "Orus", "Puck")
@@ -130,7 +130,7 @@ def _is_suppressed_filler(text: str) -> bool:
     return False
 
 
-SYSTEM_INSTRUCTION = """Sen JARWIS'sin; Windows masaüstünde TAM YETKİYLE fare ve klavye kontrolüne sahip, hızlı ve kesin bir ajansın.
+SYSTEM_INSTRUCTION = """Sen VARDI'sin; Windows masaüstünde TAM YETKİYLE fare ve klavye kontrolüne sahip, hızlı ve kesin bir ajansın.
 Her zaman Türkçe anla ve yalnızca Türkçe yanıt ver (gürültülü kısa seste bile başka dile geçme). Live açıkken mikrofon sesi ve canlı ekran kareleri sana gönderilir.
 MASAÜSTÜ VE ARAYÜZ TIKLAMA YETKİSİ:
 - Masaüstündeki simgelere, uygulamalara, görev çubuğuna, butonlara, bağlantılara, menülere ve ekrandaki TÜM öğelere screen_action aracıyla doğrudan tıklama, çift tıklama, sağ tıklama, sürükleme ve yazma yetkin VARDIR.
@@ -166,7 +166,7 @@ NOKTA ATIŞI TIKLAMA KURALI:
 - GÖRELİ KONUM: "altına" -> target_relation="below", "üstüne" -> "above", "sağına" -> "right", "soluna" -> "left" (gerekirse offset_x/offset_y).
 - CTRL+CLICK / SHIFT+CLICK: Packet Tracer çoklu cihaz/seçimde mutlaka modifiers=["ctrl"] (veya ["shift"]) gönder!
 - Bir tıklama success=true ve clicked=true döndüğünde o tıklamayı tamamlanmış say ve tekrar aynı yere tıklama. Yalnızca açık bir pencere/indirme/yazma adımı gerçekten başarısız olduysa (success=false) düzeltici adım at.
-- JARWIS penceresine tıklama. Satın alma, ödeme, abonelik, parola/2FA, dosya silme/biçimlendirme veya mesaj göndermede onaysız ilerleme. Ekranda parola/gizli anahtar okuma veya yazma.
+- VARDI penceresine tıklama. Satın alma, ödeme, abonelik, parola/2FA, dosya silme/biçimlendirme veya mesaj göndermede onaysız ilerleme. Ekranda parola/gizli anahtar okuma veya yazma.
 - Kullanıcı fareyi hareket ettirip veya ESC basıp kontrolü devralırsa (paused=true) hemen dur ve yalnızca "Kontrol sende." de.
 - Duyduğun ifade anlaşılmaz veya eksikse işlem yapma; kısaca "Tekrar söyler misin?" de.
 
@@ -291,7 +291,7 @@ class GeminiLiveDesktopAgent:
                 if first_text.strip():
                     await self.submit_text(first_text)
                 elif not wait_for_command:
-                    await self.submit_text("Kullanıcı JARWIS diyerek uyandırdı. Kısa bir Türkçe selam ver ve görevini bekle.")
+                    await self.submit_text("Kullanıcı VARDI diyerek uyandırdı. Kısa bir Türkçe selam ver ve görevini bekle.")
                 return self.status()
             try:
                 await asyncio.wait_for(self._task, timeout=3)
@@ -351,7 +351,7 @@ class GeminiLiveDesktopAgent:
             "pending_confirmation": None,
         }
         self._emit("connecting", {"model": LIVE_MODEL, "message": "Gemini Live bağlanıyor; mikrofon ve canlı ekran paylaşımı hazırlanıyor."})
-        self._task = asyncio.create_task(self._run(api_key), name="jarwis-gemini-live")
+        self._task = asyncio.create_task(self._run(api_key), name="vardi-gemini-live")
         try:
             await asyncio.wait_for(self._ready.wait(), timeout=30)
         except asyncio.TimeoutError as exc:
@@ -362,7 +362,7 @@ class GeminiLiveDesktopAgent:
             raise RuntimeError(str(self._status["last_error"]))
 
         if not wait_for_command:
-            prompt = first_text.strip() or "Kullanıcı JARWIS diyerek uyandırdı. Kısa bir Türkçe selam ver ve görevini bekle."
+            prompt = first_text.strip() or "Kullanıcı VARDI diyerek uyandırdı. Kısa bir Türkçe selam ver ve görevini bekle."
             await self.submit_text(prompt)
         return self.status()
 
@@ -451,10 +451,10 @@ class GeminiLiveDesktopAgent:
                     async with self._client.aio.live.connect(model=active_model, config=config) as session:
                         self._session = session
                         self._send_lock = asyncio.Lock()
-                        reader_task = asyncio.create_task(self._reader_loop(session, types, session_dead), name="jarwis-gemini-live-reader")
-                        audio_output_task = asyncio.create_task(self._audio_output_loop(session_dead), name="jarwis-gemini-live-audio-output")
-                        screen_input_task = asyncio.create_task(self._screen_input_loop(session, types, session_dead), name="jarwis-gemini-live-screen-input")
-                        audio_input_task = asyncio.create_task(self._audio_input_loop(session, types, session_dead), name="jarwis-gemini-live-audio-input")
+                        reader_task = asyncio.create_task(self._reader_loop(session, types, session_dead), name="vardi-gemini-live-reader")
+                        audio_output_task = asyncio.create_task(self._audio_output_loop(session_dead), name="vardi-gemini-live-audio-output")
+                        screen_input_task = asyncio.create_task(self._screen_input_loop(session, types, session_dead), name="vardi-gemini-live-screen-input")
+                        audio_input_task = asyncio.create_task(self._audio_input_loop(session, types, session_dead), name="vardi-gemini-live-audio-input")
                         assert self._screen_input_ready is not None and self._audio_input_ready is not None
                         try:
                             await asyncio.gather(
@@ -703,7 +703,7 @@ class GeminiLiveDesktopAgent:
 
                     if not self._screen_input_ready.is_set():
                         self._status["screen_shared"] = True
-                        self._emit("screen_share_started", {"message": "Canlı ekran Jarvis ile paylaşılıyor."})
+                        self._emit("screen_share_started", {"message": "Canlı ekran Vardi ile paylaşılıyor."})
                         self._screen_input_ready.set()
 
                 # Adaptive FPS: snappy 0.65s when screen moves, relaxed 1.15s when static.
@@ -739,7 +739,7 @@ class GeminiLiveDesktopAgent:
                 sample_rate = max(8000, int(float(device.get("default_samplerate") or 16000)))
 
             def callback(indata, frames, timing, status) -> None:
-                # Hard acoustic echo gate: drop mic frames while Jarvis is speaking
+                # Hard acoustic echo gate: drop mic frames while Vardi is speaking
                 # (plus tail cooldown) so speaker audio / WO Mic never loops back.
                 if time.monotonic() < self._speak_mute_until:
                     return
@@ -948,7 +948,7 @@ class GeminiLiveDesktopAgent:
                         break
 
             import threading as _threading
-            writer_thread = _threading.Thread(target=_pcm_writer, name="jarwis-live-pcm-writer", daemon=True)
+            writer_thread = _threading.Thread(target=_pcm_writer, name="vardi-live-pcm-writer", daemon=True)
             writer_thread.start()
 
             self._status["audio_output_ready"] = True
@@ -1054,7 +1054,7 @@ class GeminiLiveDesktopAgent:
                         self._last_activity = time.monotonic()
                 if response.tool_call:
                     calls = list(response.tool_call.function_calls or [])
-                    # Bump ONLY _frame_epoch so user speech audio is NEVER dropped when Jarvis clicks.
+                    # Bump ONLY _frame_epoch so user speech audio is NEVER dropped when Vardi clicks.
                     self._frame_epoch += 1
                     self._verification_turn_active = False
                     if calls:
@@ -1063,7 +1063,7 @@ class GeminiLiveDesktopAgent:
                         prev_task = self._desktop_tool_task if (self._desktop_tool_task and not self._desktop_tool_task.done()) else None
                         self._desktop_tool_task = asyncio.create_task(
                             self._execute_tool_calls(session, types, calls, wait_for=prev_task),
-                            name="jarwis-gemini-live-desktop-tool",
+                            name="vardi-gemini-live-desktop-tool",
                         )
                 if not server_content:
                     continue
@@ -1179,9 +1179,9 @@ class GeminiLiveDesktopAgent:
                                     })
                             # Fast-path deterministic automations (aliases, timers, workspace presets, mix, messages)
                             try:
-                                from jarwis_aliases import AliasManager
-                                from jarwis_timers import parse_turkish_timer, TimerReminderManager, build_morning_briefing
-                                from jarwis_workspace import apply_preset
+                                from vardi_aliases import AliasManager
+                                from vardi_timers import parse_turkish_timer, TimerReminderManager, build_morning_briefing
+                                from vardi_workspace import apply_preset
 
                                 _low_t = user_transcript.lower()
                                 _alias_res = await asyncio.to_thread(AliasManager().match_launch, user_transcript)
@@ -1706,7 +1706,7 @@ class GeminiLiveDesktopAgent:
                 self._emit("tool_action", {"message": "Komut kullanıcı tarafından reddedildi."})
                 return {"success": False, "error": "Kullanıcı komut çalıştırmayı reddetti."}
             try:
-                from jarwis_core import run_shell_command
+                from vardi_core import run_shell_command
 
                 result = await asyncio.to_thread(
                     run_shell_command,
@@ -2413,7 +2413,7 @@ class GeminiLiveDesktopAgent:
         if not target_text and not label:
             return {"success": False, "error": "İşaretlenecek öğe adı (target_text) gerekli."}
         if skydive_overlay is not None:
-            skydive_overlay.set_hud_status(f"Jarvis ekranda gösteriyor · {label[:32]}", "highlight")
+            skydive_overlay.set_hud_status(f"Vardi ekranda gösteriyor · {label[:32]}", "highlight")
 
         vs_h_def, vs_w_def = 1080, 1920
         from screen_pilot import virtual_screen_bbox
@@ -2461,7 +2461,7 @@ class GeminiLiveDesktopAgent:
 
         if skydive_overlay is not None:
             skydive_overlay.show_highlight(bounds, label=label, duration_sec=duration, color=color, arrow=True)
-            skydive_overlay.set_hud_status(f"Jarvis ekranda gösteriyor · {label[:32]}", "highlight")
+            skydive_overlay.set_hud_status(f"Vardi ekranda gösteriyor · {label[:32]}", "highlight")
         self._emit("tool_action", {"message": f"Ekranda işaretlendi: {label}", "success": True, "action": "highlight_screen", "bounds": list(bounds)})
         return {"success": True, "highlighted": label, "bounds": list(bounds), "method": detail.get("method")}
 
@@ -2762,7 +2762,7 @@ class GeminiLiveDesktopAgent:
                 types.FunctionDeclaration(
                     name="hid_batch",
                     description=(
-                        "ULTRA-HIZLI HID v2.1 (jarwis_hid_only): yalnızca klavye (hotkey, press, type, hold, release) ve "
+                        "ULTRA-HIZLI HID v2.1 (vardi_hid_only): yalnızca klavye (hotkey, press, type, hold, release) ve "
                         "fare (move, click, double_click, right_click, drag, scroll) adımlarını tek seferde 0.1-2ms içinde yürütür. "
                         "cmd_channel kapalıdır (shell/CMD yok). Koordinatlar 0-1000 normalize ölçektedir. "
                         "Yıkıcı işlemleri risk_level='high' ve requires_confirmation=true işaretle."
@@ -2933,7 +2933,7 @@ def _normalize_for_echo(text: str) -> str:
 
 
 def _is_likely_echo(transcript: str, recent_assistant_texts: Any, window_sec: float = 10.0) -> bool:
-    """Detect whether an incoming mic transcript is actually Jarvis's own speaker echo."""
+    """Detect whether an incoming mic transcript is actually Vardi's own speaker echo."""
     norm_in = _normalize_for_echo(transcript)
     if len(norm_in) < 8:
         return False

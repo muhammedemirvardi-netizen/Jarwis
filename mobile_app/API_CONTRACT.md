@@ -1,4 +1,4 @@
-# JARWIS Mobile API Contract
+# VARDI Mobile API Contract
 
 Base URL:
 
@@ -25,7 +25,7 @@ Request:
 
 ```json
 {
-  "label": "JARWIS Mobile Companion",
+  "label": "VARDI Mobile Companion",
   "host": "http://127.0.0.1:8888"
 }
 ```
@@ -39,7 +39,7 @@ Response:
   "pin": "000000",
   "expires_at": 1779735000.0,
   "qr_payload": {
-    "type": "jarwis_pairing",
+    "type": "vardi_pairing",
     "pairing_id": "string",
     "pin": "000000",
     "host": "http://127.0.0.1:8888",
@@ -131,7 +131,7 @@ Response:
 
 ### GET `/api/mobile/control-center?device_id=...&secret=...`
 
-Amac: Telefon icin JARWIS Kontrol Merkezi verisini almak.
+Amac: Telefon icin VARDI Kontrol Merkezi verisini almak.
 
 Response:
 

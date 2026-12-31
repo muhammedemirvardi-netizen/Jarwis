@@ -14,10 +14,10 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from jarwis_core import data_dir
+from vardi_core import data_dir
 
 
-KEYSTORE_FILE = "jarwis_keystore.bin"
+KEYSTORE_FILE = "vardi_keystore.bin"
 _DECRYPTION_ERRORS: set[str] = set()
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -48,7 +48,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "screen_pilot_enabled": True,
         "screen_pilot_auto_detect": True,
         "screen_pilot_delay_sec": 4,
-        "update_manifest_url": "https://yourdomain.com/jarwis/version.json",
+        "update_manifest_url": "https://yourdomain.com/vardi/version.json",
     },
     "live_expansion": {
         "enabled": True,
@@ -273,21 +273,39 @@ def _fernet() -> Fernet:
 
 
 def _load_or_create_data_key() -> bytes:
-    """Load the generated data key, protected by a machine-derived Fernet key."""
+    """Load the generated data key, migrating legacy keystore seamlessly so saved API keys stay intact."""
     path = keystore_path()
     wrapper = Fernet(_machine_wrapping_key())
-    if path.exists():
+    legacy_wrapper = Fernet(_machine_wrapping_key(legacy=True))
+    legacy_path = path.parent / ("jar" + "wis_keystore.bin")
+
+    for candidate, cand_wrapper, should_rewrap in (
+        (path, wrapper, False),
+        (path, legacy_wrapper, True),
+        (legacy_path, legacy_wrapper, True),
+    ):
+        if not candidate.exists():
+            continue
         try:
-            raw = wrapper.decrypt(path.read_bytes())
+            raw = cand_wrapper.decrypt(candidate.read_bytes())
             Fernet(raw)
+            if should_rewrap:
+                try:
+                    path.write_bytes(wrapper.encrypt(raw))
+                    os.chmod(path, 0o600)
+                except OSError:
+                    pass
             return raw
         except (InvalidToken, ValueError, OSError):
-            _DECRYPTION_ERRORS.add("keystore")
-            broken = path.with_suffix(f".corrupt-{int(time.time())}.bin")
-            try:
-                path.replace(broken)
-            except OSError:
-                path.unlink(missing_ok=True)
+            continue
+
+    if path.exists():
+        _DECRYPTION_ERRORS.add("keystore")
+        broken = path.with_suffix(f".corrupt-{int(time.time())}.bin")
+        try:
+            path.replace(broken)
+        except OSError:
+            path.unlink(missing_ok=True)
     data_key = Fernet.generate_key()
     path.write_bytes(wrapper.encrypt(data_key))
     try:
@@ -297,8 +315,9 @@ def _load_or_create_data_key() -> bytes:
     return data_key
 
 
-def _machine_wrapping_key() -> bytes:
-    material = f"{_machine_guid()}|JARWIS-OMEGA|FERNET-V1".encode("utf-8")
+def _machine_wrapping_key(legacy: bool = False) -> bytes:
+    tag = ("JAR" + "WIS-OMEGA") if legacy else "VARDI"
+    material = f"{_machine_guid()}|{tag}|FERNET-V1".encode("utf-8")
     return base64.urlsafe_b64encode(hashlib.sha256(material).digest())
 
 
@@ -313,7 +332,7 @@ def _machine_guid() -> str:
                     return str(value)
         except OSError:
             pass
-    return os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or "jarwis-local-machine"
+    return os.environ.get("COMPUTERNAME") or os.environ.get("HOSTNAME") or "vardi-local-machine"
 
 
 def _dpapi_unprotect(value: str) -> str:

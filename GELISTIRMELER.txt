@@ -1,4 +1,4 @@
-JARWIS OMEGA - GELISTIRME ANALIZI VE YOL HARITASI
+VARDI - GELISTIRME ANALIZI VE YOL HARITASI
 Olusturma tarihi: 2026-05-21
 
 Bu dosya, projenin mevcut analizine gore kalan gelistirmeleri, riskleri,
@@ -8,7 +8,7 @@ oncelikleri ve gercekci FPS artis beklentilerini toparlar.
 1. MEVCUT PROJE OZETI
 ---------------------
 
-JARWIS OMEGA su anda su ana katmanlardan olusuyor:
+VARDI su anda su ana katmanlardan olusuyor:
 
 - PyQt6 masaustu kabugu:
   main.py uygulamayi baslatir, Local-Link sunucusunu arka plan thread'inde
@@ -19,21 +19,21 @@ JARWIS OMEGA su anda su ana katmanlardan olusuyor:
   otomasyon ve ses endpointlerini sunar.
 
 - Standalone sistem cekirdegi:
-  jarwis_core.py artik dis Jarwis_PC klasorune bagli degildir. Bu dosya RAM
+  vardi_core.py artik dis Vardi_PC klasorune bagli degildir. Bu dosya RAM
   temizligi, temp temizligi, oyun algilama, guvenli FPS modu, arka plan process
   oncelik dusurme, sinirli servis kirpma, firewall ve otomasyon profil islerini
   ustlenir.
 
 - Yerel ses motoru:
-  jarwis_voice.py Windows SAPI seslerini kullanir, WAV uretir ve hafif yankili
-  JARWIS tarzi bir efekt uygular. Bu motor orijinal dublaj sesini klonlamaz.
+  vardi_voice.py Windows SAPI seslerini kullanir, WAV uretir ve hafif yankili
+  VARDI tarzi bir efekt uygular. Bu motor orijinal dublaj sesini klonlamaz.
 
 - WebHUD:
   index.html, index.css ve app.js sohbet arayuzu, API ayarlari, telemetri,
   provider secimi, komut ayristirma ve sesli yanit akisini yonetir.
 
 - Paketleme:
-  JarwisOmega.spec PyInstaller ile dist_ready/JarwisOmega/JarwisOmega.exe uretir.
+  Vardi.spec PyInstaller ile dist_ready/Vardi/Vardi.exe uretir.
 
 
 2. KRITIK URUN HEDEFI
@@ -176,7 +176,7 @@ Gelistirilecekler:
 - Benchmark modu:
   - Oyun oncesi 60 saniye ortalama FPS girisi veya overlay verisi.
   - Oyun sonrasi ortalama FPS girisi.
-  - JARWIS gercek kazanci profil bazinda kaydetsin.
+  - VARDI gercek kazanci profil bazinda kaydetsin.
 
 
 3.4. Overclock/Fan Kontrolu
@@ -189,7 +189,7 @@ Not:
 
 Her bilgisayarda guvenli overclock yapmak genel bir uygulama icinden dogru
 degildir. Anakart, BIOS, laptop ureticisi, GPU surucusu ve sogutma kapasitesi
-farklidir. Bu yuzden JARWIS otomatik voltaj/clock kurcalamamali.
+farklidir. Bu yuzden VARDI otomatik voltaj/clock kurcalamamali.
 
 Guvenli yaklasim:
 
@@ -238,7 +238,7 @@ Yapilacaklar:
   - Sadece fullscreen/borderless uyari metni.
   - Input latency uyarisi.
 
-- JARWIS bunu kendi icine gommemeli:
+- VARDI bunu kendi icine gommemeli:
   - Ucretli/harici uygulamayi paketlemek dogru degil.
   - Kullanici sisteminde kuruluysa tetiklenebilir.
 
@@ -312,7 +312,7 @@ Mevcut:
 
 Gelistirilecekler:
 
-- Arka planda "Jarvis" wake word:
+- Arka planda "Vardi" wake word:
   - Picovoice Porcupine gibi bir wake word motoru dusunulebilir.
   - Tamamen offline calismasi tercih edilir.
   - Lisans durumu kontrol edilmeli.
@@ -324,9 +324,9 @@ Gelistirilecekler:
 - Ses kalitesi:
   - SAPI voice secim paneli.
   - Hiz, pitch, echo seviyesi.
-  - "JARWIS ambience" efekti ac/kapat.
+  - "VARDI ambience" efekti ac/kapat.
 
-- Orijinal Jarvis sesi:
+- Orijinal Vardi sesi:
   - Birebir kopya/klonlama yapilmamali.
   - Telifli dublaj performansi izinsiz kullanilmamali.
   - Benzer atmosfer: tok Turkce ses + hafif metalik/yankili efekt.
@@ -494,7 +494,7 @@ Yapilacaklar:
 4. GERCEKCI FPS ARTISI TAHMINI
 ------------------------------
 
-Bu kisim onemli: JARWIS gibi bir optimizasyon araci tek basina her sistemde
+Bu kisim onemli: VARDI gibi bir optimizasyon araci tek basina her sistemde
 "100 FPS artirir" diye garanti veremez. FPS artisi su faktorlere baglidir:
 
 - Oyun CPU-bound mu GPU-bound mu?
@@ -541,7 +541,7 @@ Gercek render FPS artisi tahmini:
 
 Gercekci cevap:
 
-- Sadece JARWIS guvenli FPS modu:
+- Sadece VARDI guvenli FPS modu:
   Ortalama +5 ile +15 FPS beklemek mantikli.
 
 - Kotu/sisik sistemlerde:
@@ -557,7 +557,7 @@ Gercekci cevap:
 - 100-150 FPS "artis" olarak:
   Gercek optimizasyonla genelde gercekci degil.
   Ancak "toplam hedef FPS" 100-150 ise, sistem zaten 70-100 FPS civarindaysa
-  JARWIS + ayar optimizasyonu + Lossless Scaling ile bu hedef daha mantikli olur.
+  VARDI + ayar optimizasyonu + Lossless Scaling ile bu hedef daha mantikli olur.
 
 
 6. ONERILEN SIRADAKI GELISTIRME SIRASI
@@ -578,7 +578,7 @@ Gercekci cevap:
 7. BASARI KRITERLERI
 --------------------
 
-JARWIS OMEGA'nin "hazir urun" sayilmasi icin:
+VARDI'nin "hazir urun" sayilmasi icin:
 
 - Exe temiz acilmali.
 - Internet yokken Local-Link, telemetri, ses ve oyun algilama calismali.

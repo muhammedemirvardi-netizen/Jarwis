@@ -1,5 +1,5 @@
 """
-JARWIS OMEGA local core API.
+VARDI local core API.
 FastAPI WebSocket/REST server that wraps local system modules.
 """
 
@@ -26,7 +26,7 @@ from typing import Any
 try:
     from version import APP_NAME, APP_VERSION, API_VERSION, version_payload
 except Exception:
-    APP_NAME = "JARWIS"
+    APP_NAME = "VARDI"
     APP_VERSION = "1.2"
     API_VERSION = "1.2"
 
@@ -57,7 +57,7 @@ except ImportError:
 
 # ─── Standalone Core Imports ──────────────────────────────────────────────────
 try:
-    from jarwis_core import (
+    from vardi_core import (
         AutomationEngine,
         BandwidthPrioritizer,
         DPIFirewall,
@@ -90,11 +90,11 @@ try:
         system_snapshot,
         top_processes,
     )
-    from jarwis_voice import JarwisVoiceEngine
-    print("[JARWIS-LINK] Standalone system core loaded")
+    from vardi_voice import VardiVoiceEngine
+    print("[VARDI-LINK] Standalone system core loaded")
     MODULES_LOADED = True
 except Exception as e:
-    print(f"[JARWIS-LINK] Standalone core not available: {e}")
+    print(f"[VARDI-LINK] Standalone core not available: {e}")
     DEFAULT_GAMES = {}
     MODULES_LOADED = False
 
@@ -152,7 +152,7 @@ if MODULES_LOADED:
     game_optimizer = GameOptimizer(automation_engine, service_optimizer)
     performance_turbo = PerformanceTurboManager(ram_manager, temp_cleaner, service_optimizer, game_optimizer)
     system_guardian = SystemGuardian(service_optimizer, temp_cleaner)
-    voice_engine = JarwisVoiceEngine()
+    voice_engine = VardiVoiceEngine()
 else:
     ram_manager = temp_cleaner = bw_prior = wifi_opt = leak_prev = dpi_firewall = None
     automation_engine = service_optimizer = game_optimizer = performance_turbo = None
@@ -164,7 +164,7 @@ try:
     from ultimate_status import build_ultimate_status
     SETTINGS_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] Ayar deposu kullanılamıyor: {e}")
+    print(f"[VARDI] Ayar deposu kullanılamıyor: {e}")
     AUTO_MODEL = "auto-smart"
     display_strategy = lambda model=None: str(model or AUTO_MODEL)
     build_ultimate_status = None
@@ -174,7 +174,7 @@ try:
     from chat_store import load_chat_history, merge_chat_history
     CHAT_HISTORY_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] Chat history store not available: {e}")
+    print(f"[VARDI] Chat history store not available: {e}")
     CHAT_HISTORY_LOADED = False
 
 try:
@@ -182,7 +182,7 @@ try:
     stt_service = STTService()
     STT_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] STT service not available: {e}")
+    print(f"[VARDI] STT service not available: {e}")
     stt_service = None
     STT_LOADED = False
 
@@ -192,12 +192,12 @@ try:
     capability_hub = CapabilityHub(data_dir() if MODULES_LOADED else Path(BASE_DIR) / "data")
     CAPABILITY_HUB_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] Capability hub not available: {e}")
+    print(f"[VARDI] Capability hub not available: {e}")
     capability_hub = None
     CAPABILITY_HUB_LOADED = False
 
 try:
-    from jarwis_services import (
+    from vardi_services import (
         ActionLog,
         BackupManager,
         NotificationCenter,
@@ -211,7 +211,7 @@ try:
 
     SERVICES_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] Service helpers not available: {e}")
+    print(f"[VARDI] Service helpers not available: {e}")
     SERVICES_LOADED = False
 
 try:
@@ -224,7 +224,7 @@ try:
 
     LIVE_EXPANSION_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] Live expansion registry not available: {e}")
+    print(f"[VARDI] Live expansion registry not available: {e}")
     apply_live_expansion_all = live_expansion_overview = showcase_overview = update_live_expansion_feature_state = None
     LIVE_EXPANSION_LOADED = False
 
@@ -234,7 +234,7 @@ try:
     whatsapp_automation = WhatsAppAutomation()
     WHATSAPP_AUTOMATION_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] WhatsApp automation not available: {e}")
+    print(f"[VARDI] WhatsApp automation not available: {e}")
     whatsapp_automation = None
     WHATSAPP_AUTOMATION_LOADED = False
 
@@ -244,7 +244,7 @@ try:
     from browser_task_agent import BrowserTaskAgent
     from freeze_rescue import FreezeRescue
     from knowledge_base import KnowledgeBase
-    from living_jarvis import LivingJarvis
+    from living_vardi import LivingVardi
     from owner_helper import OwnerHelper
     from pc_health import PCHealthMonitor
     from plugin_registry import PluginRegistry
@@ -254,7 +254,7 @@ try:
     from startup_optimizer import StartupOptimizer
     from task_chain_manager import TaskChainManager
 
-    living_jarvis = LivingJarvis()
+    living_vardi = LivingVardi()
     rollback_manager = RollbackManager()
     owner_helper = OwnerHelper()
     automation_builder_v2 = AutomationBuilderV2()
@@ -271,8 +271,8 @@ try:
     plugin_registry = PluginRegistry()
     ADVANCED_MODULES_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] Advanced brain modules not available: {e}")
-    living_jarvis = rollback_manager = owner_helper = automation_builder_v2 = steam_adapter = spotify_adapter = None
+    print(f"[VARDI] Advanced brain modules not available: {e}")
+    living_vardi = rollback_manager = owner_helper = automation_builder_v2 = steam_adapter = spotify_adapter = None
     pc_health_monitor = smart_file_cleaner = knowledge_base = startup_optimizer = process_dependency_map = None
     freeze_rescue = browser_task_agent = task_chain_manager = plugin_registry = None
     open_app = None
@@ -297,7 +297,7 @@ try:
     screen_pilot = ScreenPilot()
     FEATURE_MODULES_LOADED = True
 except Exception as e:
-    print(f"[JARWIS] Feature modules not available: {e}")
+    print(f"[VARDI] Feature modules not available: {e}")
     focus_manager = clipboard_manager = system_analyst = usage_tracker = prompt_library = scratchpad_store = screen_pilot = None
     parse_youtube_sequence = None
     FEATURE_MODULES_LOADED = False
@@ -308,7 +308,7 @@ try:
     gemini_live_agent = GeminiLiveDesktopAgent(screen_pilot) if FEATURE_MODULES_LOADED and screen_pilot else None
     GEMINI_LIVE_LOADED = gemini_live_agent is not None
 except Exception as e:
-    print(f"[JARWIS] Gemini Live agent not available: {e}")
+    print(f"[VARDI] Gemini Live agent not available: {e}")
     gemini_live_agent = None
     GEMINI_LIVE_LOADED = False
 
@@ -318,7 +318,7 @@ try:
     download_manager = ResumableDownloadManager(Path(data_dir()) / "downloads" / "http") if MODULES_LOADED else None
     DOWNLOAD_MANAGER_LOADED = download_manager is not None
 except Exception as e:
-    print(f"[JARWIS] Resumable downloads not available: {e}")
+    print(f"[VARDI] Resumable downloads not available: {e}")
     download_manager = None
     DOWNLOAD_MANAGER_LOADED = False
 
@@ -328,7 +328,7 @@ try:
     telegram_bridge = TelegramBridge(local_base_url=f"http://{LINK_HOST}:{LINK_PORT}") if SETTINGS_LOADED else None
     TELEGRAM_BRIDGE_LOADED = telegram_bridge is not None
 except Exception as e:
-    print(f"[JARWIS] Telegram bridge not available: {e}")
+    print(f"[VARDI] Telegram bridge not available: {e}")
     telegram_bridge = None
     TELEGRAM_BRIDGE_LOADED = False
 
@@ -353,9 +353,9 @@ async def _lifespan(application: FastAPI):
             usage_tracker.start()
         except Exception as exc:
             _debug_log("H13", "main_link.py:_lifespan", "feature_start_failed", {"error": str(exc)})
-    if ADVANCED_MODULES_LOADED and living_jarvis:
+    if ADVANCED_MODULES_LOADED and living_vardi:
         try:
-            living_jarvis.start()
+            living_vardi.start()
         except Exception as exc:
             _debug_log("H16", "main_link.py:_lifespan", "living_start_failed", {"error": str(exc)})
     if STT_LOADED and stt_service and SETTINGS_LOADED:
@@ -391,10 +391,10 @@ async def _lifespan(application: FastAPI):
         from screen_indexer import get_screen_indexer
         screen_indexer = get_screen_indexer()
 
-        from jarwis_timers import TimerReminderManager
-        from jarwis_second_brain import SecondBrain
-        from jarwis_automation_pro import AutomationProState
-        from jarwis_gesture_control import GestureController
+        from vardi_timers import TimerReminderManager
+        from vardi_second_brain import SecondBrain
+        from vardi_automation_pro import AutomationProState
+        from vardi_gesture_control import GestureController
 
         def _on_timer_fire(item: dict) -> None:
             msg = f"⏰ Hatırlatıcı: {item.get('label', 'Süre doldu!')}"
@@ -421,7 +421,7 @@ async def _lifespan(application: FastAPI):
     except Exception:
         pass
     # Pre-warm Gemini Live IMMEDIATELY on backend boot so it connects BEFORE the UI window finishes loading!
-    if GEMINI_LIVE_LOADED and gemini_live_agent and os.environ.get("JARWIS_DISABLE_LIVE_PREWARM") != "1":
+    if GEMINI_LIVE_LOADED and gemini_live_agent and os.environ.get("VARDI_DISABLE_LIVE_PREWARM") != "1":
         async def _prewarm_gemini_live() -> None:
             for attempt in range(12):
                 try:
@@ -429,7 +429,7 @@ async def _lifespan(application: FastAPI):
 
                     await asyncio.to_thread(prewarm_vision_client)
                     await gemini_live_agent.start(wait_for_command=True)
-                    print("[JARWIS] Gemini Live pre-warmed and ready!")
+                    print("[VARDI] Gemini Live pre-warmed and ready!")
                     return
                 except Exception as exc:
                     _debug_log("H18", "main_link.py:_prewarm_gemini_live", "retry", {"attempt": attempt + 1, "error": str(exc)[:200]})
@@ -438,10 +438,10 @@ async def _lifespan(application: FastAPI):
                     await asyncio.sleep(5.0)
 
         try:
-            asyncio.create_task(_prewarm_gemini_live(), name="jarwis-gemini-live-prewarm")
+            asyncio.create_task(_prewarm_gemini_live(), name="vardi-gemini-live-prewarm")
         except Exception:
             pass
-    print(f"[JARWIS] Local core online http://{RUNTIME_HOST}:{RUNTIME_PORT} token={STARTUP_TOKEN[:8]}...")
+    print(f"[VARDI] Local core online http://{RUNTIME_HOST}:{RUNTIME_PORT} token={STARTUP_TOKEN[:8]}...")
     try:
         yield
     finally:
@@ -468,8 +468,8 @@ async def _lifespan(application: FastAPI):
         if FEATURE_MODULES_LOADED:
             clipboard_manager.stop()
             usage_tracker.stop()
-        if ADVANCED_MODULES_LOADED and living_jarvis:
-            living_jarvis.stop()
+        if ADVANCED_MODULES_LOADED and living_vardi:
+            living_vardi.stop()
 
 
 # ─── App Init ─────────────────────────────────────────────────────────────────
@@ -488,40 +488,40 @@ app.add_middleware(
 connected_clients: list[WebSocket] = []
 
 try:
-    from jarvis_memory import router as jarvis_memory_router
-    app.include_router(jarvis_memory_router)
+    from vardi_memory import router as vardi_memory_router
+    app.include_router(vardi_memory_router)
 except Exception as _exc:
-    print(f"[JARWIS] jarvis_memory router skipped: {_exc}")
+    print(f"[VARDI] vardi_memory router skipped: {_exc}")
 
 try:
-    from jarvis_protocols import router as jarvis_protocols_router
-    app.include_router(jarvis_protocols_router)
+    from vardi_protocols import router as vardi_protocols_router
+    app.include_router(vardi_protocols_router)
 except Exception as _exc:
-    print(f"[JARWIS] jarvis_protocols router skipped: {_exc}")
+    print(f"[VARDI] vardi_protocols router skipped: {_exc}")
 
 try:
-    from jarvis_vision import router as jarvis_vision_router
-    app.include_router(jarvis_vision_router)
+    from vardi_vision import router as vardi_vision_router
+    app.include_router(vardi_vision_router)
 except Exception as _exc:
-    print(f"[JARWIS] jarvis_vision router skipped: {_exc}")
+    print(f"[VARDI] vardi_vision router skipped: {_exc}")
 
 try:
-    from jarvis_iot import router as jarvis_iot_router
-    app.include_router(jarvis_iot_router)
+    from vardi_iot import router as vardi_iot_router
+    app.include_router(vardi_iot_router)
 except Exception as _exc:
-    print(f"[JARWIS] jarvis_iot router skipped: {_exc}")
+    print(f"[VARDI] vardi_iot router skipped: {_exc}")
 
 try:
-    from jarvis_workshop import router as jarvis_workshop_router
-    app.include_router(jarvis_workshop_router)
+    from vardi_workshop import router as vardi_workshop_router
+    app.include_router(vardi_workshop_router)
 except Exception as _exc:
-    print(f"[JARWIS] jarvis_workshop router skipped: {_exc}")
+    print(f"[VARDI] vardi_workshop router skipped: {_exc}")
 
 try:
-    from jarvis_hud import router as jarvis_hud_router
-    app.include_router(jarvis_hud_router)
+    from vardi_hud import router as vardi_hud_router
+    app.include_router(vardi_hud_router)
 except Exception as _exc:
-    print(f"[JARWIS] jarvis_hud router skipped: {_exc}")
+    print(f"[VARDI] vardi_hud router skipped: {_exc}")
 
 
 def _action_log_path() -> str:
@@ -607,7 +607,7 @@ def _owner_mode_status() -> dict:
         "confirm_high_risk_actions": bool(features.get("confirm_high_risk_actions", False)) and not owner_mode,
         "admin": bool(is_admin()) if MODULES_LOADED else False,
         "developer_mode": bool(features.get("developer_mode", False)),
-        "windows_uac_note": "UAC yalnızca mevcut süreç yönetici değilse gösterilir; Sahip Modu JARWIS içi onayları atlar.",
+        "windows_uac_note": "UAC yalnızca mevcut süreç yönetici değilse gösterilir; Sahip Modu VARDI içi onayları atlar.",
     }
 
 
@@ -631,7 +631,7 @@ def _check_github_release(current_version: str) -> dict:
     req = _ureq.Request(
         GITHUB_RELEASES_API,
         headers={
-            "User-Agent": f"Jarwis/{current_version}",
+            "User-Agent": f"Vardi/{current_version}",
             "Accept": "application/vnd.github+json",
         },
     )
@@ -725,7 +725,7 @@ def _telemetry_details_snapshot() -> dict[str, Any]:
         if time.monotonic() - _TELEMETRY_DETAILS_UPDATED_AT >= TELEMETRY_DETAILS_TTL_SEC and not _TELEMETRY_DETAILS_REFRESHING:
             _TELEMETRY_DETAILS_REFRESHING = True
             try:
-                threading.Thread(target=_refresh_telemetry_details, name="jarwis-telemetry-details", daemon=True).start()
+                threading.Thread(target=_refresh_telemetry_details, name="vardi-telemetry-details", daemon=True).start()
             except Exception:
                 _TELEMETRY_DETAILS_REFRESHING = False
         return dict(_TELEMETRY_DETAILS)
@@ -794,7 +794,7 @@ async def root():
     if os.path.exists(html_path):
         return FileResponse(html_path, media_type="text/html")
     payload = version_payload()
-    payload.update({"status": "JARWIS local core online", "standalone": MODULES_LOADED})
+    payload.update({"status": "VARDI local core online", "standalone": MODULES_LOADED})
     return payload
 
 
@@ -856,14 +856,14 @@ async def serve_js():
     return _safe_file_response("app.js", "application/javascript")
 
 
-@app.get("/jarvis_hud.css")
+@app.get("/vardi_hud.css")
 async def serve_hud_css():
-    return _safe_file_response("jarvis_hud.css", "text/css")
+    return _safe_file_response("vardi_hud.css", "text/css")
 
 
-@app.get("/jarvis_hud.js")
+@app.get("/vardi_hud.js")
 async def serve_hud_js():
-    return _safe_file_response("jarvis_hud.js", "application/javascript")
+    return _safe_file_response("vardi_hud.js", "application/javascript")
 
 
 @app.post("/api/local-model/start")
@@ -879,20 +879,20 @@ async def api_start_local_model():
         return {"success": False, "error": str(exc)}
 
 
-@app.get("/jarwis_logo.svg")
+@app.get("/vardi_logo.svg")
 async def serve_logo_svg():
-    return _safe_file_response("jarwis_logo.svg", "image/svg+xml")
+    return _safe_file_response("vardi_logo.svg", "image/svg+xml")
 
 
-@app.get("/jarwis_logo.png")
+@app.get("/vardi_logo.png")
 async def serve_logo_png():
-    return _safe_file_response("jarwis_logo.png", "image/png")
+    return _safe_file_response("vardi_logo.png", "image/png")
 
 
 @app.get("/favicon.ico")
-@app.get("/jarwis_logo.ico")
+@app.get("/vardi_logo.ico")
 async def serve_logo_ico():
-    return _safe_file_response("jarwis_logo.ico", "image/x-icon")
+    return _safe_file_response("vardi_logo.ico", "image/x-icon")
 
 
 @app.get("/hologram_globe.webm")
@@ -927,7 +927,7 @@ async def serve_media(filename: str):
 @app.get("/music/youtube-lite")
 async def youtube_lite(query: str = ""):
     q = urllib.parse.unquote_plus(query or "").strip()
-    safe_q = html.escape(q or "JARWIS music")
+    safe_q = html.escape(q or "VARDI music")
     video_id = resolve_youtube_video_id(q)
     if video_id:
         embed_url = f"https://www.youtube-nocookie.com/embed/{video_id}?autoplay=1&playsinline=1&controls=1&modestbranding=1&rel=0&vq=tiny&enablejsapi=1"
@@ -943,7 +943,7 @@ async def youtube_lite(query: str = ""):
     }}, 1200);
   </script>"""
     else:
-        search = html.escape(f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(q or 'JARWIS music')}")
+        search = html.escape(f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(q or 'VARDI music')}")
         player_html = f"""
   <div class="fallback">
     <strong>Video otomatik çözülemedi.</strong>
@@ -954,7 +954,7 @@ async def youtube_lite(query: str = ""):
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>JARWIS YouTube Lite</title>
+  <title>VARDI YouTube Lite</title>
   <style>
     html,body{{height:100%;margin:0;background:#020617;color:#e2e8f0;font-family:system-ui,sans-serif}}
     #player{{position:fixed;inset:0;width:100%;height:100%;border:0}}
@@ -966,7 +966,7 @@ async def youtube_lite(query: str = ""):
 </head>
 <body>
   {player_html}
-  <div class="bar"><strong>JARWIS Lite:</strong> {safe_q} için ilk video açılıyor. Kalite düşük bant genişliği için tiny/144p isteniyor.</div>
+  <div class="bar"><strong>VARDI Lite:</strong> {safe_q} için ilk video açılıyor. Kalite düşük bant genişliği için tiny/144p isteniyor.</div>
 </body>
 </html>""")
 
@@ -1319,8 +1319,8 @@ def _full_capacity_policy(body: dict) -> dict:
 
 
 def _auto_stt_install_enabled() -> bool:
-    """Return whether JARWIS may queue the recommended local STT model."""
-    if os.environ.get("JARWIS_DISABLE_AUTO_STT_INSTALL", "").lower() in {"1", "true", "yes"}:
+    """Return whether VARDI may queue the recommended local STT model."""
+    if os.environ.get("VARDI_DISABLE_AUTO_STT_INSTALL", "").lower() in {"1", "true", "yes"}:
         return False
     if not SETTINGS_LOADED:
         return True
@@ -1390,10 +1390,10 @@ def _voice_fast_status_payload() -> dict:
 def _full_capacity_status() -> dict:
     settings = load_settings(include_secrets=True) if SETTINGS_LOADED else {}
     ai = settings.get("ai", {}) if isinstance(settings, dict) else {}
-    build_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist_portable", "JarwisOmega")
+    build_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist_portable", "Vardi")
     if getattr(sys, "frozen", False):
         build_root = os.path.dirname(sys.executable)
-    exe_path = os.path.join(build_root, "JarwisOmega.exe")
+    exe_path = os.path.join(build_root, "Vardi.exe")
     internal_path = os.path.join(build_root, "_internal")
     voice_status_payload = _voice_fast_status_payload()
     stt_payload = _stt_fast_status_payload()
@@ -1427,7 +1427,7 @@ def _full_capacity_status() -> dict:
             "frozen": bool(getattr(sys, "frozen", False)),
             "exe_path": exe_path,
             "internal_path": internal_path,
-            "portable_zip": str(Path(BASE_DIR).parent / "release" / "JarwisOmega_Portable.zip") if not getattr(sys, "frozen", False) else "",
+            "portable_zip": str(Path(BASE_DIR).parent / "release" / "Vardi_Portable.zip") if not getattr(sys, "frozen", False) else "",
         },
         "ai": {
             "provider": ai.get("provider", "gemini"),
@@ -1439,7 +1439,7 @@ def _full_capacity_status() -> dict:
         "integrations": integration_status_payload.get("integrations", {}),
         "notes": [
             "Telegram/WhatsApp Business/Zapier icin kullanicinin kendi hesap/API bilgileri gerekir.",
-            "Yerel STT modeli JARWIS tarafindan donanima gore otomatik secilir ve eksikse kuruluma alinir.",
+            "Yerel STT modeli VARDI tarafindan donanima gore otomatik secilir ve eksikse kuruluma alinir.",
             "Admin gerektiren sistem islemleri admin olmadan guvenli sekilde pas gecilir.",
         ],
     }
@@ -1807,7 +1807,7 @@ def _control_center_payload() -> dict:
     voice = full.get("voice", {})
     stt = full.get("stt", {})
     capability = capability_hub.overview() if CAPABILITY_HUB_LOADED and capability_hub else {"categories": [], "counts": {}}
-    living_status = living_jarvis.status() if ADVANCED_MODULES_LOADED and living_jarvis else {"running": False, "events": []}
+    living_status = living_vardi.status() if ADVANCED_MODULES_LOADED and living_vardi else {"running": False, "events": []}
     owner_status = owner_helper.status() if ADVANCED_MODULES_LOADED and owner_helper else {"admin": False, "task_installed": False}
     rollback_status = rollback_manager.list(limit=5) if ADVANCED_MODULES_LOADED and rollback_manager else {"count": 0, "items": []}
     health_status = pc_health_monitor.score() if ADVANCED_MODULES_LOADED and pc_health_monitor else {"score": 0, "status": "unavailable"}
@@ -1823,7 +1823,7 @@ def _control_center_payload() -> dict:
         {"id": "live_expansion", "title": "Canlı Genişleme", "status": "ready" if expansion.get("success") else "needs_setup", "metric": f"{expansion_counts.get('wired', 0)} bağlı / {expansion.get('total', 0)} kayıt"},
         {"id": "showcase", "title": "Reklamlık Özellikler", "status": "ready" if showcase.get("success") else "needs_setup", "metric": f"{showcase_counts.get('passed', 0)} passed / {showcase.get('total', 0)} özellik"},
         {"id": "pc_health", "title": "PC Sağlık Skoru", "status": health_status.get("status", "ready"), "metric": f"{health_status.get('score', 0)}/100"},
-        {"id": "living", "title": "Canlı JARWIS", "status": "watching" if living_status.get("running") else "needs_setup", "metric": f"{len(living_status.get('events') or [])} son olay"},
+        {"id": "living", "title": "Canlı VARDI", "status": "watching" if living_status.get("running") else "needs_setup", "metric": f"{len(living_status.get('events') or [])} son olay"},
         {"id": "owner_helper", "title": "Sahip Yardımcısı", "status": "active" if owner_status.get("admin") or owner_status.get("task_installed") else "needs_setup", "metric": "Admin hazır" if owner_status.get("admin") else ("Yardımcı kurulu" if owner_status.get("task_installed") else "Kurulum bekliyor")},
         {"id": "rollback", "title": "Geri Alma", "status": "ready" if rollback_status.get("count", 0) else "idle", "metric": f"{rollback_status.get('count', 0)} kayıt"},
         {"id": "plugins", "title": "Eklenti Kaydı", "status": "ready", "metric": f"{len(plugin_status.get('enabled') or [])} aktif"},
@@ -1890,7 +1890,7 @@ def _self_test_payload() -> dict:
     add("security_overview", bool(_security_overview().get("success")))
     add("usage_summary", bool(_usage_summary().get("success")))
     add("mobile_bridge", len(_mobile_templates()) >= 4 and Path(BASE_DIR, "mobile.html").is_file())
-    add("advanced_brain_modules", bool(ADVANCED_MODULES_LOADED), {"living": bool(living_jarvis), "rollback": bool(rollback_manager), "owner_helper": bool(owner_helper)})
+    add("advanced_brain_modules", bool(ADVANCED_MODULES_LOADED), {"living": bool(living_vardi), "rollback": bool(rollback_manager), "owner_helper": bool(owner_helper)})
     add("app_adapters", bool(ADVANCED_MODULES_LOADED and steam_adapter and spotify_adapter))
     add("pc_health", bool(ADVANCED_MODULES_LOADED and pc_health_monitor and pc_health_monitor.score().get("success")))
     add("smart_file_cleaner", bool(ADVANCED_MODULES_LOADED and smart_file_cleaner))
@@ -2023,7 +2023,7 @@ def _mobile_templates() -> list[dict]:
         {
             "id": "phone-mic-ready",
             "title": "Telefon mikrofon modu",
-            "description": "Telefon mic_ready olayı gönderirse JARWIS sesli komut modunu STT kanalına hazırlar.",
+            "description": "Telefon mic_ready olayı gönderirse VARDI sesli komut modunu STT kanalına hazırlar.",
             "trigger": {"type": "mic_ready"},
             "actions": [{"type": "notify", "message": "Telefon mikrofonu hazır. Sesli komut bekleniyor."}],
         },
@@ -2088,7 +2088,7 @@ def _execute_mobile_bridge_action(action: str, params: dict | None = None) -> di
             return {"success": True, "task": scheduled_actions.schedule("open_url", delay_sec=0, params={"url": url, "background": False})}
         return {"success": False, "error": "scheduler_unavailable"}
     if action == "notify":
-        message = str(params.get("message") or "JARWIS bildirimi")
+        message = str(params.get("message") or "VARDI bildirimi")
         if scheduled_actions:
             return {"success": True, "task": scheduled_actions.schedule("notify", delay_sec=0, params={"message": message})}
         return {"success": False, "error": "scheduler_unavailable"}
@@ -2163,7 +2163,7 @@ def _normalize_mobile_screen_actions(actions: object) -> list[dict]:
 
 def _mobile_screen_prompt(user_prompt: str) -> str:
     return (
-        "Sen JARWIS Mobil ekran kontrol planlayicisisin. Kullanici telefonda bir ekranla ilgili komut verdi. "
+        "Sen VARDI Mobil ekran kontrol planlayicisisin. Kullanici telefonda bir ekranla ilgili komut verdi. "
         "Goruntuyu analiz et ve SADECE JSON dondur. Koordinatlar 0.0-1.0 arasi normalize olsun. "
         "Riskli para/mesaj gonderme/silme/satin alma/gizlilik/hesap islemlerinde otomatik aksiyon verme; "
         "kisa aciklama ve actions=[] dondur. JSON semasi: "
@@ -2437,11 +2437,11 @@ async def device_pair_start(request: Request):
     pairing_id = secrets.token_urlsafe(12)
     pin = f"{secrets.randbelow(1_000_000):06d}"
     expires_at = time.time() + MOBILE_PAIRING_TTL_SEC
-    label = str(body.get("label") or "JARWIS Mobil Eşleşme")[:80]
+    label = str(body.get("label") or "VARDI Mobil Eşleşme")[:80]
     MOBILE_PAIRINGS[pairing_id] = {"pin": pin, "expires_at": expires_at, "label": label}
     host = _mobile_pairing_base_url(request, str(body.get("host") or ""))
     qr_payload = {
-        "type": "jarwis_pairing",
+        "type": "vardi_pairing",
         "pairing_id": pairing_id,
         "pin": pin,
         "host": host,
@@ -3280,30 +3280,30 @@ async def api_owner_helper_run():
 
 @app.get("/api/living/status")
 async def api_living_status():
-    if not (ADVANCED_MODULES_LOADED and living_jarvis):
-        return err("Canlı JARWIS kullanılamıyor")
-    return ok(living_jarvis.status())
+    if not (ADVANCED_MODULES_LOADED and living_vardi):
+        return err("Canlı VARDI kullanılamıyor")
+    return ok(living_vardi.status())
 
 
 @app.get("/api/living/events")
 async def api_living_events(limit: int = 50):
-    if not (ADVANCED_MODULES_LOADED and living_jarvis):
-        return err("Canlı JARWIS kullanılamıyor")
-    return ok(living_jarvis.events(limit=limit))
+    if not (ADVANCED_MODULES_LOADED and living_vardi):
+        return err("Canlı VARDI kullanılamıyor")
+    return ok(living_vardi.events(limit=limit))
 
 
 @app.delete("/api/living/events")
 async def api_living_events_clear():
-    if not (ADVANCED_MODULES_LOADED and living_jarvis):
-        return err("Canlı JARWIS kullanılamıyor")
-    return ok(living_jarvis.clear(), "living_events_cleared")
+    if not (ADVANCED_MODULES_LOADED and living_vardi):
+        return err("Canlı VARDI kullanılamıyor")
+    return ok(living_vardi.clear(), "living_events_cleared")
 
 
 @app.post("/api/living/policy")
 async def api_living_policy(request: Request):
-    if not (ADVANCED_MODULES_LOADED and living_jarvis):
-        return err("Canlı JARWIS kullanılamıyor")
-    return ok(living_jarvis.update_policy(await _json_dict(request)), "living_policy_updated")
+    if not (ADVANCED_MODULES_LOADED and living_vardi):
+        return err("Canlı VARDI kullanılamıyor")
+    return ok(living_vardi.update_policy(await _json_dict(request)), "living_policy_updated")
 
 
 @app.get("/api/rollback")
@@ -3616,7 +3616,7 @@ async def api_i18n_auto_translate(request: Request):
         from ai_client import generate_text
 
         prompt = (
-            "Translate these JARWIS OMEGA desktop application UI strings from Turkish into "
+            "Translate these VARDI desktop application UI strings from Turkish into "
             f"language code {language}. Keep product names, keyboard shortcuts, file extensions, "
             "API/model names, placeholders, numbers, and emoji unchanged. Return only a compact "
             "JSON object whose keys are the exact original strings and values are the translations.\n\n"
@@ -4524,7 +4524,7 @@ async def api_download_list():
 
 @app.get("/api/downloads/stale")
 async def downloads_stale(min_days: int = 14, min_mb: float = 20.0):
-    from jarwis_downloads_organizer import scan_stale_installers
+    from vardi_downloads_organizer import scan_stale_installers
 
     return await asyncio.to_thread(scan_stale_installers, None, min_days=min_days, min_mb=min_mb)
 
@@ -4807,14 +4807,14 @@ async def quick_automations_run(request: Request):
 
 @app.get("/api/aliases")
 async def aliases_list():
-    from jarwis_aliases import AliasManager
+    from vardi_aliases import AliasManager
 
     return {"success": True, "aliases": AliasManager().list_aliases()}
 
 
 @app.post("/api/aliases")
 async def aliases_learn(request: Request):
-    from jarwis_aliases import AliasManager
+    from vardi_aliases import AliasManager
 
     body = await _json_dict(request)
     try:
@@ -4826,14 +4826,14 @@ async def aliases_learn(request: Request):
 
 @app.delete("/api/aliases/{name}")
 async def aliases_delete(name: str):
-    from jarwis_aliases import AliasManager
+    from vardi_aliases import AliasManager
 
     return {"success": AliasManager().delete(name)}
 
 
 @app.post("/api/aliases/launch")
 async def aliases_launch(request: Request):
-    from jarwis_aliases import AliasManager
+    from vardi_aliases import AliasManager
 
     body = await _json_dict(request)
     return await asyncio.to_thread(AliasManager().launch, str(body.get("name") or ""))
@@ -4841,7 +4841,7 @@ async def aliases_launch(request: Request):
 
 @app.post("/api/screen-intel/summarize")
 async def screen_intel_summarize(request: Request):
-    from jarwis_screen_intel import summarize_screen
+    from vardi_screen_intel import summarize_screen
 
     body = await _json_dict(request)
     q = str(body.get("question") or "Ekranda ne yazıyor? 3 kısa maddeyle Türkçe özetle.")
@@ -4858,7 +4858,7 @@ async def screen_intel_summarize(request: Request):
 
 @app.post("/api/screen-intel/translate")
 async def screen_intel_translate():
-    from jarwis_screen_intel import translate_screen
+    from vardi_screen_intel import translate_screen
 
     res = await asyncio.to_thread(translate_screen, screen_pilot if FEATURE_MODULES_LOADED else None)
     if res.get("success") and res.get("items"):
@@ -4874,7 +4874,7 @@ async def screen_intel_translate():
 
 @app.post("/api/screen-intel/transform")
 async def screen_intel_transform(request: Request):
-    from jarwis_screen_intel import transform_text
+    from vardi_screen_intel import transform_text
 
     body = await _json_dict(request)
     return await asyncio.to_thread(transform_text, str(body.get("text") or ""), str(body.get("mode") or "duzelt"))
@@ -4882,7 +4882,7 @@ async def screen_intel_transform(request: Request):
 
 @app.post("/api/downloads/organize")
 async def downloads_organize(request: Request):
-    from jarwis_downloads_organizer import organize_folder
+    from vardi_downloads_organizer import organize_folder
 
     body = await _json_dict(request)
     return await asyncio.to_thread(organize_folder, None, dry_run=bool(body.get("dry_run", False)))
@@ -4890,7 +4890,7 @@ async def downloads_organize(request: Request):
 
 @app.get("/api/timers")
 async def timers_list():
-    from jarwis_timers import TimerReminderManager
+    from vardi_timers import TimerReminderManager
 
     tm = globals().get("timer_manager") or TimerReminderManager()
     return {"success": True, "timers": tm.list_active()}
@@ -4898,7 +4898,7 @@ async def timers_list():
 
 @app.post("/api/timers")
 async def timers_add(request: Request):
-    from jarwis_timers import TimerReminderManager, parse_turkish_timer
+    from vardi_timers import TimerReminderManager, parse_turkish_timer
 
     body = await _json_dict(request)
     tm = globals().get("timer_manager") or TimerReminderManager()
@@ -4915,7 +4915,7 @@ async def timers_add(request: Request):
 
 @app.delete("/api/timers/{timer_id}")
 async def timers_cancel(timer_id: str):
-    from jarwis_timers import TimerReminderManager
+    from vardi_timers import TimerReminderManager
 
     tm = globals().get("timer_manager") or TimerReminderManager()
     return {"success": tm.cancel(timer_id)}
@@ -4923,21 +4923,21 @@ async def timers_cancel(timer_id: str):
 
 @app.get("/api/briefing/morning")
 async def briefing_morning():
-    from jarwis_timers import build_morning_briefing
+    from vardi_timers import build_morning_briefing
 
     return await asyncio.to_thread(build_morning_briefing)
 
 
 @app.get("/api/audio-mixer/apps")
 async def audio_mixer_apps():
-    from jarwis_audio_mixer import list_audio_apps
+    from vardi_audio_mixer import list_audio_apps
 
     return await asyncio.to_thread(list_audio_apps)
 
 
 @app.post("/api/audio-mixer/set")
 async def audio_mixer_set(request: Request):
-    from jarwis_audio_mixer import set_app_volume
+    from vardi_audio_mixer import set_app_volume
 
     body = await _json_dict(request)
     vol = int(body["volume"]) if body.get("volume") is not None else None
@@ -4947,7 +4947,7 @@ async def audio_mixer_set(request: Request):
 
 @app.post("/api/workspace/preset")
 async def workspace_preset(request: Request):
-    from jarwis_workspace import apply_preset
+    from vardi_workspace import apply_preset
 
     body = await _json_dict(request)
     return await asyncio.to_thread(apply_preset, str(body.get("preset") or "kodlama"))
@@ -4955,7 +4955,7 @@ async def workspace_preset(request: Request):
 
 @app.get("/api/second-brain/search")
 async def second_brain_search(q: str = "", limit: int = 25):
-    from jarwis_second_brain import SecondBrain
+    from vardi_second_brain import SecondBrain
 
     sb = globals().get("second_brain") or SecondBrain()
     return {"success": True, "items": sb.search(q, limit)}
@@ -5370,7 +5370,7 @@ async def firewall_connections():
 async def ws_telemetry(websocket: WebSocket):
     await websocket.accept()
     connected_clients.append(websocket)
-    print(f"[JARWIS-LINK] WebSocket client connected ({len(connected_clients)} total)")
+    print(f"[VARDI-LINK] WebSocket client connected ({len(connected_clients)} total)")
     try:
         while True:
             telemetry = get_system_telemetry()
@@ -5382,9 +5382,9 @@ async def ws_telemetry(websocket: WebSocket):
     except WebSocketDisconnect:
         if websocket in connected_clients:
             connected_clients.remove(websocket)
-        print(f"[JARWIS-LINK] WebSocket client disconnected ({len(connected_clients)} total)")
+        print(f"[VARDI-LINK] WebSocket client disconnected ({len(connected_clients)} total)")
     except Exception as e:
-        print(f"[JARWIS-LINK] WebSocket error: {e}")
+        print(f"[VARDI-LINK] WebSocket error: {e}")
         if websocket in connected_clients:
             connected_clients.remove(websocket)
 

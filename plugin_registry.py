@@ -1,11 +1,11 @@
-"""Lightweight local plugin registry for future JARWIS extensions."""
+"""Lightweight local plugin registry for future VARDI extensions."""
 
 from __future__ import annotations
 
 import time
 from typing import Any
 
-from jarwis_core import data_dir, load_json, save_json
+from vardi_core import data_dir, load_json, save_json
 
 
 DEFAULT_PLUGINS = [
@@ -17,7 +17,7 @@ DEFAULT_PLUGINS = [
 
 
 class PluginRegistry:
-    """Store enabled/disabled state for modular JARWIS capabilities."""
+    """Store enabled/disabled state for modular VARDI capabilities."""
 
     def __init__(self) -> None:
         self.path = data_dir() / "plugin_registry.json"

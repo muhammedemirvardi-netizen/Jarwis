@@ -1,6 +1,6 @@
-"""Central version metadata for JARWIS."""
+"""Central version metadata for VARDI."""
 
-APP_NAME = "JARWIS"
+APP_NAME = "VARDI"
 APP_VERSION = "1.2"
 APP_CODENAME = "Release"
 APP_CHANNEL = "standalone"

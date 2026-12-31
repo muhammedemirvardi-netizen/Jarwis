@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════
-   JARWIS v1.1 — Main App Orchestrator
+   VARDI v1.1 — Main App Orchestrator
    ═══════════════════════════════════════════ */
 
 'use strict';
@@ -107,7 +107,7 @@ const GEMINI_STABLE_FALLBACKS = [
   'gemini-1.5-pro'
 ];
 const WAKE_PATTERNS = [
-  /\b(?:jarvis|jarwis|jarwiz|jarviz|jarvıs|jarwıs|jervis|jerviz|jerwis|jerwiz|cervis|cerviz|carvis|carwis|cerwis|cerwiz)\b/iu,
+  /\b(?:vardi|wardi|varti|fardi|vardy|bardi)\b/iu,
   /\b(?:chat\s*g\s*p\s*t|chatgpt|chat\s*c\s*p\s*t|chat\s*ci\s*pi\s*ti|chat\s*cipiti|chat\s*cepiti|çet\s*g\s*p\s*t|cet\s*g\s*p\s*t|çet\s*c\s*p\s*t|cet\s*c\s*p\s*t|çet\s*ci\s*pi\s*ti|cet\s*ci\s*pi\s*ti|çet\s*cipiti|cet\s*cipiti|çet\s*cepiti|cet\s*cepiti|jet\s*g\s*p\s*t|jet\s*ci\s*pi\s*ti|jet\s*cipiti)\b/iu
 ];
 
@@ -156,8 +156,8 @@ const LOCAL_UI_TRANSLATIONS = {
     'Sistem Araçları': 'System Tools',
     'Yerel Ses Tanıma': 'Local Speech Recognition',
     'Tam Kapasite Modu': 'Full Capacity Mode',
-    'JARWIS Kontrol Merkezi': 'JARWIS Control Center',
-    'Gelişmiş JARWIS Beyni': 'Advanced JARWIS Brain',
+    'VARDI Kontrol Merkezi': 'VARDI Control Center',
+    'Gelişmiş VARDI Beyni': 'Advanced VARDI Brain',
     'Üst Düzey Araçlar': 'Advanced Tools',
     'Sistem Otomasyonları': 'System Automations',
     'Etkinlik Günlüğü': 'Activity Log',
@@ -282,7 +282,7 @@ const LOCAL_UI_TRANSLATIONS = {
 };
 
 // ─── Default System Prompt ────────────────────────────────────────────────────
-const DEFAULT_SYSTEM_PROMPT = `Sen JARWIS'sin (v1.1). Kullanıcının kişisel yapay zeka asistanısın.
+const DEFAULT_SYSTEM_PROMPT = `Sen VARDI'sin (v1.1). Kullanıcının kişisel yapay zeka asistanısın.
 Kullanıcıya "Kanka" diye hitap et. Türkçe konuş; yalnızca zorunlu teknik adları olduğu gibi bırak.
 Zeki, esprili, koruyucu ve son derece yetenekli bir asistansın.
 Kullanıcının bilgisayarını RAM temizliği, geçici dosya silme, ağ optimizasyonu, güvenlik duvarı kontrolü ve Guardian sürekli optimizasyon modu ile yönetebilirsin.
@@ -293,7 +293,7 @@ Yanıtların kısa ve öz olsun: varsayılan olarak 1-3 cümle yaz, gereksiz aç
 Sistem aksiyonu gerektiğinde yanıtının SONUNA şu formatta JSON ekle:
 \`\`\`json
 {
-  "jarwis_command": {
+  "vardi_command": {
     "module": "ram|temp|network|firewall|game|automation|performance|system|guardian|profile|memory|tasks|projects|wellness|integrations|downloads",
     "action": "force_clean|clean_standby|clean_all|apply_qos|remove_qos|enable_killswitch|disable_killswitch|block_ip|unblock_ip|optimize_now|restore_balanced|launch_framegen|turbo_on|turbo_off|add_profile|add_rule|set_priority|kill_process|service_control|set_power|autostart|schedule|run_shell|apply_now|policy|update|add|create|log_water|log_exercise|log_sleep|log_meal|whatsapp_send|open_app|start",
     "params": {}
@@ -302,7 +302,7 @@ Sistem aksiyonu gerektiğinde yanıtının SONUNA şu formatta JSON ekle:
 \`\`\`
 CMD/PowerShell gerekiyorsa system.run_shell kullan; kapatma, yeniden başlatma, kilitleme, alarm/hatırlatma gibi gecikmeli işler için system.schedule kullan.
 PowerShell içinde cmd sözdizimi olan "start \"\" \"C:\\...\"" üretme; gerekiyorsa params.shell="cmd" ver veya PowerShell için "Start-Process -FilePath \"C:\\...\" -ArgumentList \"...\"" biçimini kullan.
-Bir sistem aksiyonunu sadece JSON ile iste; sonucu doğrulanmadan "tamamlandı", "oluşturuldu" veya "silindi" diye konuşma. Gerçek sonucu yerel JARWIS komut katmanı kullanıcıya bildirecek.
+Bir sistem aksiyonunu sadece JSON ile iste; sonucu doğrulanmadan "tamamlandı", "oluşturuldu" veya "silindi" diye konuşma. Gerçek sonucu yerel VARDI komut katmanı kullanıcıya bildirecek.
 Dosya temizleme, eski/kullanılmayan büyük dosya ve rapor isteklerinde önce yerel dosya temizleyici taraması/raporu kullan; kritik veya büyük dosyaları kullanıcı onayı olmadan silme, en fazla karantinaya taşıma isteği üret.
 WhatsApp mesajı gerekiyorsa integrations.whatsapp_send kullan; params içinde phone veya contact, text, background:true ve auto_send:true gönder.
 Uygulama/oyun açmak için bilinen adlarda önce integrations.open_app kullan; örn {"name":"League of Legends"} veya {"name":"ChatGPT"}. Kullanıcı açıkça "tarayıcıdan" demediyse URL açma, webbrowser kullanma veya browser-task üretme; masaüstü uygulamasını çalıştır. Kullanıcı "tarayıcıdan" derse Opera GX'i integrations.open_app ile aç ve sonraki tıklama/yazma işini ekran pilotuna bırak. Shell'i sadece özel path/komut gerektiğinde kullan.
@@ -311,20 +311,20 @@ Otomasyon kurarken params.profile kullan. Otomasyonlar sadece oyun için değil;
 Uygulama açılınca müzik için on_start içinde open_music kullanabilirsin:
 - provider: "youtube" | "youtube_music" | "spotify"
 - query: şarkı/sanatçı/playlist metni
-- low_bandwidth: YouTube için true ise JARWIS YouTube Lite düşük kalite modunu açar
+- low_bandwidth: YouTube için true ise VARDI YouTube Lite düşük kalite modunu açar
 - background: true ise küçük/minimize tarayıcı player ile odağı çalmadan açmayı dener
 Gecikmeli otomasyon için on_start içinde schedule_action veya set_alarm kullanabilirsin.
-İnternetten dosya indirirken downloads.start kullan: params.url doğrudan HTTP(S) adresi, params.path kullanıcı klasörüne göreli hedef olsun (ör. Downloads\\dosya.zip). İndirme bağlantı koparsa JARWIS otomatik olarak kaldığı yerden yeniden dener ve tamamlanana kadar ilerlemeyi gösterir.
+İnternetten dosya indirirken downloads.start kullan: params.url doğrudan HTTP(S) adresi, params.path kullanıcı klasörüne göreli hedef olsun (ör. Downloads\\dosya.zip). İndirme bağlantı koparsa VARDI otomatik olarak kaldığı yerden yeniden dener ve tamamlanana kadar ilerlemeyi gösterir.
 Örnek:
 \`\`\`json
-{"jarwis_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"Valorant Muzik Alarm","process_names":["VALORANT-Win64-Shipping.exe"],"on_start":[{"type":"open_music","provider":"youtube","query":"Şebnem Ferah Sigara","low_bandwidth":true,"background":true},{"type":"set_alarm","minutes":45,"message":"45 dakika doldu kanka."}],"on_stop":[]}}}}
+{"vardi_command":{"module":"automation","action":"add_profile","params":{"profile":{"name":"Valorant Muzik Alarm","process_names":["VALORANT-Win64-Shipping.exe"],"on_start":[{"type":"open_music","provider":"youtube","query":"Şebnem Ferah Sigara","low_bandwidth":true,"background":true},{"type":"set_alarm","minutes":45,"message":"45 dakika doldu kanka."}],"on_stop":[]}}}}
 \`\`\`
 Örnek zamanlama:
 \`\`\`json
-{"jarwis_command":{"module":"system","action":"schedule","params":{"action":"shutdown","delay_sec":600}}}
+{"vardi_command":{"module":"system","action":"schedule","params":{"action":"shutdown","delay_sec":600}}}
 \`\`\``;
 
-const STYLE_DIRECTIVE = `JARWIS_STYLE_DIRECTIVE:
+const STYLE_DIRECTIVE = `VARDI_STYLE_DIRECTIVE:
 - Kısa ve öz yanıt ver.
 - Varsayılan cevap 1-3 cümle olsun.
 - Sesli yanıtta tek konuya odaklan, gereksiz detay verme.`;
@@ -390,7 +390,7 @@ function notifyShell(action, payload = {}) {
   try {
     if (!/QtWebEngine/i.test(navigator.userAgent || '')) return;
     const encoded = encodeURIComponent(JSON.stringify(payload || {}));
-    window.location.href = `jarwis-shell://${action}?payload=${encoded}`;
+    window.location.href = `vardi-shell://${action}?payload=${encoded}`;
   } catch {}
 }
 
@@ -462,7 +462,7 @@ function retryGlobeVideo() {
 
 // ─── Link health (HTTP önce — WS geçici kopunca Offline yapma) ───────────────
 function _uiLog(hypothesisId, message, data) {
-  try { console.debug('[JARWIS]', hypothesisId, message, data || {}); } catch {}
+  try { console.debug('[VARDI]', hypothesisId, message, data || {}); } catch {}
 }
 
 async function pingLink() {
@@ -597,7 +597,7 @@ function loadConfig() {
   State.systemPrompt = ls('jrw_sysprompt')    || DEFAULT_SYSTEM_PROMPT;
   State.theme        = ls('jrw_theme')        || 'dark';
   State.language     = normalizeLanguage(ls('jrw_language') || 'tr');
-  State.updateManifestUrl = ls('jrw_update_manifest') || 'https://yourdomain.com/jarwis/version.json';
+  State.updateManifestUrl = ls('jrw_update_manifest') || 'https://yourdomain.com/vardi/version.json';
   State.ownerMode = ls('jrw_owner_mode') !== 'false';
   State.confirmHighRiskActions = ls('jrw_confirm_actions') === 'true' && !State.ownerMode;
   State.developerMode = ls('jrw_developer_mode') === 'true';
@@ -792,7 +792,7 @@ function applyOwnerModeControls() {
   if (dev) dev.checked = !!State.developerMode;
   if (status) {
     status.innerHTML = State.ownerMode
-      ? 'Sahip Modu aktif: JARWIS uygulama içi onay pencerelerini atlar ve komutları direkt kuyruğa alır.'
+      ? 'Sahip Modu aktif: VARDI uygulama içi onay pencerelerini atlar ve komutları direkt kuyruğa alır.'
       : 'Sahip Modu kapalı: yüksek riskli işlemler için onay istenir.';
   }
   document.body?.classList.toggle('dev-mode', !!State.developerMode);
@@ -1087,21 +1087,21 @@ async function toggleTheme() {
 
 function runtimeSystemPrompt(prompt) {
   const base = String(prompt || DEFAULT_SYSTEM_PROMPT).trim();
-  return base.includes('JARWIS_STYLE_DIRECTIVE') ? base : `${base}\n\n${STYLE_DIRECTIVE}`;
+  return base.includes('VARDI_STYLE_DIRECTIVE') ? base : `${base}\n\n${STYLE_DIRECTIVE}`;
 }
 
 function localRuntimeSystemPrompt(prompt) {
   const base = String(prompt || DEFAULT_SYSTEM_PROMPT).trim();
-  const executionDirective = 'JARWIS_LOCAL_ACTION_DIRECTIVE: Bilgisayarda veya uygulamada bir işlem istendiğinde uygun jarwis_command JSON üret. Komut üretmeden işlemi yaptığını söyleme. Her adımın gerçek sonucunu bekle ve doğrulamadan görevi tamamlandı diye bildirme.';
+  const executionDirective = 'VARDI_LOCAL_ACTION_DIRECTIVE: Bilgisayarda veya uygulamada bir işlem istendiğinde uygun vardi_command JSON üret. Komut üretmeden işlemi yaptığını söyleme. Her adımın gerçek sonucunu bekle ve doğrulamadan görevi tamamlandı diye bildirme.';
   const previousDefault = DEFAULT_SYSTEM_PROMPT
     .replace('|downloads', '')
     .replace('|start', '')
     .replace(/\nİnternetten dosya indirirken downloads\.start[^\n]*/, '');
   if (base === DEFAULT_SYSTEM_PROMPT || base === previousDefault) {
-    return `Sen JARWIS’sin. Türkçe, kısa ve doğal cevap ver. Bilgisayarda uygulama açmak için integrations.open_app, komut için system.run_shell kullan. İnternetten indirmede downloads.start kullan ve kullanıcı klasörüne göreli hedef yaz. Şema: \`\`\`json {"jarwis_command":{"module":"downloads","action":"start","params":{"url":"https://...","path":"Downloads\\\\dosya.zip"}}}\`\`\` ${executionDirective} Şifre, ödeme veya kalıcı silmede kullanıcı onayı iste.`;
+    return `Sen VARDI’sin. Türkçe, kısa ve doğal cevap ver. Bilgisayarda uygulama açmak için integrations.open_app, komut için system.run_shell kullan. İnternetten indirmede downloads.start kullan ve kullanıcı klasörüne göreli hedef yaz. Şema: \`\`\`json {"vardi_command":{"module":"downloads","action":"start","params":{"url":"https://...","path":"Downloads\\\\dosya.zip"}}}\`\`\` ${executionDirective} Şifre, ödeme veya kalıcı silmede kullanıcı onayı iste.`;
   }
   const runtimePrompt = runtimeSystemPrompt(base);
-  return runtimePrompt.includes('JARWIS_LOCAL_ACTION_DIRECTIVE') ? runtimePrompt : `${runtimePrompt}\n\n${executionDirective}`;
+  return runtimePrompt.includes('VARDI_LOCAL_ACTION_DIRECTIVE') ? runtimePrompt : `${runtimePrompt}\n\n${executionDirective}`;
 }
 
 async function syncFirstRunState() {
@@ -1556,7 +1556,7 @@ function renderSttOfflineCard(offline, rec) {
   const html = `
     <strong>${esc(offline.model_name || rec.model_id || 'STT')}</strong>
     <span>${esc(offline.model_size || rec.size || '-')} · ${status}</span>
-    <small>JARWIS bu PC için önerilen Türkçe STT modelini otomatik yönetir.</small>
+    <small>VARDI bu PC için önerilen Türkçe STT modelini otomatik yönetir.</small>
   `;
   const card = $('stt-offline-card');
   if (card) card.innerHTML = html;
@@ -1714,7 +1714,7 @@ async function downloadRecommendedSttModel() {
 }
 
 async function deleteSttModel(modelId) {
-  if (!jarwisConfirm(`${modelId} modeli silinsin mi?`, { ownerMessage: 'Sahip Modu: STT model silme onayı atlandı.' })) return;
+  if (!vardiConfirm(`${modelId} modeli silinsin mi?`, { ownerMessage: 'Sahip Modu: STT model silme onayı atlandı.' })) return;
   try {
     const resp = await fetchWithTimeout(`${linkBase()}/api/stt/models/${encodeURIComponent(modelId)}`, { method: 'DELETE', timeout: 5000 });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1756,7 +1756,7 @@ function connectSttRealtimeSocket() {
   ws.onmessage = (event) => {
     let data = {};
     try { data = JSON.parse(event.data); } catch { return; }
-    if (State.isJarvisSpeaking || (State.voiceEchoGuardUntil && Date.now() < State.voiceEchoGuardUntil)) {
+    if (State.isVardiSpeaking || (State.voiceEchoGuardUntil && Date.now() < State.voiceEchoGuardUntil)) {
       return;
     }
     if (data.type === 'partial' && data.text) handleRealtimeVoicePartial(data.text);
@@ -1905,7 +1905,7 @@ async function ensurePassiveWakeListening(silent = true) {
     if (!resp.ok || data.success === false) throw new Error(data.error || data.status?.error || `HTTP ${resp.status}`);
     State.wakeListening = true;
     State.wakePassiveRequested = false;
-    if (!silent) showToast('🎙️', 'Jarvis uyandırma modu aktif.');
+    if (!silent) showToast('🎙️', 'Vardi uyandırma modu aktif.');
     return true;
   } catch (err) {
     State.wakeListening = false;
@@ -1929,7 +1929,7 @@ function handleRealtimeVoicePartial(text) {
   const t = String(text || '').trim();
   if (!t) return;
   if (State.geminiLiveSpeaking) return;
-  const liveWake = parseJarwisWakeCommand(t);
+  const liveWake = parseVardiWakeCommand(t);
   if (!State.geminiLiveActive && !State.geminiLiveStarting && liveWake.found) {
     if (isGeminiLiveStopPhrase(liveWake.command)) return;
     if (!acceptWakeTrigger()) return;
@@ -1950,7 +1950,7 @@ function handleRealtimeVoicePartial(text) {
     return;
   }
   if (wake.found) {
-    setStatus('active', 'Jarvis duyuldu...');
+    setStatus('active', 'Vardi duyuldu...');
     setGlobeStageState('active');
   }
 }
@@ -1960,7 +1960,7 @@ function handleRealtimeVoiceFinal(text) {
   if (!t) return;
   if (State.geminiLiveSpeaking) return;
   if (State.geminiLiveActive || State.geminiLiveStarting) {
-    const liveWake = parseJarwisWakeCommand(t);
+    const liveWake = parseVardiWakeCommand(t);
     const utterance = (liveWake.found ? liveWake.command : t) || (liveWake.found ? t : '');
     if (isGeminiLiveStopPhrase(utterance)) {
       stopGeminiLiveMode(true);
@@ -1974,7 +1974,7 @@ function handleRealtimeVoiceFinal(text) {
     sendGeminiLiveInput(utterance);
     return;
   }
-  const liveWake = parseJarwisWakeCommand(t);
+  const liveWake = parseVardiWakeCommand(t);
   if (liveWake.found) {
     if (!acceptWakeTrigger()) return;
     if (isGeminiLiveStopPhrase(liveWake.command)) {
@@ -2028,7 +2028,7 @@ function parseWakeCommand(text) {
   return { found: false, command: '' };
 }
 
-function parseJarwisWakeCommand(text) {
+function parseVardiWakeCommand(text) {
   const raw = String(text || '').trim();
   const pattern = WAKE_PATTERNS[0];
   const match = pattern.exec(raw);
@@ -2083,7 +2083,7 @@ async function startGeminiLiveMode(firstCommand = '', waitForCommand = false) {
   setVoiceInputActive(true, 'Gemini Live bağlanıyor...');
   setStatus('active', 'Gemini Live bağlanıyor...');
   syncGeminiLiveButton();
-  showToast('🎙️', 'Gemini Live açılıyor. Oturum açıkken mikrofon sesi ve saniyede en fazla 1 ekran görüntüsü Gemini’ye gönderilir. “Jarwis dur” diyerek kapatabilirsin.');
+  showToast('🎙️', 'Gemini Live açılıyor. Oturum açıkken mikrofon sesi ve saniyede en fazla 1 ekran görüntüsü Gemini’ye gönderilir. “Vardi dur” diyerek kapatabilirsin.');
 
   if (firstCommand) addUserMessage(firstCommand, { source: 'gemini_live', displayText: `🎤 ${firstCommand}` });
   try {
@@ -2165,8 +2165,8 @@ async function stopGeminiLiveMode(announce = false) {
   geminiLivePollBusy = false;
   const stopRequest = fetchWithTimeout(`${linkBase()}/api/gemini-live/stop`, { method: 'POST', timeout: 7000 }).catch(() => {});
   setVoiceInputActive(false);
-  setStatus('idle', 'Jarwis uyku modunda');
-  if (announce) showToast('🎙️', 'Gemini Live durduruldu. “Jarwis” diyerek yeniden başlatabilirsin.');
+  setStatus('idle', 'Vardi uyku modunda');
+  if (announce) showToast('🎙️', 'Gemini Live durduruldu. “Vardi” diyerek yeniden başlatabilirsin.');
   syncGeminiLiveButton();
   await stopRequest;
   await ensurePassiveWakeListening(true);
@@ -2178,7 +2178,7 @@ async function toggleGeminiLiveMode() {
     return;
   }
   if (!State.linkOnline) {
-    showToast('⚠️', 'Gemini Live için JARWIS yerel bağlantısı açık olmalı.');
+    showToast('⚠️', 'Gemini Live için VARDI yerel bağlantısı açık olmalı.');
     return;
   }
   await startGeminiLiveMode('', true);
@@ -2222,7 +2222,7 @@ async function pollGeminiLiveStatus() {
     } else if (data.state === 'reconnecting' || data.state === 'connecting') {
       // Backend is silently reconnecting — keep UI attached & polling!
       State.geminiLiveStarting = true;
-      setStatus('active', 'Jarvis yeniden bağlanıyor...');
+      setStatus('active', 'Vardi yeniden bağlanıyor...');
       nextDelay = 700;
     } else if (State.geminiLiveActive && !State.geminiLiveStarting) {
       State.geminiLiveActive = false;
@@ -2231,7 +2231,7 @@ async function pollGeminiLiveStatus() {
       State.geminiLiveScreenShared = false;
       // Keep Live always-on: auto-relaunch instead of dropping back to dead idle.
       if (!State.geminiLiveStopRequested && State.linkOnline) {
-        setStatus('active', 'Jarvis yeniden bağlanıyor...');
+        setStatus('active', 'Vardi yeniden bağlanıyor...');
         nextDelay = 1500;
         setTimeout(() => {
           if (!State.geminiLiveStopRequested && !State.geminiLiveActive && !State.geminiLiveStarting && State.linkOnline) {
@@ -2240,7 +2240,7 @@ async function pollGeminiLiveStatus() {
         }, 1200);
       } else {
         setVoiceInputActive(false);
-        setStatus('idle', 'Jarwis uyku modunda');
+        setStatus('idle', 'Vardi uyku modunda');
         await ensurePassiveWakeListening(true);
         nextDelay = 0;
       }
@@ -2248,7 +2248,7 @@ async function pollGeminiLiveStatus() {
     if (typeof data.audio_output_ready === 'boolean') State.geminiLiveAudioOutputReady = data.audio_output_ready;
     if (typeof data.screen_shared === 'boolean') State.geminiLiveScreenShared = data.screen_shared;
     if (State.geminiLiveActive || State.geminiLiveStarting) {
-      setVoiceInputActive(true, State.geminiLiveScreenShared ? 'Jarvis şu an bilgisayarını kullanıyor' : 'Jarvis canlı ses · hazır');
+      setVoiceInputActive(true, State.geminiLiveScreenShared ? 'Vardi şu an bilgisayarını kullanıyor' : 'Vardi canlı ses · hazır');
     }
     syncGeminiLiveButton();
   } catch (error) {
@@ -2264,9 +2264,9 @@ async function pollGeminiLiveStatus() {
 function handleGeminiLiveEvent(event) {
   if (event.type === 'screen_share_started') {
     State.geminiLiveScreenShared = true;
-    setVoiceInputActive(true, 'Jarvis şu an bilgisayarını kullanıyor');
-    setStatus('active', 'Jarvis şu an bilgisayarını kullanıyor');
-    showToast('👁️', 'Jarvis şu an bilgisayarını izliyor ve kontrol etmeye hazır. Fareyi oynatarak veya ESC ile devralabilirsin.');
+    setVoiceInputActive(true, 'Vardi şu an bilgisayarını kullanıyor');
+    setStatus('active', 'Vardi şu an bilgisayarını kullanıyor');
+    showToast('👁️', 'Vardi şu an bilgisayarını izliyor ve kontrol etmeye hazır. Fareyi oynatarak veya ESC ile devralabilirsin.');
     return;
   }
   if (event.type === 'screen_share_unavailable') {
@@ -2294,7 +2294,7 @@ function handleGeminiLiveEvent(event) {
   if (event.type === 'user_transcript') {
     const text = String(event.text || '').trim();
     if (!text) return;
-    const liveWake = parseJarwisWakeCommand(text);
+    const liveWake = parseVardiWakeCommand(text);
     const utterance = liveWake.found ? liveWake.command : text;
     if (isGeminiLiveStopPhrase(utterance)) {
       stopGeminiLiveMode(true);
@@ -2333,7 +2333,7 @@ function handleGeminiLiveEvent(event) {
     return;
   }
   if (event.type === 'live_reconnecting') {
-    setStatus('active', 'Jarvis yeniden bağlanıyor...');
+    setStatus('active', 'Vardi yeniden bağlanıyor...');
     return;
   }
   if (event.type === 'live_error') {
@@ -2424,7 +2424,7 @@ function queueVoiceCommand(piece, keepPassive) {
 function setVoiceDraft(text) {
   const draft = String(text || '').replace(/\s+/g, ' ').trim();
   if (draft) State.voiceTone = analyzeVoiceTone(draft);
-  setVoiceCapture(State.voiceActive, State.wakeCommandMode || realtimeVoiceOneShot ? 'Dinliyorum' : 'Jarvis aktif', draft);
+  setVoiceCapture(State.voiceActive, State.wakeCommandMode || realtimeVoiceOneShot ? 'Dinliyorum' : 'Vardi aktif', draft);
   setText('voice-capture-mood', State.voiceTone?.label || 'Nötr');
 }
 
@@ -2939,7 +2939,7 @@ async function loadAdvancedBrainStatus() {
       requestAdvanced('/api/integrations/steam/status').catch(err => ({ error: err.message })),
       requestAdvanced('/api/integrations/spotify/status').catch(err => ({ error: err.message })),
     ]);
-    const livingStatus = living?.running ? 'Canlı JARWIS aktif' : 'Canlı JARWIS pasif';
+    const livingStatus = living?.running ? 'Canlı VARDI aktif' : 'Canlı VARDI pasif';
     const ownerStatus = owner?.admin ? 'Admin aktif' : (owner?.task_installed ? 'Yardımcı kurulu' : 'Yardımcı bekliyor');
     const rollbackCount = rollback?.count ?? 0;
     status.innerHTML = [
@@ -2973,7 +2973,7 @@ async function clearLivingEvents() {
   writeAdvancedOutput('Canlı olaylar temizleniyor...');
   try {
     await requestAdvanced('/api/living/events', { method: 'DELETE' });
-    writeAdvancedOutput('Canlı JARWIS olayları temizlendi.');
+    writeAdvancedOutput('Canlı VARDI olayları temizlendi.');
     await loadAdvancedBrainStatus();
   } catch (err) {
     writeAdvancedOutput(`Olaylar temizlenemedi: ${err.message || err}`);
@@ -2999,10 +2999,10 @@ async function installOwnerHelper() {
   writeAdvancedOutput('Sahip Yardımcısı kuruluyor...');
   try {
     const data = await requestAdvanced('/api/owner-helper/install', { method: 'POST', timeout: 12000 });
-    writeAdvancedOutput(`Sahip Yardımcısı kuruldu: ${data.task_name || 'JarwisOmegaOwnerHelper'}`);
+    writeAdvancedOutput(`Sahip Yardımcısı kuruldu: ${data.task_name || 'VardiOwnerHelper'}`);
     await loadAdvancedBrainStatus();
   } catch (err) {
-    writeAdvancedOutput(`Sahip Yardımcısı kurulamadı: ${err.message || err}. İlk kurulum için Jarvis'i bir kez yönetici olarak açman gerekebilir.`);
+    writeAdvancedOutput(`Sahip Yardımcısı kurulamadı: ${err.message || err}. İlk kurulum için Vardi'i bir kez yönetici olarak açman gerekebilir.`);
   }
 }
 
@@ -3010,7 +3010,7 @@ async function runOwnerHelper() {
   writeAdvancedOutput('Sahip Yardımcısı çalıştırılıyor...');
   try {
     const data = await requestAdvanced('/api/owner-helper/run', { method: 'POST', timeout: 12000 });
-    writeAdvancedOutput(`Admin Jarvis başlatma isteği gönderildi. Kod: ${data.code ?? '-'}`);
+    writeAdvancedOutput(`Admin Vardi başlatma isteği gönderildi. Kod: ${data.code ?? '-'}`);
   } catch (err) {
     writeAdvancedOutput(`Sahip Yardımcısı çalışmadı: ${err.message || err}`);
   }
@@ -3393,14 +3393,14 @@ async function startMobilePairing(outputId = 'control-center-output') {
     const resp = await fetchWithTimeout(`${linkBase()}/api/devices/pair/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: 'JARWIS Mobil Eşlikçi', host: linkBase() }),
+      body: JSON.stringify({ label: 'VARDI Mobil Eşlikçi', host: linkBase() }),
       timeout: 5000,
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || data.success === false) throw new Error(data.detail || data.error || `HTTP ${resp.status}`);
     if (output) {
       const qrHtml = data.qr_image
-        ? `<img class="mobile-pair-qr" src="${esc(data.qr_image)}" alt="JARWIS mobil eşleşme QR" />`
+        ? `<img class="mobile-pair-qr" src="${esc(data.qr_image)}" alt="VARDI mobil eşleşme QR" />`
         : `<code>${esc(JSON.stringify(data.qr_payload || {}))}</code>`;
       output.innerHTML = [
         qrHtml,
@@ -3754,7 +3754,7 @@ async function toggleAutomationProfile(profileId, enabled) {
 
 async function deleteAutomationProfile(profileId) {
   profileId = decodeURIComponent(profileId);
-  if (!jarwisConfirm('Bu otomasyon silinsin mi?', { ownerMessage: 'Sahip Modu: otomasyon silme onayı atlandı.' })) return;
+  if (!vardiConfirm('Bu otomasyon silinsin mi?', { ownerMessage: 'Sahip Modu: otomasyon silme onayı atlandı.' })) return;
   try {
     const resp = await fetch(`${linkBase()}/api/automation/profile/${encodeURIComponent(profileId)}`, { method: 'DELETE' });
     const data = await resp.json();
@@ -3938,7 +3938,7 @@ async function testConnection() {
         }
         showConfigFeedback(`✅ Yerel AI sunucusu hazır.${model ? ` Model: ${model}` : ''}`, 'ok');
       } catch (err) {
-        showConfigFeedback(`⚠️ JARWIS yerel çekirdeğe bağlı; yerel AI sunucusu yanıt vermiyor. Adresi ve sunucunun açık olduğunu kontrol et. ${err.message || ''}`, 'error');
+        showConfigFeedback(`⚠️ VARDI yerel çekirdeğe bağlı; yerel AI sunucusu yanıt vermiyor. Adresi ve sunucunun açık olduğunu kontrol et. ${err.message || ''}`, 'error');
       }
     } else {
       showConfigFeedback('✅ Yerel sistem bağlantısı hazır.', 'ok');
@@ -3959,7 +3959,7 @@ function updateModelBadge() {
   const selected = $('cfg-model')?.selectedOptions?.[0]?.textContent?.trim();
   $('model-badge').textContent = State.provider === 'gemini' && activeModel() === GEMINI_AUTO_MODEL
     ? 'Akıllı Gemini'
-    : (selected || activeModel() || 'JARWIS AI');
+    : (selected || activeModel() || 'VARDI AI');
 }
 
 function activeModel() {
@@ -4274,7 +4274,7 @@ function addStructuredAssistantCard(html, textFallback, source = 'system') {
   row.className = 'msg-row';
   row.innerHTML = `<div class="msg-avatar">✨</div><div class="msg-bubble msg-bubble--ai">${html}<span class="msg-time">${now()}</span></div>`;
   $('chat-container').appendChild(row);
-  recordAssistantMessage(textFallback || 'Structured JARWIS card', source);
+  recordAssistantMessage(textFallback || 'Structured VARDI card', source);
   scrollBottom();
 }
 
@@ -4513,7 +4513,7 @@ async function runLocalTaskLoop(userPrompt, system, bubble, firstCommand) {
     const compactResult = JSON.stringify(result).slice(0, 5000);
     history.push({
       role: 'user',
-      content: `[JARWIS_ACTION_RESULT step=${step}] ${compactResult}\nBu sonucu değerlendir. Görev bitmediyse sıradaki tek komutu JSON olarak ver; bittiyse kısa Türkçe yanıtla. Aynı komutu gereksiz yere tekrarlama.`,
+      content: `[VARDI_ACTION_RESULT step=${step}] ${compactResult}\nBu sonucu değerlendir. Görev bitmediyse sıradaki tek komutu JSON olarak ver; bittiyse kısa Türkçe yanıtla. Aynı komutu gereksiz yere tekrarlama.`,
     });
 
     try {
@@ -4755,7 +4755,7 @@ async function runScreenPilot(prompt, options = {}) {
             };
             const stepText = status.step && status.total ? ` · ${status.step}/${status.total}` : '';
             const modelText = status.model ? ` · ${status.model}` : '';
-            bubble.innerHTML = `<div class="screen-pilot-live"><strong>Jarvis · ${esc(phaseLabels[status.phase] || 'Çalışıyor')}${stepText}</strong><div>${esc(status.message)}</div><small>${esc(status.provider || '')}${esc(modelText)}</small></div>`;
+            bubble.innerHTML = `<div class="screen-pilot-live"><strong>Vardi · ${esc(phaseLabels[status.phase] || 'Çalışıyor')}${stepText}</strong><div>${esc(status.message)}</div><small>${esc(status.provider || '')}${esc(modelText)}</small></div>`;
             scrollBottom();
           }
         }
@@ -5123,8 +5123,8 @@ function extractWakeCommand(rawPhrase) {
     : String(rawPhrase || '').trim();
 }
 
-async function jarwisHandleWakePhrase(rawPhrase) {
-  const liveWake = parseJarwisWakeCommand(rawPhrase);
+async function vardiHandleWakePhrase(rawPhrase) {
+  const liveWake = parseVardiWakeCommand(rawPhrase);
   if (liveWake.found) {
     if (State.geminiLiveActive || State.geminiLiveStarting) {
       if (isGeminiLiveStopPhrase(liveWake.command)) stopGeminiLiveMode(true);
@@ -5153,7 +5153,7 @@ async function jarwisHandleWakePhrase(rawPhrase) {
   await ensurePassiveWakeListening(true);
 }
 
-window.jarwisHandleWakePhrase = jarwisHandleWakePhrase;
+window.vardiHandleWakePhrase = vardiHandleWakePhrase;
 
 // ─── API Streaming ────────────────────────────────────────────────────────────
 function resolveGeminiModel(model) {
@@ -5570,13 +5570,13 @@ async function checkForUpdates(manual = false) {
     if (result.available) {
     const msg = `Yeni sürüm mevcut (v${result.latest_version}).`;
       showToast('⬇', msg);
-      if (manual) jarwisAlert(`${msg}\n${result.download_url || ''}\n\n${result.changelog || ''}`, '⬇');
+      if (manual) vardiAlert(`${msg}\n${result.download_url || ''}\n\n${result.changelog || ''}`, '⬇');
       await loadNotifications(true);
     } else if (manual) {
-      jarwisAlert('JARWIS güncel.', '✅');
+      vardiAlert('VARDI güncel.', '✅');
     }
   } catch (err) {
-    if (manual) jarwisAlert(`Güncelleme kontrolü çalışmadı: ${err.message || err}`, '⚠️');
+    if (manual) vardiAlert(`Güncelleme kontrolü çalışmadı: ${err.message || err}`, '⚠️');
   }
 }
 
@@ -5620,7 +5620,7 @@ function selectBackupImport() {
 
 function importBackupFile(file) {
   if (!file) return;
-  if (!jarwisConfirm('Bu işlem mevcut verilerin üzerine yazacak. Devam edilsin mi?', { ownerMessage: 'Sahip Modu: yedek geri yükleme onayı atlandı.' })) return;
+  if (!vardiConfirm('Bu işlem mevcut verilerin üzerine yazacak. Devam edilsin mi?', { ownerMessage: 'Sahip Modu: yedek geri yükleme onayı atlandı.' })) return;
   const reader = new FileReader();
   reader.onload = async () => {
     const base64 = String(reader.result || '').split(',').pop();
@@ -5687,7 +5687,7 @@ function triggeredByLabel(value) {
 }
 
 async function clearActivityLog() {
-  if (!jarwisConfirm('Günlük temizlensin mi?', { ownerMessage: 'Sahip Modu: günlük temizleme onayı atlandı.' })) return;
+  if (!vardiConfirm('Günlük temizlensin mi?', { ownerMessage: 'Sahip Modu: günlük temizleme onayı atlandı.' })) return;
   await fetchWithTimeout(`${linkBase()}/api/activity-log`, { method: 'DELETE', timeout: 4000 }).catch(() => {});
   await loadActivityLog('all');
 }
@@ -6134,7 +6134,7 @@ function copyScratchRecent(id) {
   showToast('✎', 'Not panoya kopyalandı.');
 }
 
-function askJarwisAboutScratch() {
+function askVardiAboutScratch() {
   const text = $('scratch-text')?.value.trim();
   if (!text) return;
   closeScratchPad(true);
@@ -6273,7 +6273,7 @@ window.addEventListener('keydown', async (event) => {
   State.capturingHotkey = '';
   const duplicates = Object.values(hotkeys).map(v => String(v).toLowerCase());
   if (new Set(duplicates).size !== duplicates.length) {
-    jarwisAlert('Bu kısayol başka bir aksiyonla çakışıyor.', '⌨');
+    vardiAlert('Bu kısayol başka bir aksiyonla çakışıyor.', '⌨');
     return;
   }
   const resp = await fetchWithTimeout(`${linkBase()}/api/hotkeys`, {
@@ -6339,7 +6339,7 @@ function ownerModeActive() {
   return !!State.ownerMode;
 }
 
-function jarwisConfirm(message, options = {}) {
+function vardiConfirm(message, options = {}) {
   if (ownerModeActive() || options.skipWhenOwner === true) {
     if (options.toast !== false) showToast('⚡', options.ownerMessage || 'Sahip Modu: onay atlandı.');
     return true;
@@ -6347,9 +6347,9 @@ function jarwisConfirm(message, options = {}) {
   return window.confirm(String(message || 'Devam edilsin mi?'));
 }
 
-function jarwisAlert(message, icon = 'ℹ️') {
+function vardiAlert(message, icon = 'ℹ️') {
   showToast(icon, String(message || '').slice(0, 240));
-  console.info('[JARWIS]', message);
+  console.info('[VARDI]', message);
 }
 
 // ─── Command Execution ────────────────────────────────────────────────────────
@@ -6396,16 +6396,16 @@ function extractCommand(text) {
   const matches = [...text.matchAll(/```json\s*([\s\S]*?)```/g)];
   const match = matches[matches.length - 1];
   if (!match) {
-    const rawObject = extractJsonObjectContaining(text, '"jarwis_command"');
+    const rawObject = extractJsonObjectContaining(text, '"vardi_command"');
     if (!rawObject) return null;
     try {
       const parsed = JSON.parse(rawObject);
-      return parsed.jarwis_command || null;
+      return parsed.vardi_command || null;
     } catch { return null; }
   }
   try {
     const parsed = JSON.parse(match[1]);
-    return parsed.jarwis_command || null;
+    return parsed.vardi_command || null;
   } catch { return null; }
 }
 
@@ -6532,8 +6532,8 @@ async function monitorDownloadJob(job) {
   return { success: latest.status === 'completed', job: latest, message };
 }
 
-async function restartJarwisAsAdmin() {
-  if (!jarwisConfirm('JARWIS yönetici yetkisiyle yeniden başlatılsın mı? Windows UAC onayı açılacak.', { ownerMessage: 'Admin yeniden başlatma direkt gönderiliyor.' })) return;
+async function restartVardiAsAdmin() {
+  if (!vardiConfirm('VARDI yönetici yetkisiyle yeniden başlatılsın mı? Windows UAC onayı açılacak.', { ownerMessage: 'Admin yeniden başlatma direkt gönderiliyor.' })) return;
   try {
     const resp = await fetchWithTimeout(`${linkBase()}/api/screen-pilot/admin/restart`, {
       method: 'POST',
@@ -6570,8 +6570,8 @@ function confirmRiskyCommand(key, meta, params) {
   if (ownerModeActive() || !State.confirmHighRiskActions) return true;
   if (!['high', 'critical'].includes(meta.risk)) return true;
   const detail = JSON.stringify(commandPayload(key, params), null, 2).slice(0, 700);
-  return jarwisConfirm(
-    `JARWIS yüksek riskli bir işlem yapmak istiyor:\n\n` +
+  return vardiConfirm(
+    `VARDI yüksek riskli bir işlem yapmak istiyor:\n\n` +
     `${meta.label}\n` +
     `Komut: ${key}\n\n` +
     `Parametreler:\n${detail || '{}'}\n\n` +
@@ -6908,12 +6908,12 @@ function playVoiceAudioBlob(blob, seq) {
     const url = URL.createObjectURL(blob);
     const audio = new Audio(url);
     State.currentAudio = audio;
-    State.isJarvisSpeaking = true;
+    State.isVardiSpeaking = true;
     State.voiceEchoGuardUntil = Date.now() + 60000;
     setGlobeStageState('speaking');
     const done = () => {
       if (State.currentAudio === audio) State.currentAudio = null;
-      State.isJarvisSpeaking = false;
+      State.isVardiSpeaking = false;
       State.voiceEchoGuardUntil = Date.now() + 550;
       URL.revokeObjectURL(url);
       resolve();
@@ -7151,7 +7151,7 @@ function fallbackSpeak(text, hooks = {}) {
   hooks.onEnd?.();
 }
 
-function pickJarwisVoice() {
+function pickVardiVoice() {
   return null;
 }
 

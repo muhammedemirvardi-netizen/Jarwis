@@ -1,4 +1,4 @@
-"""Proactive context monitor for JARWIS.
+"""Proactive context monitor for VARDI.
 
 Watches CPU, RAM, known game launches, and error/unresponsive foreground windows
 in a lightweight background daemon thread with per-category cooldowns so it
@@ -95,7 +95,7 @@ class ProactiveAssistant:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="jarwis-proactive", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name="vardi-proactive", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:

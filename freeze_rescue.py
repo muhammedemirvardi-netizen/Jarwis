@@ -8,7 +8,7 @@ from typing import Any
 
 import psutil
 
-from jarwis_core import CREATE_NO_WINDOW, hidden_startupinfo, is_protected_network_tunnel
+from vardi_core import CREATE_NO_WINDOW, hidden_startupinfo, is_protected_network_tunnel
 
 
 IS_WINDOWS = sys.platform == "win32"

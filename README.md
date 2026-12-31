@@ -1,9 +1,9 @@
-# JARWIS v1.2
+# VARDI v1.2
 
-[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-JARWIS%20v1.2%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/heads/main.zip)
+[![Tek Tıkla İndir (ZIP)](https://img.shields.io/badge/Tek%20T%C4%B1kla%20%C4%B0ndir-VARDI%20v1.2%20ZIP-0ea5e9?style=for-the-badge&logo=github)](https://github.com/muhammedemirvardi-netizen/Jarwis/archive/refs/heads/main.zip)
 [![Son Sürüm (Releases)](https://img.shields.io/badge/S%C3%BCr%C3%BCmler-Releases-22c55e?style=for-the-badge&logo=windows)](https://github.com/muhammedemirvardi-netizen/Jarwis/releases/latest)
 
-**JARWIS**, Windows için geliştirilmiş; **gerçek zamanlı sesli sohbet**, **canlı ekran izleme ve masaüstü otomasyonu**, **yerel uyandırma/uyku kapısı**, **Telegram uzaktan kontrol**, **Wake-on-LAN (PC uyandırma)** ve **sistem yönetimi** özelliklerini tek bir modern arayüzde birleştiren yapay zeka masaüstü asistanıdır.
+**VARDI**, Windows için geliştirilmiş; **gerçek zamanlı sesli sohbet**, **canlı ekran izleme ve masaüstü otomasyonu**, **yerel uyandırma/uyku kapısı**, **Telegram uzaktan kontrol**, **Wake-on-LAN (PC uyandırma)** ve **sistem yönetimi** özelliklerini tek bir modern arayüzde birleştiren yapay zeka masaüstü asistanıdır.
 
 ---
 
@@ -26,13 +26,13 @@
 - **Sürekli buluta ses gitmez:** Uyku modundayken mikrofon sesi yalnızca yerelde (`numpy`) analiz edilir; Gemini Live'a gönderilmez.
 - **İlk kelime kesilmez:** Konuşma algılandığında son `640 ms` yerel pre-roll tamponu topluca iletilir.
 - **Gürültülü ortam filtresi:** Adaptif gürültü tabanı (EMA noise floor), SNR eşiği, `300–3400 Hz` konuşma bandı FFT analizi ve sıfır geçiş oranı (ZCR) ile fan/klavye sesleri elenir.
-- **Türkçe doğal komut algılama:** Sadece `"Jarwis"` diyerek değil; `"YouTube aç"`, `"sesi kıs"`, `"tam ekran yap"`, `"hava durumu nasıl"` gibi doğal Türkçe komutlarla da uyanır.
-- **Uyku & sağır mod:** `"uyu"`, `"uyku moduna geç"`, `"kendini kapat"`, `"sus"`, `"bi sus"` ifadeleriyle sağır moda geçer; sıradan sohbetleri yok sayıp yalnızca `"Jarwis"` veya net bir komut geldiğinde tepki verir.
+- **Türkçe doğal komut algılama:** Sadece `"Vardi"` diyerek değil; `"YouTube aç"`, `"sesi kıs"`, `"tam ekran yap"`, `"hava durumu nasıl"` gibi doğal Türkçe komutlarla da uyanır.
+- **Uyku & sağır mod:** `"uyu"`, `"uyku moduna geç"`, `"kendini kapat"`, `"sus"`, `"bi sus"` ifadeleriyle sağır moda geçer; sıradan sohbetleri yok sayıp yalnızca `"Vardi"` veya net bir komut geldiğinde tepki verir.
 
 ### 4. Telegram Uzaktan Yönetim & Watchdog
 - **Tam uzaktan kontrol (`telegram_bridge.py`):** Eşleştirilen Telegram hesabından komut gönderip sonucu ve güncel ekran görüntüsünü alabilirsin.
 - **Sistem komutları:** Bilgisayarı kapatma (`shutdown`), yeniden başlatma (`restart`), kilitleme (`lock`), uyutma (`sleep`), hazırda bekletme (`hibernate`), kapatmayı iptal etme (`cancel_shutdown`) ve güç planı değiştirme.
-- **Jarwis kapalıyken otomatik açılış (`telegram_watchdog.py`):** PC açık ama Jarwis kapalıysa arka plandaki hafif watchdog Telegram mesajını yakalar, `CALISTIR.bat` dosyasını otomatik başlatır. Jarwis açıkken `getUpdates` çağırmaz (`409 Conflict` oluşmaz).
+- **Vardi kapalıyken otomatik açılış (`telegram_watchdog.py`):** PC açık ama Vardi kapalıysa arka plandaki hafif watchdog Telegram mesajını yakalar, `CALISTIR.bat` dosyasını otomatik başlatır. Vardi açıkken `getUpdates` çağırmaz (`409 Conflict` oluşmaz).
 - **PC tamamen kapalıyken açma (`wol_telegram_relay.py`):** Aynı ağda açık duran küçük bir cihazda (ör. eski Android telefon + Termux veya Raspberry Pi) çalışarak Telegram mesajıyla bilgisayara Wake-on-LAN sihirli paketi gönderir.
 
 ### 5. Çoklu AI Desteği ve Yerel Model Uyumu
@@ -45,11 +45,11 @@
 - Sistem tepsisinde arka planda çalışma ve global kısayollar (`Ctrl+Shift+J` arayüz, `Ctrl+Shift+V` pano, `Ctrl+Shift+N` hızlı not).
 
 ### 7. Tek Tıkla Kurulum & Tam Silme
-- **`CALISTIR.bat`:** İlk açılışta Windows başlangıç görevini (`JarwisStartup`) ekler ve masaüstüne tek seferlik simgeli `Jarwis.exe` başlatıcısını oluşturur.
+- **`CALISTIR.bat`:** İlk açılışta Windows başlangıç görevini (`VardiStartup`) ekler ve masaüstüne tek seferlik simgeli `Vardi.exe` başlatıcısını oluşturur.
 - **`SIL.bat`:** Çalışan işlemleri, tüm zamanlanmış görevleri, masaüstü/Başlat Menüsü kısayollarını, `AppData` verilerini ve proje klasörünün tamamını kalıcı olarak temizler.
 
 ### 8. Gelişmiş Asistan & Üretkenlik Modülleri
-- **Sürekli Hafıza & Kişiselleştirme (`jarvis_memory.py`, `capability_hub.py`):** Kullanıcı tercihleri, alışkanlıklar, görevler, projeler ve sohbet geçmişi kaydı.
+- **Sürekli Hafıza & Kişiselleştirme (`vardi_memory.py`, `capability_hub.py`):** Kullanıcı tercihleri, alışkanlıklar, görevler, projeler ve sohbet geçmişi kaydı.
 - **Toplantı, E-posta & Kod Yardımcısı (`capability_hub.py`):** Toplantı özetleri, e-posta taslakları, kod hata ayıklama rehberliği ve dosya analizi.
 - **Gerçek Zamanlı Bilgi Sorguları:** Hava durumu, piyasa/döviz/altın, haberler, spor skorları, medya önerileri, hikâye taslağı ve bilgi yarışması.
 - **Pano Yöneticisi (`clipboard_manager.py`):** `Ctrl+Shift+V` ile kopyalama geçmişine hızlı erişim.
@@ -70,10 +70,10 @@
 
 ### 10. Otomasyon, Protokoller & Entegrasyonlar
 - **Otomasyon Kurucu & Şablonlar (`automation_builder_v2.py`, `automation_templates.json`, `task_chain_manager.py`):** Çok adımlı otomasyon profilleri, kurallar ve görev zincirleri.
-- **JARVIS Protokolleri (`jarvis_protocols.py`):** Tek komutla birden fazla sistem işlemini tetikleyen hazır protokoller.
+- **VARDI Protokolleri (`vardi_protocols.py`):** Tek komutla birden fazla sistem işlemini tetikleyen hazır protokoller.
 - **Tarayıcı Görev Ajanı (`browser_task_agent.py`):** Web üzerinde otomatik arama ve gezinme.
 - **WhatsApp Otomasyonu (`whatsapp_automation.py`):** WhatsApp Web yardımcıları.
-- **IoT & Atölye Modülleri (`jarvis_iot.py`, `jarvis_workshop.py`, `jarvis_vision.py`):** Akıllı cihaz, görsel analiz ve eklenti desteği (`plugin_registry.py`).
+- **IoT & Atölye Modülleri (`vardi_iot.py`, `vardi_workshop.py`, `vardi_vision.py`):** Akıllı cihaz, görsel analiz ve eklenti desteği (`plugin_registry.py`).
 - **Mobil Uygulama & Eşleştirme (`mobile_app/`, `mobile.html`, `mobile.js`):** PIN/QR ile yerel ağdan mobil bağlantı ve sohbet senkronizasyonu.
 - **Yedekleme & Geri Yükleme:** Ayar ve verileri `.zip` olarak dışa/içe aktarma.
 - **Çoklu Dil & Tema Desteği (`index.html`, `app.js`, `index.css`):** Türkçe, İngilizce, Almanca arayüz ve modern koyu/hologram tema.
@@ -88,8 +88,8 @@
    - Mikrofon sesi `LocalWakeGate` filtresinden geçer; uyku modunda buluta gitmez.
    - Aktif görevde ekran görüntüleri ve kısayol/tıklama araçları paralel çalışır; `skydive_overlay.py` ekran kenarında durum animasyonunu ve tıklama halkalarını çizer.
 4. **Telegram & Watchdog:**
-   - Jarwis açıkken `telegram_bridge.py` mesajları doğrudan işler.
-   - Jarwis kapalıyken `telegram_watchdog.py` devreye girer ve `CALISTIR.bat` dosyasını başlatır.
+   - Vardi açıkken `telegram_bridge.py` mesajları doğrudan işler.
+   - Vardi kapalıyken `telegram_watchdog.py` devreye girer ve `CALISTIR.bat` dosyasını başlatır.
 
 ---
 
@@ -102,26 +102,26 @@
 
 ### Adım Adım
 ```powershell
-git clone https://github.com/KULLANICI_ADIN/jarwis.git
-cd jarwis
+git clone https://github.com/KULLANICI_ADIN/vardi.git
+cd vardi
 pip install -r requirements.txt
 ```
 
 Ardından klasördeki **`CALISTIR.bat`** dosyasına çift tıkla.
 
 ### `CALISTIR.bat` İlk Açılışta Ne Yapar?
-1. Windows açılışında otomatik başlaması için **`JarwisStartup`** (ve varsa **`JarwisTelegramWatchdog`**) görevini bir kez kaydeder.
-2. Masaüstüne simgeli ve konsolsuz tek seferlik **`Jarwis.exe`** başlatıcısını oluşturur (işaret dosyası sayesinde bir daha tekrar oluşturmaz).
-3. JARWIS'i arka planda başlatır.
+1. Windows açılışında otomatik başlaması için **`VardiStartup`** (ve varsa **`VardiTelegramWatchdog`**) görevini bir kez kaydeder.
+2. Masaüstüne simgeli ve konsolsuz tek seferlik **`Vardi.exe`** başlatıcısını oluşturur (işaret dosyası sayesinde bir daha tekrar oluşturmaz).
+3. VARDI'i arka planda başlatır.
 
 ---
 
 ## Kaldırma (`SIL.bat`)
 
 Her şeyi tamamen silmek için klasördeki **`SIL.bat`** dosyasını çalıştırıp **`EVET`** yazman yeterlidir:
-- Çalışan JARWIS işlemlerini durdurur.
-- Tüm zamanlanmış görevleri (`JarwisStartup`, `JarwisTelegramWatchdog` vb.) siler.
-- Masaüstü ve Başlat Menüsü kısayollarını (`Jarwis.exe`, `JARWIS.lnk`) siler.
+- Çalışan VARDI işlemlerini durdurur.
+- Tüm zamanlanmış görevleri (`VardiStartup`, `VardiTelegramWatchdog` vb.) siler.
+- Masaüstü ve Başlat Menüsü kısayollarını (`Vardi.exe`, `VARDI.lnk`) siler.
 - `AppData` veri klasörlerini ve proje klasörünün tamamını (yeni dosyalar ve `SIL.bat` dahil) kalıcı olarak kaldırır.
 
 ---
@@ -151,12 +151,12 @@ Her şeyi tamamen silmek için klasördeki **`SIL.bat`** dosyasını çalıştı
 | `screen_pilot.py` | Ekran yakalama, UI Automation, fare/klavye ve kısayol yürütücü |
 | `skydive_overlay.py` | Şeffaf, tıklanabilirliği engellemeyen ekran kenarı animasyonu ve imleç |
 | `local_wake_gate.py` | Yerel uyandırma, gürültü filtresi, uyku ve sağır mod yöneticisi |
-| `jarwis_voice.py` | Sabit sesli Gemini TTS / ses akışı |
+| `vardi_voice.py` | Sabit sesli Gemini TTS / ses akışı |
 | `telegram_bridge.py` | Telegram uzaktan kontrol köprüsü |
-| `telegram_watchdog.py` | Jarwis kapalıyken Telegram'dan `CALISTIR.bat` başlatıcı |
+| `telegram_watchdog.py` | Vardi kapalıyken Telegram'dan `CALISTIR.bat` başlatıcı |
 | `wol_telegram_relay.py` | Başka cihazda çalışan Wake-on-LAN Telegram rölesi |
 | `app.js` / `index.html` / `index.css` | WebHUD arayüzü |
-| `CALISTIR.bat` | İlk kurulum, autostart, tek seferlik `Jarwis.exe` ve başlatıcı |
+| `CALISTIR.bat` | İlk kurulum, autostart, tek seferlik `Vardi.exe` ve başlatıcı |
 | `SIL.bat` | Tam kaldırma ve temizleme aracı |
 
 ---
@@ -169,18 +169,18 @@ Her şeyi tamamen silmek için klasördeki **`SIL.bat`** dosyasını çalıştı
 ---
 
 ## Sürüm
-`JARWIS v1.2`
+`VARDI v1.2`
 
 ### v1.2 Yenilikleri
-- **Kendi Kendine Öğrenen Kısayollar (`jarwis_aliases.py`):** `"buna okul de"` / tek tıkla URL, klasör, uygulama kısayolu.
-- **Ekran Okuma, 3-Maddelik Özet & Çeviri (`jarwis_screen_intel.py`):** Canlı özet, yabancı metin çevirisi ve pano metin dönüştürme.
-- **İndirilenler Düzenleyici (`jarwis_downloads_organizer.py`):** Dosyaları otomatik alt klasörlere ayırma + eski/büyük kurulum tarayıcı.
-- **Sesli Zamanlayıcı, Hatırlatıcı & Sabah Brifingi (`jarwis_timers.py`):** Doğal Türkçe alarmlar ve `"Günaydın Jarwis"` özeti.
-- **Uygulama Bazlı Ses Karıştırıcısı (`jarwis_audio_mixer.py`):** `pycaw` ile Chrome/Spotify/Discord ses kontrolü.
-- **Çoklu Ekran / Pencere Düzeni (`jarwis_workspace.py`):** `kodlama`, `izleme`, `yayin` düzenleri.
-- **İkinci Beyin (`jarwis_second_brain.py`):** Yerel pencere aktivite günlüğü ve arama.
-- **Otomasyon Pro (`jarwis_automation_pro.py`):** Kişilik profilleri (`normal`/`odak`/`gece`), canlı toplantı/ders notçusu, `"Beni Taklit Et"` kaydedici, hareketsizlikte otomatik kilit, gece 01:00+ otomatik mod.
-- **Webcam El Hareketi / Jest Kontrolü (`jarwis_gesture_control.py`):** Opsiyonel `mediapipe` motoru.
+- **Kendi Kendine Öğrenen Kısayollar (`vardi_aliases.py`):** `"buna okul de"` / tek tıkla URL, klasör, uygulama kısayolu.
+- **Ekran Okuma, 3-Maddelik Özet & Çeviri (`vardi_screen_intel.py`):** Canlı özet, yabancı metin çevirisi ve pano metin dönüştürme.
+- **İndirilenler Düzenleyici (`vardi_downloads_organizer.py`):** Dosyaları otomatik alt klasörlere ayırma + eski/büyük kurulum tarayıcı.
+- **Sesli Zamanlayıcı, Hatırlatıcı & Sabah Brifingi (`vardi_timers.py`):** Doğal Türkçe alarmlar ve `"Günaydın Vardi"` özeti.
+- **Uygulama Bazlı Ses Karıştırıcısı (`vardi_audio_mixer.py`):** `pycaw` ile Chrome/Spotify/Discord ses kontrolü.
+- **Çoklu Ekran / Pencere Düzeni (`vardi_workspace.py`):** `kodlama`, `izleme`, `yayin` düzenleri.
+- **İkinci Beyin (`vardi_second_brain.py`):** Yerel pencere aktivite günlüğü ve arama.
+- **Otomasyon Pro (`vardi_automation_pro.py`):** Kişilik profilleri (`normal`/`odak`/`gece`), canlı toplantı/ders notçusu, `"Beni Taklit Et"` kaydedici, hareketsizlikte otomatik kilit, gece 01:00+ otomatik mod.
+- **Webcam El Hareketi / Jest Kontrolü (`vardi_gesture_control.py`):** Opsiyonel `mediapipe` motoru.
 - **Siber Hologram HUD + Canlı Alt Yazı Bandı + 1-2-3 Adım Rozetleri (`skydive_overlay.py`).**
 - **GitHub Actions Otomatik Windows Release Derleyici (`.github/workflows/build-release.yml`).**
 - **Opsiyonel paketler (`requirements-extras.txt`):** `openwakeword`, `pycaw`, `mediapipe`, `pynput`.

@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from jarwis_core import data_dir, load_json, save_json
+from vardi_core import data_dir, load_json, save_json
 
 
 IS_WINDOWS = sys.platform == "win32"
-DISABLED_PREFIX = "__jarwis_disabled__"
+DISABLED_PREFIX = "__vardi_disabled__"
 
 if IS_WINDOWS:
     import winreg
@@ -86,8 +86,8 @@ class StartupOptimizer:
             for path in folder.iterdir():
                 if not path.is_file():
                     continue
-                enabled = not path.name.endswith(".jarwis-disabled")
-                name = path.name.replace(".jarwis-disabled", "")
+                enabled = not path.name.endswith(".vardi-disabled")
+                name = path.name.replace(".vardi-disabled", "")
                 rows.append({"id": f"file:{path}", "name": name, "path": str(path), "enabled": enabled, "source": "folder", "impact": _impact(path.name)})
         return rows
 
@@ -113,7 +113,7 @@ class StartupOptimizer:
 
     def _toggle_file(self, item: dict[str, Any], enabled: bool) -> dict[str, Any]:
         path = Path(str(item.get("path") or ""))
-        target = Path(str(path).replace(".jarwis-disabled", "")) if enabled else Path(str(path) + ".jarwis-disabled")
+        target = Path(str(path).replace(".vardi-disabled", "")) if enabled else Path(str(path) + ".vardi-disabled")
         try:
             path.rename(target)
             self._backup(item, enabled)

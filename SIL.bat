@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title JARWIS v1.2 - Tamamen Silme
+title VARDI v1.2 - Tamamen Silme
 color 0C
 
 set "APPROOT=%~dp0"
@@ -18,10 +18,10 @@ if "%TARGET_DIR:~2,1%"=="" (
   exit /b 1
 )
 
-set "JARWIS_BAT_PATH=%~f0"
-set "JARWIS_TARGET_DIR=%TARGET_DIR%"
+set "VARDI_BAT_PATH=%~f0"
+set "VARDI_TARGET_DIR=%TARGET_DIR%"
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath $env:JARWIS_BAT_PATH -Encoding UTF8; $idx = [Array]::IndexOf($lines, '::#PS_START#'); if ($idx -lt 0) { exit 2 }; $sb = [scriptblock]::Create(($lines[($idx + 1)..($lines.Length - 1)] -join [Environment]::NewLine)); & $sb -Phase Validate"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath $env:VARDI_BAT_PATH -Encoding UTF8; $idx = [Array]::IndexOf($lines, '::#PS_START#'); if ($idx -lt 0) { exit 2 }; $sb = [scriptblock]::Create(($lines[($idx + 1)..($lines.Length - 1)] -join [Environment]::NewLine)); & $sb -Phase Validate"
 if errorlevel 1 (
   echo.
   echo [HATA] Guvenlik kontrolu gecilemedi. Bu klasor korunuyor: %TARGET_DIR%
@@ -32,16 +32,16 @@ if errorlevel 1 (
 cls
 echo.
 echo ================================================================
-echo   JARWIS v1.2 - TAMAMEN SILME / KALDIRMA ARACI
+echo   VARDI v1.2 - TAMAMEN SILME / KALDIRMA ARACI
 echo ================================================================
 echo.
 echo Asagidaki her sey KALICI olarak silinecektir:
 echo   1. Klasor ve icindeki TUM dosyalar (SIL.bat dahil):
 echo      %TARGET_DIR%
-echo   2. %LOCALAPPDATA%\JarwisOmega
-echo   3. %LOCALAPPDATA%\Programs\JarwisOmega
-echo   4. %APPDATA%\JarwisOmega
-echo   5. Masaustu ve Baslat Menusu "JARWIS" / "Jarwis.exe" kisayollari
+echo   2. %LOCALAPPDATA%\Vardi
+echo   3. %LOCALAPPDATA%\Programs\Vardi
+echo   4. %APPDATA%\Vardi
+echo   5. Masaustu ve Baslat Menusu "VARDI" / "Vardi.exe" kisayollari
 echo   6. Windows baslangic (Autostart) ve gorev zamanlayici kayitlari
 echo.
 echo DIKKAT: Bu islem geri alinamaz! Geri donusum kutusuna gitmez.
@@ -67,19 +67,19 @@ echo.
 echo [..] Temizlik baslatiliyor...
 cd /d "%TEMP%"
 
-set "JARWIS_PURGE_PS=%TEMP%\jarwis_purge_%RANDOM%_%RANDOM%.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath $env:JARWIS_BAT_PATH -Encoding UTF8; $idx = [Array]::IndexOf($lines, '::#PS_START#'); if ($idx -lt 0) { exit 2 }; $lines[($idx + 1)..($lines.Length - 1)] | Set-Content -LiteralPath $env:JARWIS_PURGE_PS -Encoding UTF8"
+set "VARDI_PURGE_PS=%TEMP%\vardi_purge_%RANDOM%_%RANDOM%.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines = Get-Content -LiteralPath $env:VARDI_BAT_PATH -Encoding UTF8; $idx = [Array]::IndexOf($lines, '::#PS_START#'); if ($idx -lt 0) { exit 2 }; $lines[($idx + 1)..($lines.Length - 1)] | Set-Content -LiteralPath $env:VARDI_PURGE_PS -Encoding UTF8"
 if errorlevel 1 (
   echo [HATA] Temizleme betigi hazirlanamadi.
   pause
   exit /b 1
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "& $env:JARWIS_PURGE_PS -Phase Cleanup; exit $LASTEXITCODE"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "& $env:VARDI_PURGE_PS -Phase Cleanup; exit $LASTEXITCODE"
 if errorlevel 1 (
   echo.
   echo [HATA] Silme islemi sirasinda bir sorun olustu.
-  if exist "%JARWIS_PURGE_PS%" del /f /q "%JARWIS_PURGE_PS%" >nul 2>nul
+  if exist "%VARDI_PURGE_PS%" del /f /q "%VARDI_PURGE_PS%" >nul 2>nul
   pause
   exit /b 1
 )
@@ -199,7 +199,7 @@ function Get-AncestorPids {
     return $result
 }
 
-function Stop-JarwisProcesses {
+function Stop-VardiProcesses {
     param([string[]]$Roots)
     $protectedPids = Get-AncestorPids -StartPid $PID
     $patterns = @()
@@ -209,7 +209,7 @@ function Stop-JarwisProcesses {
             $patterns += ('(?i)(?:^|["\s=])' + [regex]::Escape($norm) + '(?:[\\/]|["]|$)')
         }
     }
-    $targetNames = @('jarwisomega.exe', 'jarwisomega_setup.exe')
+    $targetNames = @('vardi.exe', 'vardi_setup.exe')
     $hostNames = @('python.exe', 'pythonw.exe', 'qtwebengineprocess.exe', 'uvicorn.exe')
 
     for ($pass = 0; $pass -lt 4; $pass++) {
@@ -248,7 +248,7 @@ function Stop-JarwisProcesses {
                 }
             }
         } catch {
-            foreach ($procName in @('JarwisOmega', 'JarwisOmega_Setup')) {
+            foreach ($procName in @('Vardi', 'Vardi_Setup')) {
                 Get-Process -Name $procName -ErrorAction SilentlyContinue | ForEach-Object {
                     if (-not $protectedPids.Contains($_.Id)) {
                         try {
@@ -317,8 +317,8 @@ function Remove-TreeForce {
     return (-not (Test-Path -LiteralPath $Path))
 }
 
-$targetDir = Normalize-DirPath $env:JARWIS_TARGET_DIR
-$batPath = Normalize-DirPath $env:JARWIS_BAT_PATH
+$targetDir = Normalize-DirPath $env:VARDI_TARGET_DIR
+$batPath = Normalize-DirPath $env:VARDI_BAT_PATH
 
 if (-not (Test-SafeTargetDir $targetDir)) {
     Write-Host "[HATA] Guvenli olmayan hedef klasor engellendi: $targetDir"
@@ -347,16 +347,16 @@ if ($Phase -eq 'SelfDelete') {
     exit 0
 }
 
-$localAppRoot = Join-Path $env:LOCALAPPDATA 'JarwisOmega'
+$localAppRoot = Join-Path $env:LOCALAPPDATA 'Vardi'
 $localProgramsDir = Join-Path $env:LOCALAPPDATA 'Programs'
-$localProgramsApp = Join-Path $localProgramsDir 'JarwisOmega'
-$roamingAppRoot = Join-Path $env:APPDATA 'JarwisOmega'
+$localProgramsApp = Join-Path $localProgramsDir 'Vardi'
+$roamingAppRoot = Join-Path $env:APPDATA 'Vardi'
 
-Write-Host '[1/6] Calisan JARWIS islemleri durduruluyor...'
-Stop-JarwisProcesses -Roots @($targetDir, $localAppRoot, $localProgramsApp)
+Write-Host '[1/6] Calisan VARDI islemleri durduruluyor...'
+Stop-VardiProcesses -Roots @($targetDir, $localAppRoot, $localProgramsApp)
 
 Write-Host '[2/6] Zamanlanmis gorev ve guvenlik duvari kurallari kontrol ediliyor...'
-foreach ($tn in @('JarwisStartup', 'JarwisTelegramWatchdog', 'JarwisOmegaStartup', 'JarwisOmegaOwnerHelper')) {
+foreach ($tn in @('VardiStartup', 'VardiTelegramWatchdog', 'VardiOwnerHelper', 'JarwisStartup', 'JarwisTelegramWatchdog', 'JarwisOmegaStartup', 'JarwisOmegaOwnerHelper')) {
     try {
         & schtasks.exe /Query /TN $tn >$null 2>$null
         if ($LASTEXITCODE -eq 0) {
@@ -371,8 +371,8 @@ if (Test-Path -LiteralPath $roamingAppRoot) {
         try {
             $ips = Get-Content -LiteralPath $bf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($ip in $ips) {
-                & netsh.exe advfirewall firewall delete rule name="JarwisOmega Block $ip" >$null 2>$null
-                & netsh.exe advfirewall firewall delete rule name="JarwisOmega Block $ip In" >$null 2>$null
+                & netsh.exe advfirewall firewall delete rule name="Vardi Block $ip" >$null 2>$null
+                & netsh.exe advfirewall firewall delete rule name="Vardi Block $ip In" >$null 2>$null
             }
         } catch {
         }
@@ -383,7 +383,7 @@ Write-Host '[3/6] Windows baslangic ve kaldirma kayitlari temizleniyor...'
 try {
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     if (Test-Path -LiteralPath $runKey) {
-        Remove-ItemProperty -LiteralPath $runKey -Name 'JarwisOmega' -ErrorAction SilentlyContinue
+        Remove-ItemProperty -LiteralPath $runKey -Name 'Vardi' -ErrorAction SilentlyContinue
     }
     $innoKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{C8F3F2BE-A6B9-47D8-95D3-0C9F6B08308D}_is1'
     if (Test-Path -LiteralPath $innoKey) {
@@ -398,7 +398,7 @@ $desktopDirs = @(
     (Join-Path $env:USERPROFILE 'Desktop')
 ) | Where-Object { $_ } | Select-Object -Unique
 foreach ($d in $desktopDirs) {
-    foreach ($fn in @('Jarwis.exe', 'JARWIS.lnk', 'JARWIS OMEGA.lnk')) {
+    foreach ($fn in @('Vardi.exe', 'VARDI.lnk', 'Jarwis.exe', 'JARWIS.lnk', 'JARWIS OMEGA.lnk')) {
         $lnk = Join-Path $d $fn
         if (Test-Path -LiteralPath $lnk) {
             Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
@@ -411,13 +411,13 @@ $programDirs = @(
     (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs')
 ) | Where-Object { $_ } | Select-Object -Unique
 foreach ($p in $programDirs) {
-    foreach ($fn in @('JARWIS.lnk', 'JARWIS OMEGA.lnk')) {
+    foreach ($fn in @('VARDI.lnk', 'JARWIS.lnk')) {
         $lnk = Join-Path $p $fn
         if (Test-Path -LiteralPath $lnk) {
             Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
         }
     }
-    foreach ($mf in @('JARWIS', 'JARWIS OMEGA')) {
+    foreach ($mf in @('VARDI', 'JARWIS')) {
         $menuFolder = Join-Path $p $mf
         if (Test-Path -LiteralPath $menuFolder) {
             [void](Remove-TreeForce -Path $menuFolder -Retries 2 -DelayMs 150)
@@ -431,7 +431,7 @@ $externalTargets = New-Object 'System.Collections.Generic.List[string]'
 [void]$externalTargets.Add($localProgramsApp)
 [void]$externalTargets.Add($roamingAppRoot)
 if (Test-Path -LiteralPath $localProgramsDir) {
-    foreach ($prefix in @('JarwisOmega.old.*', 'JarwisOmega.install.*')) {
+    foreach ($prefix in @('Vardi.old.*', 'Vardi.install.*')) {
         Get-ChildItem -LiteralPath $localProgramsDir -Directory -Filter $prefix -ErrorAction SilentlyContinue | ForEach-Object {
             [void]$externalTargets.Add($_.FullName)
         }
@@ -459,6 +459,6 @@ if (Test-Path -LiteralPath $targetDir) {
     }
 }
 
-$argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "& $env:JARWIS_PURGE_PS -Phase SelfDelete"'
+$argLine = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "& $env:VARDI_PURGE_PS -Phase SelfDelete"'
 Start-Process -FilePath 'powershell.exe' -ArgumentList $argLine -WorkingDirectory $env:TEMP -WindowStyle Hidden
 exit 0

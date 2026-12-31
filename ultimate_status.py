@@ -1,4 +1,4 @@
-"""Ultimate readiness audit for JARWIS OMEGA.
+"""Ultimate readiness audit for VARDI.
 
 This module keeps the audit lightweight and side-effect free: it does not start
 downloads, kill processes, modify services, or call paid AI endpoints.
@@ -98,7 +98,7 @@ def build_ultimate_status(
         "generated_at": time.time(),
         "score": score,
         "level": _level(score),
-        "summary": f"JARWIS ürün hazırlığı %{score}: {sum(1 for item in checks if item['ok'])}/{len(checks)} ana kontrol hazır.",
+        "summary": f"VARDI ürün hazırlığı %{score}: {sum(1 for item in checks if item['ok'])}/{len(checks)} ana kontrol hazır.",
         "checks": checks,
         "model": model,
         "dependencies": module_rows,
@@ -149,14 +149,14 @@ def _package_rows(root: Path) -> dict[str, Any]:
     if getattr(sys, "frozen", False):
         portable = Path(sys.executable)
         installer_candidates = [
-            root / "release" / "JarwisOmega_Setup.exe",
-            root.parent / "release" / "JarwisOmega_Setup.exe",
-            Path.cwd() / "release" / "JarwisOmega_Setup.exe",
+            root / "release" / "Vardi_Setup.exe",
+            root.parent / "release" / "Vardi_Setup.exe",
+            Path.cwd() / "release" / "Vardi_Setup.exe",
         ]
         installer = next((path for path in installer_candidates if path.exists()), portable)
     else:
-        installer = root / "release" / "JarwisOmega_Setup.exe"
-        portable = root / "dist_portable" / "JarwisOmega" / "JarwisOmega.exe"
+        installer = root / "release" / "Vardi_Setup.exe"
+        portable = root / "dist_portable" / "Vardi" / "Vardi.exe"
     return {
         "installer": _file_status(installer),
         "portable": _file_status(portable),
@@ -182,7 +182,7 @@ def _mobile_native_status(root: Path) -> dict[str, Any]:
         "build.gradle.kts",
         "app/build.gradle.kts",
         "app/src/main/AndroidManifest.xml",
-        "app/src/main/java/com/jarwis/omega/MainActivity.kt",
+        "app/src/main/java/com/vardi/app/MainActivity.kt",
     ]
     missing = [name for name in required if not (mobile_root / name).exists()]
     packaged_mobile_bridge = bool(getattr(sys, "frozen", False) and (root / "mobile.html").exists() and (root / "mobile.js").exists())
@@ -256,7 +256,7 @@ def _next_actions(
     if "automation_depth" in failed or templates.get("count", 0) < 20:
         actions.append("Otomasyon şablon kütüphanesini en az 20 üretim şablonuna çıkar.")
     if "voice_tts" in failed:
-        actions.append("Windows Türkçe SAPI/Neural ses paketini kur ve varsayılan JARWIS sesi seç.")
+        actions.append("Windows Türkçe SAPI/Neural ses paketini kur ve varsayılan VARDI sesi seç.")
     if "stt_runtime" in failed:
         actions.append("Önerilen offline STT modelini kur ve canlı STT runtime yükle.")
     if not actions:

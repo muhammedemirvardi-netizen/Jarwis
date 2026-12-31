@@ -1,8 +1,8 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-echo JARWIS - Arayuz dosyalari guncelleniyor...
-set "TARGET=dist_portable\JarwisOmega\_internal"
+echo VARDI - Arayuz dosyalari guncelleniyor...
+set "TARGET=dist_portable\Vardi\_internal"
 if not exist "%TARGET%" (
   echo [HATA] dist_portable paketi bulunamadi. Once build_exe.bat calistirin.
   pause
@@ -18,6 +18,6 @@ if errorlevel 1 (
 echo OK: %TARGET% guncellendi.
 echo.
 echo Simdi su dosyayi calistirin:
-echo   dist_portable\JarwisOmega\JarwisOmega.exe
+echo   dist_portable\Vardi\Vardi.exe
 echo.
 pause

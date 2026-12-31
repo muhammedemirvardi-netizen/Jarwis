@@ -1,4 +1,4 @@
-"""Deterministic task-chain planner for multi-step JARWIS commands."""
+"""Deterministic task-chain planner for multi-step VARDI commands."""
 
 from __future__ import annotations
 

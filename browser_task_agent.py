@@ -7,7 +7,7 @@ import urllib.parse
 import webbrowser
 from typing import Any
 
-from jarwis_core import build_music_url, open_url_background
+from vardi_core import build_music_url, open_url_background
 
 
 class BrowserTaskAgent:

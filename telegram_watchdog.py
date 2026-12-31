@@ -1,13 +1,13 @@
 """Lightweight background watchdog that launches CALISTIR.bat via Telegram.
 
 Behavior:
-- While Jarwis is running (GET /api/health returns ok=true on ports 8888-8891),
+- While Vardi is running (GET /api/health returns ok=true on ports 8888-8891),
   this watchdog stays completely idle and never calls Telegram getUpdates,
-  preventing any 409 Conflict with Jarwis's own TelegramBridge.
-- Only when Jarwis is NOT running does it poll Telegram getUpdates using the
+  preventing any 409 Conflict with Vardi's own TelegramBridge.
+- Only when Vardi is NOT running does it poll Telegram getUpdates using the
   saved bot token and allowed_chat_ids.
 - When an authorized user sends any Telegram message, it launches CALISTIR.bat,
-  replies immediately, and yields Telegram polling back to Jarwis as it boots.
+  replies immediately, and yields Telegram polling back to Vardi as it boots.
 """
 
 from __future__ import annotations
@@ -32,17 +32,17 @@ IDLE_CHECK_SEC = 3.0
 POLL_TIMEOUT_SEC = 15
 BOOT_WAIT_SEC = 75.0
 MAX_LOG_BYTES = 512 * 1024
-MUTEX_NAME = "Local\\JarwisTelegramWatchdog"
+MUTEX_NAME = "Local\\VardiTelegramWatchdog"
 
 if str(APP_ROOT) not in sys.path:
     sys.path.insert(0, str(APP_ROOT))
 
-import jarwis_core  # noqa: E402
+import vardi_core  # noqa: E402
 import settings_store  # noqa: E402
 
 
 def _data_dir() -> Path:
-    return jarwis_core.data_dir()
+    return vardi_core.data_dir()
 
 
 def _log_path() -> Path:
@@ -93,7 +93,7 @@ def load_bridge_config() -> dict[str, Any]:
 
 
 def load_bot_token() -> str:
-    token = (os.environ.get("JARWIS_TELEGRAM_BOT_TOKEN") or "").strip()
+    token = (os.environ.get("VARDI_TELEGRAM_BOT_TOKEN") or "").strip()
     if token:
         return token
     try:
@@ -111,7 +111,7 @@ def _port_open(port: int, timeout: float = 0.25) -> bool:
         return False
 
 
-def is_jarwis_running() -> bool:
+def is_vardi_running() -> bool:
     for port in HEALTH_PORTS:
         if not _port_open(port):
             continue
@@ -167,7 +167,7 @@ def extract_update_info(update: dict[str, Any]) -> tuple[str, str]:
     return "", ""
 
 
-def launch_jarwis() -> bool:
+def launch_vardi() -> bool:
     if not CALISTIR_BAT.exists():
         log(f"CALISTIR.bat not found: {CALISTIR_BAT}")
         return False
@@ -192,14 +192,14 @@ def launch_jarwis() -> bool:
         return False
 
 
-def wait_for_jarwis(timeout: float = BOOT_WAIT_SEC) -> bool:
+def wait_for_vardi(timeout: float = BOOT_WAIT_SEC) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         time.sleep(2.0)
-        if is_jarwis_running():
-            log("Jarwis is now online.")
+        if is_vardi_running():
+            log("Vardi is now online.")
             return True
-    log("Timed out waiting for Jarwis health endpoint.")
+    log("Timed out waiting for Vardi health endpoint.")
     return False
 
 
@@ -214,8 +214,8 @@ def run_forever() -> int:
 
     while True:
         try:
-            # 1) Never poll Telegram while Jarwis is running.
-            if is_jarwis_running():
+            # 1) Never poll Telegram while Vardi is running.
+            if is_vardi_running():
                 time.sleep(IDLE_CHECK_SEC)
                 continue
 
@@ -238,7 +238,7 @@ def run_forever() -> int:
                 time.sleep(10.0)
                 continue
 
-            # 2) Long-poll Telegram only while Jarwis is offline.
+            # 2) Long-poll Telegram only while Vardi is offline.
             params: dict[str, Any] = {
                 "timeout": POLL_TIMEOUT_SEC,
                 "allowed_updates": json.dumps(["message", "edited_message", "callback_query"]),
@@ -248,7 +248,7 @@ def run_forever() -> int:
 
             status, data = _tg_request(token, "getUpdates", params, timeout=POLL_TIMEOUT_SEC + 8.0)
             if status == 409:
-                # Jarwis is likely starting up and already polling getUpdates.
+                # Vardi is likely starting up and already polling getUpdates.
                 log("409 Conflict from Telegram; yielding to active poller.")
                 time.sleep(5.0)
                 continue
@@ -282,17 +282,17 @@ def run_forever() -> int:
             if offset is not None:
                 _tg_request(token, "getUpdates", {"offset": offset, "timeout": 0}, timeout=8.0)
 
-            # Re-check right before launching in case Jarwis started mid-poll.
-            if is_jarwis_running():
+            # Re-check right before launching in case Vardi started mid-poll.
+            if is_vardi_running():
                 continue
 
             log(f"Authorized message received from {triggered_chat_id}: {triggered_text[:80]!r}")
             send_message(
                 token,
                 triggered_chat_id,
-                "Jarwis kapalıydı, CALISTIR.bat ile şimdi başlatıyorum...",
+                "Vardi kapalıydı, CALISTIR.bat ile şimdi başlatıyorum...",
             )
-            if not launch_jarwis():
+            if not launch_vardi():
                 send_message(
                     token,
                     triggered_chat_id,
@@ -301,13 +301,13 @@ def run_forever() -> int:
                 time.sleep(5.0)
                 continue
 
-            # Wait silently while Jarwis boots so we don't collide with its getUpdates.
-            online = wait_for_jarwis(BOOT_WAIT_SEC)
+            # Wait silently while Vardi boots so we don't collide with its getUpdates.
+            online = wait_for_vardi(BOOT_WAIT_SEC)
             if not online:
                 send_message(
                     token,
                     triggered_chat_id,
-                    "CALISTIR.bat çalıştırıldı ama Jarwis 75 sn içinde hazır yanıtı vermedi.",
+                    "CALISTIR.bat çalıştırıldı ama Vardi 75 sn içinde hazır yanıtı vermedi.",
                 )
 
         except Exception as exc:

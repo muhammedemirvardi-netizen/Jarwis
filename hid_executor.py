@@ -1,8 +1,8 @@
 """Strict HID-only (keyboard + mouse) fast action planner & executor — schema v2.1.
 
-Implements the `jarwis_hid_only` contract:
+Implements the `vardi_hid_only` contract:
   - schema_version: "2.1"
-  - agent_id: "jarwis_hid_only"
+  - agent_id: "vardi_hid_only"
   - environment: Windows 10/11, input_backends=["keyboard", "mouse"], cmd_channel="disabled"
   - coord_space: "0_to_1000_normalized"
   - output_contract: "strict_json_only"
@@ -23,7 +23,7 @@ from typing import Any
 from settings_store import load_settings
 
 SCHEMA_VERSION = "2.1"
-AGENT_ID = "jarwis_hid_only"
+AGENT_ID = "vardi_hid_only"
 CMD_CHANNEL = "disabled"
 COORD_SPACE = "0_to_1000_normalized"
 MAX_STEPS = 24
@@ -77,7 +77,7 @@ _KEY_ALIAS_MAP = {
 
 
 def build_hid_contract_spec() -> dict[str, Any]:
-    """Return the canonical jarwis_hid_only v2.1 contract schema."""
+    """Return the canonical vardi_hid_only v2.1 contract schema."""
     return {
         "schema_version": SCHEMA_VERSION,
         "agent_id": AGENT_ID,
@@ -165,7 +165,7 @@ def _is_destructive_step(op: str, params: dict[str, Any], verify: str) -> bool:
 
 
 def validate_hid_plan(raw_plan: dict[str, Any]) -> dict[str, Any]:
-    """Validate and normalize a jarwis_hid_only v2.1 action plan.
+    """Validate and normalize a vardi_hid_only v2.1 action plan.
 
     Strictly rejects shell/CMD channels, unknown devices/ops, and forbidden keys.
     Returns {"valid": bool, "plan": dict, "errors": list[str], "requires_confirmation": bool}.
@@ -346,7 +346,7 @@ def execute_hid_plan(
     max_total_delay_ms: int = 800,
     ground_local: bool = False,
 ) -> dict[str, Any]:
-    """Validate and execute a jarwis_hid_only v2.1 batch in one tight loop via Win32 SendInput."""
+    """Validate and execute a vardi_hid_only v2.1 batch in one tight loop via Win32 SendInput."""
     t0 = time.perf_counter()
     check = validate_hid_plan(raw_plan)
     if not check["valid"]:
@@ -566,7 +566,7 @@ def plan_hid_v21(
     max_dim: int = 768,
     quality: int = 52,
 ) -> dict[str, Any]:
-    """Generate a strict jarwis_hid_only v2.1 JSON plan over keep-alive REST Vision."""
+    """Generate a strict vardi_hid_only v2.1 JSON plan over keep-alive REST Vision."""
     clean_intent = str(intent or "").strip()[:1000]
     if not clean_intent:
         return {"success": False, "error": "empty_intent"}
@@ -588,7 +588,7 @@ def plan_hid_v21(
 
         contract = build_hid_contract_spec()
         sys_prompt = (
-            "You are jarwis_hid_only (schema_version 2.1). "
+            "You are vardi_hid_only (schema_version 2.1). "
             "Output ONLY valid JSON matching response_schema — zero prose outside JSON. "
             "RULES: Use ONLY keyboard (hotkey,press,type,hold,release) and mouse (move,click,double_click,right_click,drag,scroll). "
             "For key combinations ALWAYS use op='hotkey' with params.keys array (e.g. {\"keys\":[\"Ctrl\",\"t\"]}), never press('ctrl+t'). "

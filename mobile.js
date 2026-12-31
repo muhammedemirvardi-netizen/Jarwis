@@ -1,6 +1,6 @@
 'use strict';
 
-const STORAGE_KEY = 'jarwis_mobile_device_v1';
+const STORAGE_KEY = 'vardi_mobile_device_v1';
 const App = {
   deviceId: '',
   secret: '',
@@ -106,7 +106,7 @@ function authPayload(extra = {}) {
 }
 
 async function startPairing() {
-  const label = $('device-name')?.value?.trim() || 'JARWIS Telefon';
+  const label = $('device-name')?.value?.trim() || 'VARDI Telefon';
   try {
     const data = await api('/api/devices/pair/start', {
       method: 'POST',
@@ -285,7 +285,7 @@ async function sendEvent(type, payload = {}) {
 }
 
 async function sendCustomNotify() {
-  const message = $('notify-text')?.value?.trim() || 'Telefondan JARWIS bildirimi';
+  const message = $('notify-text')?.value?.trim() || 'Telefondan VARDI bildirimi';
   await sendCommand('notify', { message });
 }
 

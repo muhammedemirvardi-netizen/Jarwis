@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "JarwisMobile"
+rootProject.name = "VardiMobile"
 include(":app")
 

@@ -7,11 +7,11 @@ param(
 $ErrorActionPreference = "SilentlyContinue"
 $root = $AppRoot.TrimEnd('\', '/')
 if (-not $DesktopExe) {
-    $DesktopExe = Join-Path ([Environment]::GetFolderPath("Desktop")) "Jarwis.exe"
+    $DesktopExe = Join-Path ([Environment]::GetFolderPath("Desktop")) "Vardi.exe"
 }
 
-$autoMarker = Join-Path $root ".jarwis_autostart_configured"
-$exeMarker = Join-Path $root ".jarwis_desktop_exe_created"
+$autoMarker = Join-Path $root ".vardi_autostart_configured"
+$exeMarker = Join-Path $root ".vardi_desktop_exe_created"
 
 # 1) Register Windows logon autostart (once)
 if (-not (Test-Path -LiteralPath $autoMarker)) {
@@ -25,20 +25,23 @@ if (-not (Test-Path -LiteralPath $autoMarker)) {
         }
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
+        Unregister-ScheduledTask -TaskName "JarwisStartup" -Confirm:$false -ErrorAction SilentlyContinue
         Unregister-ScheduledTask -TaskName "JarwisOmegaStartup" -Confirm:$false -ErrorAction SilentlyContinue
-        Register-ScheduledTask -TaskName "JarwisStartup" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+        Unregister-ScheduledTask -TaskName "JarwisTelegramWatchdog" -Confirm:$false -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName "VardiStartup" -Confirm:$false -ErrorAction SilentlyContinue
+        Register-ScheduledTask -TaskName "VardiStartup" -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 
         $watchdogPy = Join-Path $root "telegram_watchdog.py"
         if ((Test-Path -LiteralPath $watchdogPy) -and $RuntimePythonW -and (Test-Path -LiteralPath $RuntimePythonW)) {
             $wAction = New-ScheduledTaskAction -Execute $RuntimePythonW -Argument "`"$watchdogPy`"" -WorkingDirectory $root
-            Register-ScheduledTask -TaskName "JarwisTelegramWatchdog" -Action $wAction -Trigger $trigger -Settings $settings -Force | Out-Null
+            Register-ScheduledTask -TaskName "VardiTelegramWatchdog" -Action $wAction -Trigger $trigger -Settings $settings -Force | Out-Null
         }
         Set-Content -LiteralPath $autoMarker -Value "ok" -Encoding ASCII
     } catch {
     }
 }
 
-# 2) Build one-time desktop Jarwis.exe launcher
+# 2) Build one-time desktop Vardi.exe launcher
 if (-not (Test-Path -LiteralPath $exeMarker)) {
     if (-not (Test-Path -LiteralPath $DesktopExe)) {
         try {
@@ -51,8 +54,8 @@ if (-not (Test-Path -LiteralPath $exeMarker)) {
             if ($csc) {
                 $batEsc = (Join-Path $root "CALISTIR.bat").Replace('\', '\\')
                 $dirEsc = $root.Replace('\', '\\')
-                $ico = Join-Path $root "jarwis_logo.ico"
-                $cs = Join-Path $env:TEMP "jarwis_launcher.cs"
+                $ico = Join-Path $root "vardi_logo.ico"
+                $cs = Join-Path $env:TEMP "vardi_launcher.cs"
                 $code = @"
 using System.Diagnostics;
 class Program {

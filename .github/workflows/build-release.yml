@@ -26,18 +26,18 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
-      - name: Build Jarwis executable
+      - name: Build Vardi executable
         run: |
-          pyinstaller --noconfirm --windowed --name Jarwis --icon jarwis_logo.ico --add-data "index.html;." --add-data "index.css;." --add-data "app.js;." --add-data "jarvis_hud.css;." --add-data "jarvis_hud.js;." --add-data "mobile.html;." --add-data "mobile.css;." --add-data "mobile.js;." --add-data "jarwis_logo.ico;." --add-data "jarwis_logo.png;." --add-data "jarwis_logo.svg;." --add-data "hologram_globe_mini.gif;." --add-data "CALISTIR.bat;." --add-data "SIL.bat;." main.py
+          pyinstaller --noconfirm --windowed --name Vardi --icon vardi_logo.ico --add-data "index.html;." --add-data "index.css;." --add-data "app.js;." --add-data "vardi_hud.css;." --add-data "vardi_hud.js;." --add-data "mobile.html;." --add-data "mobile.css;." --add-data "mobile.js;." --add-data "vardi_logo.ico;." --add-data "vardi_logo.png;." --add-data "vardi_logo.svg;." --add-data "hologram_globe_mini.gif;." --add-data "CALISTIR.bat;." --add-data "SIL.bat;." main.py
 
       - name: Archive portable release
         shell: pwsh
         run: |
-          Compress-Archive -Path "dist/Jarwis/*" -DestinationPath "Jarwis-Windows-${{ github.ref_name }}.zip" -Force
+          Compress-Archive -Path "dist/Vardi/*" -DestinationPath "Vardi-Windows-${{ github.ref_name }}.zip" -Force
 
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Jarwis-Windows-${{ github.ref_name }}.zip
+          files: Vardi-Windows-${{ github.ref_name }}.zip
           generate_release_notes: true

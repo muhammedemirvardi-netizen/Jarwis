@@ -1,4 +1,4 @@
-"""Smart AI model routing for JARWIS.
+"""Smart AI model routing for VARDI.
 
 The router keeps one saved API key while choosing a lighter or stronger Gemini
 model per task, then provides ordered fallback candidates for quota/model errors.

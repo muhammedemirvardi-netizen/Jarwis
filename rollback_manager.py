@@ -1,4 +1,4 @@
-"""Rollback history for reversible JARWIS system actions."""
+"""Rollback history for reversible VARDI system actions."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from jarwis_core import data_dir, load_json, save_json
+from vardi_core import data_dir, load_json, save_json
 
 
 class RollbackManager:
@@ -39,7 +39,7 @@ class RollbackManager:
 
     def undo(self, entry_id: str) -> dict[str, Any]:
         """Undo one supported action entry."""
-        from jarwis_core import service_control, set_power_plan
+        from vardi_core import service_control, set_power_plan
 
         items = self._load()
         for entry in items:

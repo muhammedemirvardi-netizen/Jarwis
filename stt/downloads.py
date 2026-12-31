@@ -21,7 +21,7 @@ from typing import Any
 from .catalog import MODEL_CATALOG, ModelDefinition
 
 
-MANIFEST_NAME = "jarwis_model_manifest.json"
+MANIFEST_NAME = "vardi_model_manifest.json"
 
 
 @dataclass

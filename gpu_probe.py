@@ -1,7 +1,7 @@
 """Windowless GPU telemetry helpers.
 
 GPUtil shells out to nvidia-smi on Windows without consistently hiding the
-console window. JARWIS calls this module instead so telemetry never steals focus.
+console window. VARDI calls this module instead so telemetry never steals focus.
 """
 
 from __future__ import annotations

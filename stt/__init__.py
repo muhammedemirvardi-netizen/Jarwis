@@ -1,4 +1,4 @@
-"""Local speech-to-text model management for JARWIS."""
+"""Local speech-to-text model management for VARDI."""
 
 from .service import STTService
 

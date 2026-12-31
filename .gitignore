@@ -46,5 +46,5 @@ data/.write-test
 
 .vscode/
 .cursor/
-.jarwis_desktop_exe_created
-.jarwis_autostart_configured
+.vardi_desktop_exe_created
+.vardi_autostart_configured

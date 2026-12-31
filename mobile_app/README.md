@@ -1,4 +1,4 @@
-# JARWIS Mobile App
+# VARDI Mobile App
 
 Bu klasor artik Android Studio ile acilabilen native Kotlin companion projesidir.
 
@@ -11,7 +11,7 @@ Mevcut durum:
 Android Studio'da calistirma:
 1. Android Studio > Open > `mobile_app` klasorunu sec.
 2. Gradle sync tamamlaninca telefonu USB ile bagla.
-3. PC'de JARWIS acik olsun ve API panelinden PIN/QR uret.
+3. PC'de VARDI acik olsun ve API panelinden PIN/QR uret.
 4. Telefonda PC URL alanina `http://PC-IP:8888` yaz ve Baglan'a bas.
 
 Dosyalar:
@@ -19,7 +19,7 @@ Dosyalar:
 - `build.gradle.kts`
 - `app/build.gradle.kts`
 - `app/src/main/AndroidManifest.xml`
-- `app/src/main/java/com/jarwis/omega/MainActivity.kt`
+- `app/src/main/java/com/vardi/app/MainActivity.kt`
 - `MOBILE_APP_PLAN.md`
 - `API_CONTRACT.md`
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_client import generate_text
-from jarwis_core import data_dir, load_json, save_json
+from vardi_core import data_dir, load_json, save_json
 
 
 AI_ACTION_PROMPTS = {
@@ -36,7 +36,7 @@ class ClipboardManager:
         """Start the clipboard polling thread."""
         if self._thread and self._thread.is_alive():
             return
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-clipboard")
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="vardi-clipboard")
         self._thread.start()
 
     def stop(self) -> None:
@@ -94,7 +94,7 @@ class ClipboardManager:
         if action not in AI_ACTION_PROMPTS:
             return {"success": False, "error": "Bilinmeyen işlem"}
         content = str(entry.get("full_content") or "")
-        system = "Sen JARWIS'in pano yardımcısısın. Kullanıcı metnine belirtilen işlemi uygula."
+        system = "Sen VARDI'in pano yardımcısısın. Kullanıcı metnine belirtilen işlemi uygula."
         result = generate_text(system, f"Görev: {AI_ACTION_PROMPTS[action]}\n\nMetin:\n{content}", timeout=45)
         self._set_clipboard_text(result)
         self.capture_manual(result, source_type="text")

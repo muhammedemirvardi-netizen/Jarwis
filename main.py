@@ -1,5 +1,5 @@
 """
-JARWIS OMEGA desktop shell.
+VARDI desktop shell.
 Tek sunucu yolu: arka plan thread (CMD/subprocess yok).
 """
 
@@ -21,7 +21,7 @@ from ctypes import wintypes
 try:
     from version import APP_NAME, APP_VERSION
 except Exception:
-    APP_NAME = "JARWIS"
+    APP_NAME = "VARDI"
     APP_VERSION = "1.2"
 
 # Ensure localhost never routes through a system proxy on cold PC boot
@@ -75,7 +75,7 @@ HOTKEY_FALLBACKS = {
 def _single_instance_name():
     user = os.environ.get("USERNAME") or os.environ.get("USER") or "default"
     safe_user = "".join(ch if ch.isalnum() else "_" for ch in user)[:48]
-    return f"Local\\JarwisOmega_{safe_user}"
+    return f"Local\\Vardi_{safe_user}"
 
 
 def _bring_existing_window_to_front() -> bool:
@@ -99,7 +99,7 @@ def _bring_existing_window_to_front() -> bool:
             buffer = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buffer, length + 1)
             title = buffer.value or ""
-            if "JARWIS OMEGA" in title or APP_NAME in title:
+            if "VARDI" in title or APP_NAME in title:
                 found.append(hwnd)
         except Exception:
             return True
@@ -112,7 +112,7 @@ def _bring_existing_window_to_front() -> bool:
     hwnd = found[0]
     try:
         # Hidden-to-tray PyQt windows are not visible, but EnumWindows can still find them.
-        # Showing the HWND here makes a second EXE launch behave like "open JARWIS".
+        # Showing the HWND here makes a second EXE launch behave like "open VARDI".
         user32.ShowWindow(hwnd, SW_RESTORE)
         user32.ShowWindow(hwnd, SW_SHOW)
         user32.SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW)
@@ -155,7 +155,7 @@ def _ensure_installed_autostart():
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return
     try:
-        from jarwis_core import get_autostart_status, set_autostart
+        from vardi_core import get_autostart_status, set_autostart
 
         command = f'"{sys.executable}"'
         status = get_autostart_status()
@@ -177,7 +177,7 @@ def _log_dir():
 
 def _app_data_dir():
     try:
-        from jarwis_core import data_dir
+        from vardi_core import data_dir
 
         return str(data_dir())
     except Exception:
@@ -240,7 +240,7 @@ def _root_url(port=None):
     return f"http://{LINK_HOST}:{port or LINK_PORT}/"
 
 
-def _jarwis_health_ok(port) -> bool:
+def _vardi_health_ok(port) -> bool:
     try:
         with _DIRECT_OPENER.open(_health_url(port), timeout=1.5) as resp:
             if resp.status != 200:
@@ -264,7 +264,7 @@ def choose_link_port():
     for port in (8888, 8889, 8890, 8891):
         if not _port_open(port):
             return port
-        if _jarwis_health_ok(port):
+        if _vardi_health_ok(port):
             return port
     return 8888
 
@@ -308,7 +308,7 @@ def start_server():
     _server_thread = threading.Thread(
         target=_run_server_thread,
         daemon=True,
-        name="jarwis-link",
+        name="vardi-link",
     )
     _server_thread.start()
     _debug_log("H1", "main.py:start_server", "thread_started", {"alive": _server_thread.is_alive()})
@@ -414,7 +414,7 @@ def start_global_hotkey(callback, action_callbacks=None):
             for hotkey_id in registered_ids:
                 user32.UnregisterHotKey(None, hotkey_id)
 
-    thread = threading.Thread(target=_loop, daemon=True, name="jarwis-hotkey")
+    thread = threading.Thread(target=_loop, daemon=True, name="vardi-hotkey")
     thread.start()
     return thread
 
@@ -424,7 +424,7 @@ def start_wake_word_listener(callback):
         return None
 
     wake_patterns = (
-        re.compile(r"\b(?:jarvis|jarwis|jervis|cervis|carvis|cerwis)\b", re.IGNORECASE),
+        re.compile(r"\b(?:vardi|wardi|varti|fardi|vardy|bardi|hey\s+vardi)\b", re.IGNORECASE),
         re.compile(
             r"\b(?:chat\s*g\s*p\s*t|chatgpt|chat\s*c\s*p\s*t|chat\s*ci\s*pi\s*ti|chat\s*cipiti|chat\s*cepiti|"
             r"çet\s*g\s*p\s*t|cet\s*g\s*p\s*t|çet\s*c\s*p\s*t|cet\s*c\s*p\s*t|"
@@ -562,7 +562,7 @@ def start_wake_word_listener(callback):
             grammar = context.CreateGrammar()
             grammar.DictationLoad()
             grammar.DictationSetState(1)
-            _debug_log("H8", "main.py:start_wake_word_listener", "listening", {"wake_words": ["jarvis", "jarwis", "chatgpt"]})
+            _debug_log("H8", "main.py:start_wake_word_listener", "listening", {"wake_words": ["vardi", "hey vardi"]})
             while True:
                 pythoncom.PumpWaitingMessages()
                 time.sleep(0.1)
@@ -571,7 +571,7 @@ def start_wake_word_listener(callback):
         finally:
             pythoncom.CoUninitialize()
 
-    thread = threading.Thread(target=_loop, daemon=True, name="jarwis-wake-word")
+    thread = threading.Thread(target=_loop, daemon=True, name="vardi-wake-word")
     thread.start()
     return thread
 
@@ -606,14 +606,14 @@ def _speak_welcome_greeting():
     def _run():
         try:
             import winsound
-            from jarwis_voice import JarwisVoiceEngine
+            from vardi_voice import VardiVoiceEngine
 
-            wav_path = JarwisVoiceEngine().synthesize("Hoş geldiniz efendim")
+            wav_path = VardiVoiceEngine().synthesize("Hoş geldiniz efendim")
             winsound.PlaySound(str(wav_path), winsound.SND_FILENAME)
         except Exception as exc:
             _debug_log("H11", "main.py:_speak_welcome_greeting", "failed", {"error": type(exc).__name__})
 
-    threading.Thread(target=_run, daemon=True, name="jarwis-welcome-voice").start()
+    threading.Thread(target=_run, daemon=True, name="vardi-welcome-voice").start()
 
 
 def _local_model_health_ok(port: int = 8080) -> bool:
@@ -707,7 +707,7 @@ def _start_local_model_and_schedule_ram_cleanup():
         time.sleep(30.0)
         try:
             gc.collect()
-            from jarwis_core import RAMManager
+            from vardi_core import RAMManager
 
             ram_mgr = RAMManager()
             ok = ram_mgr.clean_standby(exclude_names={"llama-server.exe"})
@@ -715,11 +715,11 @@ def _start_local_model_and_schedule_ram_cleanup():
         except Exception as exc:
             _debug_log("H12", "main.py:post_model_ram_cleanup", "failed", {"error": str(exc)})
 
-    threading.Thread(target=_worker, daemon=True, name="jarwis-local-model-boot").start()
+    threading.Thread(target=_worker, daemon=True, name="vardi-local-model-boot").start()
 
 
 def _clean_ram_on_startup():
-    """Run an immediate non-blocking RAM cleanup as soon as Jarwis starts."""
+    """Run an immediate non-blocking RAM cleanup as soon as Vardi starts."""
     if sys.platform != "win32":
         return
 
@@ -728,7 +728,7 @@ def _clean_ram_on_startup():
 
         try:
             gc.collect()
-            from jarwis_core import RAMManager
+            from vardi_core import RAMManager
 
             ram_mgr = RAMManager()
             ok = ram_mgr.clean_standby(exclude_names={"llama-server.exe"})
@@ -736,7 +736,7 @@ def _clean_ram_on_startup():
         except Exception as exc:
             _debug_log("H12", "main.py:startup_ram_cleanup", "failed", {"error": str(exc)})
 
-    threading.Thread(target=_run, daemon=True, name="jarwis-startup-ram-clean").start()
+    threading.Thread(target=_run, daemon=True, name="vardi-startup-ram-clean").start()
 
 
 def main():
@@ -749,7 +749,7 @@ def main():
     LINK_PORT = choose_link_port()
     LOCAL_URL = _root_url()
     _debug_log("H4", "main.py:main", "port_selected", {"port": LINK_PORT, "url": LOCAL_URL})
-    if not _jarwis_health_ok(LINK_PORT):
+    if not _vardi_health_ok(LINK_PORT):
         start_server()
     else:
         _debug_log("H4", "main.py:main", "using_existing_link", {"port": LINK_PORT})
@@ -762,7 +762,7 @@ def main():
             except Exception:
                 pass
 
-    threading.Thread(target=_preimport_live_deps, daemon=True, name="jarwis-preimport").start()
+    threading.Thread(target=_preimport_live_deps, daemon=True, name="vardi-preimport").start()
 
     _prepare_qt_dll_search()
     from PyQt6.QtWidgets import QApplication, QLabel, QMainWindow, QVBoxLayout, QWidget, QSystemTrayIcon, QMenu, QStyle
@@ -1237,11 +1237,11 @@ def main():
             self._animation_group = group
             group.start()
 
-    class JarwisWebPage(QWebEnginePage):
+    class VardiWebPage(QWebEnginePage):
         shell_event = pyqtSignal(str, dict)
 
         def acceptNavigationRequest(self, url, nav_type, is_main_frame):
-            if url.scheme() != "jarwis-shell":
+            if url.scheme() != "vardi-shell":
                 return super().acceptNavigationRequest(url, nav_type, is_main_frame)
             action = (url.host() or url.path().strip("/")).strip()
             payload: dict[str, object] = {}
@@ -1256,7 +1256,7 @@ def main():
             self.shell_event.emit(action, payload)
             return False
 
-    class JarwisApp(QMainWindow):
+    class VardiApp(QMainWindow):
         reveal_requested = pyqtSignal()
         wake_phrase_requested = pyqtSignal(str)
         clipboard_requested = pyqtSignal()
@@ -1265,7 +1265,7 @@ def main():
         def __init__(self):
             super().__init__()
             self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
-            self.setWindowIcon(QIcon(_resource_path("jarwis_logo.ico")))
+            self.setWindowIcon(QIcon(_resource_path("vardi_logo.ico")))
             self.resize(1280, 800)
             self.setStyleSheet("background-color: #020617;")
             self._allow_quit = False
@@ -1300,7 +1300,7 @@ def main():
             )
 
             self.browser = QWebEngineView()
-            self.web_page = JarwisWebPage(profile, self.browser)
+            self.web_page = VardiWebPage(profile, self.browser)
             self.web_page.shell_event.connect(self.handle_shell_event)
             self.browser.setPage(self.web_page)
             self.browser.page().featurePermissionRequested.connect(self.handle_feature_permission)
@@ -1308,7 +1308,7 @@ def main():
             self._load_retries = 0
             self._ui_loaded = False
             self.browser.loadFinished.connect(self._on_load_finished)
-            if _jarwis_health_ok(LINK_PORT):
+            if _vardi_health_ok(LINK_PORT):
                 self.browser.setUrl(QUrl(LOCAL_URL))
             else:
                 self.browser.setHtml(
@@ -1320,7 +1320,7 @@ def main():
                     @keyframes s{to{transform:rotate(360deg)}}
                     small{display:block;margin-top:8px;color:#6c879f;font-size:12px;}
                     </style></head><body><div><div class="ring"></div>
-                    <div style="font-size:18px;letter-spacing:2px;">JARWIS BAŞLATILIYOR</div>
+                    <div style="font-size:18px;letter-spacing:2px;">VARDI BAŞLATILIYOR</div>
                     <small>Yerel sunucu hazırlanıyor...</small></div></body></html>"""
                 )
             self._setup_tray()
@@ -1351,11 +1351,11 @@ def main():
             self.tray = None
             if not QSystemTrayIcon.isSystemTrayAvailable():
                 return
-            icon = QIcon(_resource_path("jarwis_logo.ico"))
+            icon = QIcon(_resource_path("vardi_logo.ico"))
             if icon.isNull():
                 icon = self.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
             menu = QMenu(self)
-            show_action = QAction("JARWIS'i Göster", self)
+            show_action = QAction("VARDI'i Göster", self)
             quit_action = QAction("Çıkış", self)
             show_action.triggered.connect(self.reveal)
             quit_action.triggered.connect(self.quit_from_tray)
@@ -1400,7 +1400,7 @@ def main():
         def handle_wake_phrase(self, phrase):
             self.mini_globe.set_state("active")
             payload = json.dumps(str(phrase or ""))
-            script = f"window.jarwisHandleWakePhrase && window.jarwisHandleWakePhrase({payload});"
+            script = f"window.vardiHandleWakePhrase && window.vardiHandleWakePhrase({payload});"
             QTimer.singleShot(200, lambda: self.browser.page().runJavaScript(script))
 
         def open_clipboard_panel(self):
@@ -1432,7 +1432,7 @@ def main():
                 self._tray_notice_shown = True
                 self.tray.showMessage(
                     APP_NAME,
-                    "JARWIS arka planda çalışıyor. Ctrl+Shift+J ile geri çağırabilirsin.",
+                    "VARDI arka planda çalışıyor. Ctrl+Shift+J ile geri çağırabilirsin.",
                     QSystemTrayIcon.MessageIcon.Information,
                     3500,
                 )
@@ -1442,7 +1442,7 @@ def main():
     app.setApplicationVersion(APP_VERSION)
     app.setQuitOnLastWindowClosed(False)
 
-    window = JarwisApp()
+    window = VardiApp()
     window.show()
     try:
         from skydive_overlay import install_skydive_overlay
@@ -1464,7 +1464,7 @@ def main():
     def _poll_backend_ready(attempts_left: int = 180):
         if getattr(window, "_ui_loaded", False):
             return
-        if _jarwis_health_ok(LINK_PORT):
+        if _vardi_health_ok(LINK_PORT):
             window.browser.setUrl(QUrl(LOCAL_URL))
             return
         if attempts_left > 0:

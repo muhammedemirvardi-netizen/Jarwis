@@ -1,9 +1,9 @@
-"""Telegram Bot remote-control bridge for JARWIS OMEGA.
+"""Telegram Bot remote-control bridge for VARDI.
 
-Runs a zero-dependency Telegram Bot API long-polling loop inside the JARWIS
-backend so the owner can reach JARWIS from anywhere via Telegram, chat in
+Runs a zero-dependency Telegram Bot API long-polling loop inside the VARDI
+backend so the owner can reach VARDI from anywhere via Telegram, chat in
 natural language, inspect live PC telemetry/screenshots, and execute any
-JARWIS system, app, shell, or Screen Pilot action remotely.
+VARDI system, app, shell, or Screen Pilot action remotely.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_client import generate_text, generate_vision
-from jarwis_core import data_dir
+from vardi_core import data_dir
 from settings_store import load_secret, load_settings, save_secret
 try:
     import skydive_overlay
@@ -89,11 +89,11 @@ TELEGRAM_COMMANDS: dict[str, dict[str, str]] = {
 }
 
 
-TELEGRAM_SYSTEM_PROMPT = """Sen JARWIS OMEGA'sın; kullanıcının Windows bilgisayarında çalışan kişisel yapay zeka asistanısın ve şu anda kullanıcıyla Telegram üzerinden uzaktan iletişim kuruyorsun.
+TELEGRAM_SYSTEM_PROMPT = """Sen VARDI'sın; kullanıcının Windows bilgisayarında çalışan kişisel yapay zeka asistanısın ve şu anda kullanıcıyla Telegram üzerinden uzaktan iletişim kuruyorsun.
 Kullanıcıya samimi, zeki ve enerjik Türkçe ile yanıt ver ("Kanka" hitabını doğal şekilde kullan).
 
 Kullanıcı uzaktan PC'sinde herhangi bir işlem istediğinde, yanıtının EN SONUNA tek bir ```json ... ``` bloğu ekle.
-Bu JSON bloğu yerel JARWIS sunucusunda otomatik olarak çalıştırılacak ve sonucu + işlem SONRASI ekran görüntüsü Telegram'a gönderilecektir.
+Bu JSON bloğu yerel VARDI sunucusunda otomatik olarak çalıştırılacak ve sonucu + işlem SONRASI ekran görüntüsü Telegram'a gönderilecektir.
 Eğer sadece sohbet/bilgi sorusu ise JSON bloğu ekleme.
 
 Desteklenen komutlar ("module" ve "action" alanları):
@@ -123,7 +123,7 @@ Desteklenen komutlar ("module" ve "action" alanları):
 JSON biçimi:
 ```json
 {
-  "jarwis_command": {
+  "vardi_command": {
     "module": "system",
     "action": "run_shell",
     "params": {
@@ -132,7 +132,7 @@ JSON biçimi:
   }
 }
 ```
-Birden fazla adım gerekiyorsa `"jarwis_commands": [ ... ]` listesi de kullanabilirsin.
+Birden fazla adım gerekiyorsa `"vardi_commands": [ ... ]` listesi de kullanabilirsin.
 Önemli: Bir komut çalıştıracaksan kullanıcıya "yaptım/tamamlandı" diye kesin konuşma; "Hemen çalıştırıyorum kanka, sonucu iletiyorum..." de çünkü komutun gerçek çıktısı hemen ardından Telegram'a gönderilecek."""
 
 
@@ -216,12 +216,12 @@ def _transcribe_telegram_voice_locally(audio_bytes: bytes, suffix: str = ".ogg")
         import av  # type: ignore
 
         _orig_open = av.open
-        if not getattr(_orig_open, "_jarwis_metadata_patched", False):
+        if not getattr(_orig_open, "_vardi_metadata_patched", False):
             def _compat_open(*args: Any, **kwargs: Any) -> Any:
                 kwargs.pop("metadata_errors", None)
                 return _orig_open(*args, **kwargs)
 
-            _compat_open._jarwis_metadata_patched = True  # type: ignore[attr-defined]
+            _compat_open._vardi_metadata_patched = True  # type: ignore[attr-defined]
             av.open = _compat_open
     except Exception:
         pass
@@ -252,7 +252,7 @@ def _tg_post_photo(
     filename: str = "screen.png",
     timeout: int = 30,
 ) -> dict[str, Any]:
-    boundary = f"----JarwisTgBoundary{uuid.uuid4().hex}"
+    boundary = f"----VardiTgBoundary{uuid.uuid4().hex}"
     parts: list[bytes] = []
 
     def add_field(name: str, value: str) -> None:
@@ -288,7 +288,7 @@ def _tg_post_photo(
 
 
 def _extract_commands(text: str) -> tuple[str, list[dict[str, Any]]]:
-    """Extract jarwis_command or jarwis_commands JSON block and return (clean_text, commands)."""
+    """Extract vardi_command or vardi_commands JSON block and return (clean_text, commands)."""
     source = str(text or "")
     commands: list[dict[str, Any]] = []
     cleaned = source
@@ -299,17 +299,17 @@ def _extract_commands(text: str) -> tuple[str, list[dict[str, Any]]]:
         try:
             parsed = json.loads(last.group(1))
             if isinstance(parsed, dict):
-                if isinstance(parsed.get("jarwis_command"), dict):
-                    commands.append(parsed["jarwis_command"])
-                elif isinstance(parsed.get("jarwis_commands"), list):
-                    commands.extend(c for c in parsed["jarwis_commands"] if isinstance(c, dict))
+                if isinstance(parsed.get("vardi_command"), dict):
+                    commands.append(parsed["vardi_command"])
+                elif isinstance(parsed.get("vardi_commands"), list):
+                    commands.extend(c for c in parsed["vardi_commands"] if isinstance(c, dict))
                 if commands:
                     cleaned = (source[: last.start()] + source[last.end() :]).strip()
         except json.JSONDecodeError:
             pass
 
-    if not commands and ('"jarwis_command"' in source or '"jarwis_commands"' in source):
-        idx = max(source.rfind('"jarwis_command"'), source.rfind('"jarwis_commands"'))
+    if not commands and ('"vardi_command"' in source or '"vardi_commands"' in source):
+        idx = max(source.rfind('"vardi_command"'), source.rfind('"vardi_commands"'))
         for start in range(idx, -1, -1):
             if source[start] != "{":
                 continue
@@ -338,10 +338,10 @@ def _extract_commands(text: str) -> tuple[str, list[dict[str, Any]]]:
                         try:
                             parsed = json.loads(candidate)
                             if isinstance(parsed, dict):
-                                if isinstance(parsed.get("jarwis_command"), dict):
-                                    commands.append(parsed["jarwis_command"])
-                                elif isinstance(parsed.get("jarwis_commands"), list):
-                                    commands.extend(c for c in parsed["jarwis_commands"] if isinstance(c, dict))
+                                if isinstance(parsed.get("vardi_command"), dict):
+                                    commands.append(parsed["vardi_command"])
+                                elif isinstance(parsed.get("vardi_commands"), list):
+                                    commands.extend(c for c in parsed["vardi_commands"] if isinstance(c, dict))
                                 if commands:
                                     cleaned = (source[:start] + source[i + 1 :]).strip()
                         except json.JSONDecodeError:
@@ -405,7 +405,7 @@ class TelegramBridge:
         self.state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def get_token(self) -> str:
-        token = load_secret(SECRET_KEY_TOKEN) or os.environ.get("JARWIS_TELEGRAM_BOT_TOKEN", "")
+        token = load_secret(SECRET_KEY_TOKEN) or os.environ.get("VARDI_TELEGRAM_BOT_TOKEN", "")
         return str(token or "").strip()
 
     def status(self) -> dict[str, Any]:
@@ -492,7 +492,7 @@ class TelegramBridge:
             return True
         self._stop_event.clear()
         self._last_error = ""
-        self._thread = threading.Thread(target=self._poll_loop, name="JarwisTelegramBridge", daemon=True)
+        self._thread = threading.Thread(target=self._poll_loop, name="VardiTelegramBridge", daemon=True)
         self._thread.start()
         return True
 
@@ -537,7 +537,7 @@ class TelegramBridge:
             state = self._load_state()
             if state.get("notify_on_startup"):
                 for cid in state.get("allowed_chat_ids") or []:
-                    self.send_text(str(cid), "🟢 JARWIS OMEGA aktif kanka! Telegram üzerinden emrindeyim.")
+                    self.send_text(str(cid), "🟢 VARDI aktif kanka! Telegram üzerinden emrindeyim.")
         except Exception as exc:
             self._last_error = f"Bot bağlantısı başarısız: {exc}"
             self._running = False
@@ -585,7 +585,7 @@ class TelegramBridge:
     def _is_authorized(self, chat_id: str) -> bool:
         state = self._load_state()
         allowed = {str(c) for c in (state.get("allowed_chat_ids") or [])}
-        env_chat = str(os.environ.get("JARWIS_TELEGRAM_CHAT_ID") or "").strip()
+        env_chat = str(os.environ.get("VARDI_TELEGRAM_CHAT_ID") or "").strip()
         if env_chat:
             allowed.add(env_chat)
         return str(chat_id) in allowed
@@ -644,7 +644,7 @@ class TelegramBridge:
                 if self._try_pair(chat_id, pair_match.group(1), sender):
                     self.send_text(
                         chat_id,
-                        "✅ Eşleştirme başarılı kanka! Artık bu Telegram sohbetinden JARWIS'e istediğin her şeyi yaptırabilirsin.\n"
+                        "✅ Eşleştirme başarılı kanka! Artık bu Telegram sohbetinden VARDI'e istediğin her şeyi yaptırabilirsin.\n"
                         "Komutları görmek için /help yaz veya direkt sohbet et.",
                     )
                     return
@@ -655,9 +655,9 @@ class TelegramBridge:
                 self._unauthorized_cooldown[chat_id] = now
                 self.send_text(
                     chat_id,
-                    f"🔒 Bu sohbet henüz JARWIS ile eşleştirilmedi.\n"
+                    f"🔒 Bu sohbet henüz VARDI ile eşleştirilmedi.\n"
                     f"Chat ID'n: {chat_id}\n\n"
-                    f"JARWIS Ayarlar > Telegram panelinden 'Kod Üret'e basıp burada `/pair KOD` yaz.",
+                    f"VARDI Ayarlar > Telegram panelinden 'Kod Üret'e basıp burada `/pair KOD` yaz.",
                 )
             return
 
@@ -726,7 +726,7 @@ class TelegramBridge:
         if lower in ("/start", "/help", "/yardim"):
             self.send_text(
                 chat_id,
-                "🤖 **JARWIS OMEGA Uzaktan Kontrol**\n\n"
+                "🤖 **VARDI Uzaktan Kontrol**\n\n"
                 "Bana normal mesaj yazarak bilgisayarda istediğin her şeyi yaptırabilirsin:\n"
                 "• \"RAM'i temizle\"\n"
                 "• \"Spotify'ı aç\"\n"
@@ -773,7 +773,7 @@ class TelegramBridge:
         if lower.startswith("/duzen ") or lower.startswith("/preset "):
             preset_name = text.split(None, 1)[1].strip()
             try:
-                from jarwis_workspace import apply_preset
+                from vardi_workspace import apply_preset
 
                 res = apply_preset(preset_name)
                 self.send_text(chat_id, f"🪟 {res.get('message', res.get('error', 'Tamam'))}")
@@ -784,7 +784,7 @@ class TelegramBridge:
 
         if lower == "/duzenle" or "indirilenleri düzenle" in lower or "indirilenleri duzenle" in lower:
             try:
-                from jarwis_downloads_organizer import organize_folder
+                from vardi_downloads_organizer import organize_folder
 
                 res = organize_folder()
                 self.send_text(chat_id, f"📂 {res.get('message', res.get('error', 'Tamam'))}")
@@ -794,7 +794,7 @@ class TelegramBridge:
 
         if lower == "/gunaydin" or lower == "/brifing":
             try:
-                from jarwis_timers import build_morning_briefing
+                from vardi_timers import build_morning_briefing
 
                 res = build_morning_briefing()
                 self.send_text(chat_id, f"☀️ {res.get('message', '')}")
@@ -804,7 +804,7 @@ class TelegramBridge:
 
         if lower == "/ozet" or "burada ne yazıyor" in lower:
             try:
-                from jarwis_screen_intel import summarize_screen
+                from vardi_screen_intel import summarize_screen
 
                 res = summarize_screen(self._screen_pilot)
                 self.send_text(chat_id, f"📝 {res.get('summary') or res.get('error', '')}")
@@ -1009,7 +1009,7 @@ class TelegramBridge:
 
         history_lines = []
         for item in history:
-            role_label = "Kullanıcı" if item["role"] == "user" else "JARWIS"
+            role_label = "Kullanıcı" if item["role"] == "user" else "VARDI"
             history_lines.append(f"{role_label}: {item['content']}")
         conv_block = "\n".join(history_lines)
         full_prompt = (
@@ -1094,17 +1094,17 @@ class TelegramBridge:
                             raw_act["x"], raw_act["y"] = hit["point"]
                     if skydive_overlay is not None:
                         skydive_overlay.clear_takeover()
-                        skydive_overlay.set_hud_status(f"Jarvis şu an bilgisayarını kullanıyor · {raw_act.get('key') or raw_act.get('target_text') or raw_act.get('type')}", "acting")
+                        skydive_overlay.set_hud_status(f"Vardi şu an bilgisayarını kullanıyor · {raw_act.get('key') or raw_act.get('target_text') or raw_act.get('type')}", "acting")
                     actions = normalize_pc_actions([raw_act], screen)
                     if not actions:
                         self.send_text(chat_id, f"⚠️ Geçersiz ekran komutu: `{params}`")
                         if skydive_overlay is not None:
-                            skydive_overlay.set_hud_status("Jarvis şu an bilgisayarını kullanıyor", "idle")
+                            skydive_overlay.set_hud_status("Vardi şu an bilgisayarını kullanıyor", "idle")
                         continue
                     executed = execute_pc_actions(actions, screen)
                     ok_flag = bool(executed and executed[0].get("success"))
                     if skydive_overlay is not None:
-                        skydive_overlay.set_hud_status("Jarvis şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
+                        skydive_overlay.set_hud_status("Vardi şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
                     self.send_text(chat_id, f"{'✅' if ok_flag else '⚠️'} Kısayol/işlem {'uygulandı' if ok_flag else 'başarısız'}: `{raw_act.get('key') or raw_act.get('keys') or raw_act.get('target_text') or raw_act.get('type')}`")
                     if _idx is not None:
                         _idx.wait_for_screen_change(_pre_thumb, max_wait_sec=0.55)
@@ -1113,7 +1113,7 @@ class TelegramBridge:
                     self._send_screenshot(chat_id, caption="📸 İşlem sonrası ekran")
                 except Exception as exc:
                     if skydive_overlay is not None:
-                        skydive_overlay.set_hud_status("Jarvis şu an bilgisayarını kullanıyor", "idle")
+                        skydive_overlay.set_hud_status("Vardi şu an bilgisayarını kullanıyor", "idle")
                     self.send_text(chat_id, f"⚠️ Ekran aksiyonu başarısız: {exc}")
                 continue
 
@@ -1131,7 +1131,7 @@ class TelegramBridge:
                     pass
                 if skydive_overlay is not None:
                     skydive_overlay.clear_takeover()
-                    skydive_overlay.set_hud_status(f"Jarvis şu an bilgisayarını kullanıyor · {prompt[:30]}", "acting")
+                    skydive_overlay.set_hud_status(f"Vardi şu an bilgisayarını kullanıyor · {prompt[:30]}", "acting")
                 res = self._local_post(
                     "/api/screen-pilot/loop",
                     {"prompt": prompt, "cycles": 6, "interval_sec": 0.25, "verify_each_action": True, "execute": True},
@@ -1139,7 +1139,7 @@ class TelegramBridge:
                 )
                 ok_flag = bool(res.get("success")) and not res.get("error")
                 if skydive_overlay is not None:
-                    skydive_overlay.set_hud_status("Jarvis şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
+                    skydive_overlay.set_hud_status("Vardi şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
                 summary = res.get("answer") or res.get("message") or res.get("error") or ("Tamamlandı" if ok_flag else "İşlem doğrulanamadı")
                 self.send_text(chat_id, f"{'✅' if ok_flag else '⚠️'} Ekran Pilotu: {summary}")
                 if _idx is not None:
@@ -1160,11 +1160,11 @@ class TelegramBridge:
 
             if skydive_overlay is not None:
                 skydive_overlay.clear_takeover()
-                skydive_overlay.set_hud_status(f"Jarvis şu an bilgisayarını kullanıyor · {meta['label']}", "acting")
+                skydive_overlay.set_hud_status(f"Vardi şu an bilgisayarını kullanıyor · {meta['label']}", "acting")
             res = self._local_post(meta["endpoint"], payload, timeout=90)
             ok_flag = bool(res.get("success", True)) and not res.get("blocked") and str(res.get("status") or "").lower() not in ("error", "failed")
             if skydive_overlay is not None:
-                skydive_overlay.set_hud_status("Jarvis şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
+                skydive_overlay.set_hud_status("Vardi şu an bilgisayarını kullanıyor", "verified" if ok_flag else "idle")
             self.send_text(chat_id, self._format_command_result(key, meta, res))
             time.sleep(0.45)
             self._send_screenshot(chat_id, caption="📸 İşlem sonrası ekran")

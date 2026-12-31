@@ -1,6 +1,6 @@
 """Standalone Skydive-style low-latency desktop streaming & control engine.
 
-NOTE: This module is intentionally STANDALONE and NOT integrated into Jarwis.
+NOTE: This module is intentionally STANDALONE and NOT integrated into Vardi.
 It demonstrates the core architecture behind ultra-fast real-time computer use:
   1. Continuous multimodal video/frame ring-buffer (event-driven delta streaming)
      instead of turn-based static screenshot polling.

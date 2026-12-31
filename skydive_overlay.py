@@ -1,12 +1,12 @@
-"""Click-through desktop aurora overlay, virtual AI cursor, and takeover guard for JARWIS.
+"""Click-through desktop aurora overlay, virtual AI cursor, and takeover guard for VARDI.
 
 While Live computer-use mode is active, renders a fluid 60 FPS visual layer:
 - Rich multi-layer flowing aurora gradient glow around all four screen edges
-  (reacts to Jarvis's mood AND live voice amplitude while speaking)
+  (reacts to Vardi's mood AND live voice amplitude while speaking)
 - Luminous corner flares & brief full-border energy surges on each action
-- Sleek frosted-glass top-center HUD pill ("Jarvis şu an bilgisayarını kullanıyor")
+- Sleek frosted-glass top-center HUD pill ("Vardi şu an bilgisayarını kullanıyor")
   with pulsing orb and real-time voice equalizer bars
-- Smooth animated Jarvis virtual cursor with fading motion comet trail
+- Smooth animated Vardi virtual cursor with fading motion comet trail
 - Dual-ring click ripples, targeting crosshairs, and target-box flashes
 - Glowing bounding-box highlights with corner brackets, bouncing arrows, and labels
 - Instant human-in-the-loop takeover detection (mouse grab OR Esc key)
@@ -36,7 +36,7 @@ WS_EX_NOACTIVATE = 0x08000000
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
 VK_ESCAPE = 0x1B
 
-DEFAULT_HUD_TITLE = "Jarvis şu an bilgisayarını kullanıyor"
+DEFAULT_HUD_TITLE = "Vardi şu an bilgisayarını kullanıyor"
 
 _EVENT_QUEUE: "queue.Queue[dict[str, Any]]" = queue.Queue(maxsize=512)
 _STATE_LOCK = threading.Lock()
@@ -182,7 +182,7 @@ def trigger_action_flash(color: str = "amber", strength: float = 1.0) -> None:
 
 
 def animate_cursor_to(x: int, y: int, duration_ms: int = 150, color: str = "cyan") -> None:
-    """Smoothly glide the glowing virtual Jarvis cursor to physical screen point (x, y)."""
+    """Smoothly glide the glowing virtual Vardi cursor to physical screen point (x, y)."""
     _enqueue({
         "type": "cursor_move",
         "x": int(x),
@@ -244,7 +244,7 @@ def clear_highlights() -> None:
 
 
 def mark_agent_cursor(x: int, y: int) -> None:
-    """Record where Jarwis moved the cursor so our own motion never trips takeover guard."""
+    """Record where Vardi moved the cursor so our own motion never trips takeover guard."""
     global _AGENT_CURSOR_POS, _AGENT_CURSOR_AT
     with _STATE_LOCK:
         _AGENT_CURSOR_POS = (int(x), int(y))
@@ -252,7 +252,7 @@ def mark_agent_cursor(x: int, y: int) -> None:
 
 
 def mark_agent_escape(duration_sec: float = 0.6) -> None:
-    """Ignore synthetic ESC sent by Jarvis (e.g., exiting fullscreen video)."""
+    """Ignore synthetic ESC sent by Vardi (e.g., exiting fullscreen video)."""
     global _AGENT_ESCAPE_UNTIL
     with _STATE_LOCK:
         _AGENT_ESCAPE_UNTIL = max(_AGENT_ESCAPE_UNTIL, time.monotonic() + max(0.1, float(duration_sec)))
@@ -319,7 +319,7 @@ def is_takeover_active(threshold_px: int = 58) -> bool:
 # ─── PyQt6 Overlay Window (created once on the Qt main thread) ────────────────
 
 
-def install_jarvis_overlay() -> Any:
+def install_vardi_overlay() -> Any:
     """Create and register the click-through aurora overlay on the active Qt main thread."""
     global _OVERLAY_INSTANCE
     if not IS_WINDOWS or _OVERLAY_INSTANCE is not None:
@@ -375,10 +375,10 @@ def install_jarvis_overlay() -> Any:
             int(c1.alpha() + (c2.alpha() - c1.alpha()) * t),
         )
 
-    class JarvisAuraOverlayWindow(QWidget):
+    class VardiAuraOverlayWindow(QWidget):
         def __init__(self) -> None:
             super().__init__()
-            self.setWindowTitle("JarwisDesktopAuraOverlay")
+            self.setWindowTitle("VardiDesktopAuraOverlay")
             flags = (
                 Qt.WindowType.FramelessWindowHint
                 | Qt.WindowType.WindowStaysOnTopHint
@@ -421,7 +421,7 @@ def install_jarvis_overlay() -> Any:
             self._flash_color = QColor(34, 211, 238)
             self._flash_strength = 0.0
 
-            # Smooth virtual Jarvis cursor + comet trail
+            # Smooth virtual Vardi cursor + comet trail
             self._cursor_pos: tuple[float, float] | None = None
             self._cursor_start: tuple[float, float] | None = None
             self._cursor_target: tuple[float, float] | None = None
@@ -653,7 +653,7 @@ def install_jarvis_overlay() -> Any:
             if len(self._cursor_trail) > 22:
                 self._cursor_trail = self._cursor_trail[-22:]
 
-            # Show the screen-edge aurora glow ONLY when Jarvis is actively using the computer.
+            # Show the screen-edge aurora glow ONLY when Vardi is actively using the computer.
             # Keep it steadily visible during multi-step tasks (45s safety ceiling instead of 4s).
             if self._hud_mood == "acting" and now >= (self._action_linger_until + 45.0):
                 self._hud_mood = "idle"
@@ -713,7 +713,7 @@ def install_jarvis_overlay() -> Any:
             flash_age = now - self._flash_at
             flash = max(0.0, (1.0 - flash_age / 0.55) * self._flash_strength) if 0.0 <= flash_age < 0.55 else 0.0
 
-            # 1) Aurora edge glow + HUD pill appear ONLY while Jarvis is actively using the PC.
+            # 1) Aurora edge glow + HUD pill appear ONLY while Vardi is actively using the PC.
             if self._aura_opacity > 0.01:
                 painter.save()
                 painter.setOpacity(max(0.0, min(1.0, self._aura_opacity)))
@@ -729,7 +729,7 @@ def install_jarvis_overlay() -> Any:
             for ck in self._clicks:
                 self._draw_click_ripple(painter, ck, now)
 
-            # 4) Smooth virtual Jarvis cursor + fading comet trail
+            # 4) Smooth virtual Vardi cursor + fading comet trail
             if self._cursor_pos is not None and (now - self._cursor_last_active) < 2.2:
                 self._draw_virtual_cursor(painter, now)
 
@@ -790,7 +790,7 @@ def install_jarvis_overlay() -> Any:
             painter.drawRoundedRect(QRectF(rx, ry, card_w, card_h), 12.0, 12.0)
             painter.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
             painter.setPen(QColor(125, 232, 255, 240))
-            painter.drawText(QRectF(rx + 12, ry + 8, card_w - 24, 18), Qt.AlignmentFlag.AlignLeft, f"JARWIS HUD  {_dt.datetime.now().strftime('%H:%M:%S')}")
+            painter.drawText(QRectF(rx + 12, ry + 8, card_w - 24, 18), Qt.AlignmentFlag.AlignLeft, f"VARDI HUD  {_dt.datetime.now().strftime('%H:%M:%S')}")
             painter.setFont(QFont("Consolas", 9))
             painter.setPen(QColor(235, 245, 255, 230))
             painter.drawText(QRectF(rx + 12, ry + 32, card_w - 24, 18), Qt.AlignmentFlag.AlignLeft, f"CPU: {self._hud_cpu:5.1f}%")
@@ -877,7 +877,7 @@ def install_jarvis_overlay() -> Any:
             energy: float,
             flash: float,
         ) -> None:
-            # Blend brief surge color when Jarvis executes an action
+            # Blend brief surge color when Vardi executes an action
             if flash > 0.01:
                 c1 = _blend_color(c1, self._flash_color, min(0.7, flash))
 
@@ -1285,9 +1285,9 @@ def install_jarvis_overlay() -> Any:
                     label,
                 )
 
-    _OVERLAY_INSTANCE = JarvisAuraOverlayWindow()
+    _OVERLAY_INSTANCE = VardiAuraOverlayWindow()
     return _OVERLAY_INSTANCE
 
 
 # Backward-compatible alias
-install_skydive_overlay = install_jarvis_overlay
+install_skydive_overlay = install_vardi_overlay

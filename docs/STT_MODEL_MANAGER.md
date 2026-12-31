@@ -1,4 +1,4 @@
-# JARWIS Local STT Model Manager
+# VARDI Local STT Model Manager
 
 This module adds a production-oriented local speech-to-text management layer for
 Windows-first desktop builds while keeping Linux compatibility.
@@ -140,7 +140,7 @@ models/
   gguf/
 ```
 
-Each completed download writes `jarwis_model_manifest.json` with SHA-256 hashes.
+Each completed download writes `vardi_model_manifest.json` with SHA-256 hashes.
 On startup/listing, installed models are verified against this manifest.
 
 ## Production Notes

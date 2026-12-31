@@ -1,4 +1,4 @@
-"""Persistent voice command macros (one-phrase routines) for JARWIS.
+"""Persistent voice command macros (one-phrase routines) for VARDI.
 
 Users can trigger rich multi-step routines with a single Turkish phrase
 (e.g. "oyun zamanı", "ders çalışıyorum", "yayın modunu aç", "gece modu").
@@ -18,7 +18,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-import jarwis_core
+import vardi_core
 
 _TR_TRANS = str.maketrans({
     "ç": "c",
@@ -95,7 +95,7 @@ DEFAULT_MACROS: list[dict[str, Any]] = [
 
 class VoiceMacroManager:
     def __init__(self, path: Path | None = None) -> None:
-        self._path = path or (jarwis_core.data_dir() / "voice_macros.json")
+        self._path = path or (vardi_core.data_dir() / "voice_macros.json")
         self._lock = threading.Lock()
         self._ensure_seeded()
 
@@ -239,7 +239,7 @@ class VoiceMacroManager:
             detail = ""
             try:
                 if atype == "ram_clean":
-                    mgr = jarwis_core.RAMManager()
+                    mgr = vardi_core.RAMManager()
                     step_ok = bool(mgr.clean_standby(exclude_names={"llama-server.exe"}))
                     detail = str(getattr(mgr, "last_result", ""))
                 elif atype == "power_plan":

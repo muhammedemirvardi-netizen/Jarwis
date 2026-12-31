@@ -1,4 +1,4 @@
-# JARWIS Mobile App Plan
+# VARDI Mobile App Plan
 
 ## Faz 0 - Mevcut Temel
 
@@ -95,7 +95,7 @@ Kabul kriterleri:
 
 ## Faz 5 - Ses, Mikrofon ve Wake Bridge
 
-Hedef: telefon mikrofonunu JARWIS komut girisi olarak kullanmak.
+Hedef: telefon mikrofonunu VARDI komut girisi olarak kullanmak.
 
 Yapilacaklar:
 - Push-to-talk ekranini ekle.
@@ -112,7 +112,7 @@ Kabul kriterleri:
 
 ## Faz 6 - Bildirim, Arama ve Mesaj Entegrasyonlari
 
-Hedef: telefon olaylarini PC'de JARWIS'e anlamli sinyal olarak sunmak.
+Hedef: telefon olaylarini PC'de VARDI'e anlamli sinyal olarak sunmak.
 
 Yapilacaklar:
 - Android notification listener opsiyonunu incele.
@@ -158,7 +158,7 @@ Yapilacaklar:
 - Versiyon matrisi:
   - Backend API version
   - Mobile app version
-  - Minimum JARWIS version
+  - Minimum VARDI version
 
 Kabul kriterleri:
 - Temiz kurulumda pairing disinda manuel ayar gerektirmez.

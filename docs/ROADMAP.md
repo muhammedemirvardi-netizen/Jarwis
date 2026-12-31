@@ -1,4 +1,4 @@
-# JARWIS OMEGA Roadmap
+# VARDI Roadmap
 
 This roadmap is the implementation order for turning the current standalone
 build into a safer, more polished product.
@@ -74,7 +74,7 @@ build into a safer, more polished product.
 
 ## Live Expansion Backlog
 
-These features extend JARWIS OMEGA toward a live, production-ready assistant
+These features extend VARDI toward a live, production-ready assistant
 without adding the excluded admin-permission items from the brainstorm list.
 
 Excluded by product decision:

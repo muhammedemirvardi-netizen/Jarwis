@@ -1,4 +1,4 @@
-"""Local capability hub for JARWIS feature groups.
+"""Local capability hub for VARDI feature groups.
 
 The hub keeps user-owned state in the app data folder and exposes safe,
 dependency-light implementations for productivity, personalization, realtime
@@ -88,7 +88,7 @@ CAPABILITY_CATEGORIES: list[dict[str, Any]] = [
         "features": [
             "Gerçek zamanlı ses tanıma STT",
             "Doğal sesli yanıt TTS",
-            "Uyku komutu Hey Jarvis",
+            "Uyku komutu Hey Vardi",
             "Çok dil desteği",
             "Duygu analizi ile ton uyumu",
         ],
@@ -130,7 +130,7 @@ def _request_json(url: str, timeout: int = 8, headers: dict[str, str] | None = N
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "JARWIS-OMEGA/7.0 (+local assistant)",
+            "User-Agent": "VARDI/1.2 (+local assistant)",
             "Accept": "application/json,text/plain,*/*",
             **(headers or {}),
         },
@@ -143,7 +143,7 @@ def _request_text(url: str, timeout: int = 8, headers: dict[str, str] | None = N
     request = urllib.request.Request(
         url,
         headers={
-            "User-Agent": "JARWIS-OMEGA/7.0 (+local assistant)",
+            "User-Agent": "VARDI/1.2 (+local assistant)",
             "Accept": "application/rss+xml,text/xml,text/plain,*/*",
             **(headers or {}),
         },
@@ -159,7 +159,7 @@ def _post_json(url: str, payload: dict[str, Any], timeout: int = 8) -> dict[str,
         data=data,
         method="POST",
         headers={
-            "User-Agent": "JARWIS-OMEGA/7.0 (+local assistant)",
+            "User-Agent": "VARDI/1.2 (+local assistant)",
             "Content-Type": "application/json",
         },
     )
@@ -599,11 +599,11 @@ class CapabilityHub:
     def webhook_test(self, url: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         if not str(url or "").startswith(("http://", "https://")):
             raise ValueError("webhook url must be http(s)")
-        return {"success": True, "webhook": _post_json(url, payload or {"source": "jarwis", "test": True})}
+        return {"success": True, "webhook": _post_json(url, payload or {"source": "vardi", "test": True})}
 
     def telegram_send(self, token: str, chat_id: str, text: str) -> dict[str, Any]:
-        token = token or os.environ.get("JARWIS_TELEGRAM_BOT_TOKEN", "")
-        chat_id = chat_id or os.environ.get("JARWIS_TELEGRAM_CHAT_ID", "")
+        token = token or os.environ.get("VARDI_TELEGRAM_BOT_TOKEN", "")
+        chat_id = chat_id or os.environ.get("VARDI_TELEGRAM_CHAT_ID", "")
         if not token or not chat_id:
             return {"success": False, "setup_required": True, "message": "Telegram bot token ve chat_id gerekli."}
         url = f"https://api.telegram.org/bot{urllib.parse.quote(token)}/sendMessage"
@@ -700,7 +700,7 @@ class CapabilityHub:
         return {"success": True, "game": game or "general", "goal": goal, "strategy": base}
 
     def story(self, prompt: str, genre: str = "sci-fi") -> dict[str, Any]:
-        prompt = str(prompt or "Jarvis ile gece vardiyasi").strip()
+        prompt = str(prompt or "Vardi ile gece vardiyasi").strip()
         return {
             "success": True,
             "title": prompt[:80].title(),
@@ -746,7 +746,7 @@ class CapabilityHub:
         add("tone", lambda: self.analyze_tone("Bugun biraz stres var ama durum iyi."))
         add("media", lambda: self.media_recommend("music", "focus"))
         add("game_strategy", lambda: self.game_strategy("Valorant"))
-        add("story", lambda: self.story("Jarvis yeni modul"))
+        add("story", lambda: self.story("Vardi yeni modul"))
         add("trivia", self.trivia)
         if include_external:
             add("weather", lambda: self.weather("Istanbul"))

@@ -1,4 +1,4 @@
-"""PC health scoring and actionable diagnostics for JARWIS."""
+"""PC health scoring and actionable diagnostics for VARDI."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 import psutil
 
-from jarwis_core import active_power_scheme_guid, disk_snapshot, is_admin, top_processes
+from vardi_core import active_power_scheme_guid, disk_snapshot, is_admin, top_processes
 
 
 class PCHealthMonitor:

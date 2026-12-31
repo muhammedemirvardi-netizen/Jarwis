@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.jarwis.omega"
+    namespace = "com.vardi.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.jarwis.omega"
+        applicationId = "com.vardi.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

@@ -1,4 +1,4 @@
-"""Persistent chat history store for the local JARWIS WebHUD."""
+"""Persistent chat history store for the local VARDI WebHUD."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from jarwis_core import data_dir
+from vardi_core import data_dir
 
 
 MAX_SESSIONS = 40

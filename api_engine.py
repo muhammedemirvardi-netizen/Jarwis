@@ -1,5 +1,5 @@
 """
-JARWIS — API Engine
+VARDI — API Engine
 Gemini, OpenAI ve Anthropic için streaming API çağrıları.
 """
 

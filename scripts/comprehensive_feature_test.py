@@ -1,4 +1,4 @@
-"""Comprehensive safe feature tests for JARWIS OMEGA.
+"""Comprehensive safe feature tests for VARDI.
 
 This test intentionally avoids destructive or account-dependent actions such as
 shutdown, shell execution, service changes, firewall blocking, real Telegram
@@ -201,11 +201,11 @@ def write_sample_xlsx(path: Path) -> None:
 
 
 def test_build_assets(reporter: Reporter) -> None:
-    build_root = ROOT / "dist_portable" / "JarwisOmega"
-    exe = build_root / "JarwisOmega.exe"
+    build_root = ROOT / "dist_portable" / "Vardi"
+    exe = build_root / "Vardi.exe"
     internal = build_root / "_internal"
     if not exe.exists() or not internal.exists():
-        reporter.fail("portable build", "dist_portable/JarwisOmega is missing")
+        reporter.fail("portable build", "dist_portable/Vardi is missing")
         return
     reporter.pass_("portable exe exists")
     for name in ("index.html", "index.css", "app.js", "mobile.html", "mobile.css", "mobile.js", "hologram_globe.webm", "hologram_globe_mini.gif"):
@@ -231,7 +231,7 @@ def test_static_and_api(client: Any, reporter: Reporter, external: bool) -> None
         "/hologram_globe.webm",
         "/hologram_globe.mp4",
         "/hologram_globe_mini.gif",
-        "/music/youtube-lite?query=Jarwis",
+        "/music/youtube-lite?query=Vardi",
         "/api/health",
         "/api/version",
         "/api/capabilities",
@@ -367,7 +367,7 @@ def test_post_flows(client: Any, reporter: Reporter) -> None:
             "xlsx": tmp_path / "sample.xlsx",
             "pdf": tmp_path / "sample.pdf",
         }
-        samples["txt"].write_text("hello\njarwis\n", encoding="utf-8")
+        samples["txt"].write_text("hello\nvardi\n", encoding="utf-8")
         with samples["csv"].open("w", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle)
             writer.writerow(["a", "b"])
@@ -399,7 +399,7 @@ def test_post_flows(client: Any, reporter: Reporter) -> None:
     ):
         check_response(reporter, f"POST /api/wellness/log/{kind}", client.post(f"/api/wellness/log/{kind}", json=payload))
     check_response(reporter, "POST /api/speech/tone", client.post("/api/speech/tone", json={"text": "Bugun iyi ama stresli."}))
-    check_response(reporter, "POST /api/media/story", client.post("/api/media/story", json={"prompt": "Jarvis test", "genre": "sci-fi"}))
+    check_response(reporter, "POST /api/media/story", client.post("/api/media/story", json={"prompt": "Vardi test", "genre": "sci-fi"}))
     full_capacity = check_response(
         reporter,
         "POST /api/full-capacity/apply dry-run",
@@ -508,13 +508,13 @@ def test_mobile_bridge(client: Any, reporter: Reporter) -> None:
             json={
                 **auth,
                 "filename": "mobile-test.txt",
-                "content_b64": base64.b64encode(b"jarwis mobile upload").decode("ascii"),
+                "content_b64": base64.b64encode(b"vardi mobile upload").decode("ascii"),
             },
         ),
     )
     upload_path_raw = upload.get("file", {}).get("path") or ""
     upload_path = Path(upload_path_raw) if upload_path_raw else None
-    if upload_path and upload_path.is_file() and upload_path.read_bytes() == b"jarwis mobile upload":
+    if upload_path and upload_path.is_file() and upload_path.read_bytes() == b"vardi mobile upload":
         reporter.pass_("mobile file upload persisted")
         upload_path.unlink(missing_ok=True)
         for parent in (upload_path.parent, upload_path.parent.parent):
@@ -562,7 +562,7 @@ def test_mobile_bridge(client: Any, reporter: Reporter) -> None:
 def test_voice_and_stt_depth(client: Any, reporter: Reporter) -> None:
     voice_status = check_response(reporter, "GET /api/voice/status depth", client.get("/api/voice/status"))
     if voice_status.get("available"):
-        response = client.post("/api/voice/speak", json={"text": "Jarvis test", "rate": -1})
+        response = client.post("/api/voice/speak", json={"text": "Vardi test", "rate": -1})
         if response.status_code == 200 and response.headers.get("content-type", "").startswith("audio/"):
             reporter.pass_("POST /api/voice/speak wav")
         else:
@@ -627,7 +627,7 @@ def test_websockets(client: Any, reporter: Reporter) -> None:
 
 
 def test_packaged_exe(reporter: Reporter) -> None:
-    exe = ROOT / "dist_portable" / "JarwisOmega" / "JarwisOmega.exe"
+    exe = ROOT / "dist_portable" / "Vardi" / "Vardi.exe"
     if not exe.exists():
         reporter.fail("packaged exe launch", "exe missing")
         return

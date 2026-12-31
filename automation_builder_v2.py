@@ -1,4 +1,4 @@
-"""Natural-language automation builder for JARWIS."""
+"""Natural-language automation builder for VARDI."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ def _extract_music_query(text: str) -> str:
 def _profile_name(text: str, processes: list[str]) -> str:
     if processes:
         return f"{processes[0].replace('.exe', '')} Otomasyonu"
-    return f"Jarwis Otomasyon {int(time.time())}"
+    return f"Vardi Otomasyon {int(time.time())}"
 
 
 def _slug(value: str) -> str:

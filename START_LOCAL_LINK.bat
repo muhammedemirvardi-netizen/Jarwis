@@ -1,16 +1,16 @@
 @echo off
-title JARWIS Local-Link v7.0
+title VARDI Local-Link v7.0
 color 0B
 echo.
 echo  ==========================================
-echo    JARWIS v1.1 — Local-Link Server
+echo    VARDI v1.1 — Local-Link Server
 echo  ==========================================
 echo.
 
 cd /d "%~dp0"
 
 echo [*] Starting Local-Link on http://127.0.0.1:8888
-echo [*] Jarwis.exe zaten sunucuyu kendi icinde baslatir.
+echo [*] Vardi.exe zaten sunucuyu kendi icinde baslatir.
 echo [*] Bu bat sadece ayri sunucu testi icindir.
 echo.
 

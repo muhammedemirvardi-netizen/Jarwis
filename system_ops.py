@@ -1,5 +1,5 @@
 """
-JARWIS — System Operations
+VARDI — System Operations
 RAM, Temp, Network ve Firewall modüllerini sarar.
 """
 
@@ -9,9 +9,9 @@ import json
 
 
 def _try_import():
-    """Load the standalone Jarwis core bundled with this project."""
+    """Load the standalone Vardi core bundled with this project."""
     try:
-        from jarwis_core import (
+        from vardi_core import (
             BandwidthPrioritizer,
             DPIFirewall,
             LeakPreventer,
@@ -62,7 +62,7 @@ class SystemOps:
 
     # ── Command Dispatch ─────────────────────────────────────
     def execute(self, command: dict) -> str:
-        """jarwis_command dict alır, çalıştırır, sonuç mesajı döner."""
+        """vardi_command dict alır, çalıştırır, sonuç mesajı döner."""
         module = command.get("module", "")
         action = command.get("action", "")
         params = command.get("params", {})

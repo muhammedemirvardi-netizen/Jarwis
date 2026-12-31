@@ -20,7 +20,7 @@ from telegram_bridge import TelegramBridge, _extract_commands
 
 class TestExtractCommands(unittest.TestCase):
     def test_single_fenced_command(self):
-        raw = 'Hemen RAM\'i temizliyorum kanka!\n```json\n{"jarwis_command": {"module": "ram", "action": "force_clean", "params": {}}}\n```'
+        raw = 'Hemen RAM\'i temizliyorum kanka!\n```json\n{"vardi_command": {"module": "ram", "action": "force_clean", "params": {}}}\n```'
         clean, cmds = _extract_commands(raw)
         self.assertEqual(clean, "Hemen RAM'i temizliyorum kanka!")
         self.assertEqual(len(cmds), 1)
@@ -28,7 +28,7 @@ class TestExtractCommands(unittest.TestCase):
         self.assertEqual(cmds[0]["action"], "force_clean")
 
     def test_multi_commands(self):
-        raw = 'İkisini de yapıyorum.\n```json\n{"jarwis_commands": [{"module": "ram", "action": "force_clean"}, {"module": "temp", "action": "clean_all"}]}\n```'
+        raw = 'İkisini de yapıyorum.\n```json\n{"vardi_commands": [{"module": "ram", "action": "force_clean"}, {"module": "temp", "action": "clean_all"}]}\n```'
         clean, cmds = _extract_commands(raw)
         self.assertEqual(clean, "İkisini de yapıyorum.")
         self.assertEqual(len(cmds), 2)
@@ -94,7 +94,7 @@ class TestTelegramBridge(unittest.TestCase):
 
         ai_reply = (
             "Hemen bakıyorum kanka!\n"
-            '```json\n{"jarwis_command": {"module": "system", "action": "run_shell", "params": {"command": "pwd"}}}\n```'
+            '```json\n{"vardi_command": {"module": "system", "action": "run_shell", "params": {"command": "pwd"}}}\n```'
         )
         with patch("telegram_bridge.generate_text", return_value=ai_reply):
             self.bridge._process_authorized_message("555", "hangi klasördeyiz?")

@@ -1,4 +1,4 @@
-"""Application-specific control adapters for JARWIS."""
+"""Application-specific control adapters for VARDI."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from typing import Any
 
 import psutil
 
-from jarwis_core import open_url_background, run_shell_command
+from vardi_core import open_url_background, run_shell_command
 
 
 KNOWN_STEAM_APPS = {
@@ -773,7 +773,7 @@ def _steam_store_search(name: str) -> list[dict[str, Any]]:
     query = urllib.parse.urlencode({"term": name, "l": "english", "cc": "us"})
     request = urllib.request.Request(
         f"https://store.steampowered.com/api/storesearch/?{query}",
-        headers={"User-Agent": "JARWIS/1.0 Steam title lookup"},
+        headers={"User-Agent": "VARDI/1.0 Steam title lookup"},
     )
     with urllib.request.urlopen(request, timeout=8) as response:
         payload = json.loads(response.read().decode("utf-8", errors="replace"))

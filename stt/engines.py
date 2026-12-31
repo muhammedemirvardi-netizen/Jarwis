@@ -59,12 +59,12 @@ class FasterWhisperRuntime(RuntimeSTTEngine):
             import av  # type: ignore
 
             _orig_av_open = av.open
-            if not getattr(_orig_av_open, "_jarwis_metadata_patched", False):
+            if not getattr(_orig_av_open, "_vardi_metadata_patched", False):
                 def _compat_av_open(*args: Any, **kwargs: Any) -> Any:
                     kwargs.pop("metadata_errors", None)
                     return _orig_av_open(*args, **kwargs)
 
-                _compat_av_open._jarwis_metadata_patched = True  # type: ignore[attr-defined]
+                _compat_av_open._vardi_metadata_patched = True  # type: ignore[attr-defined]
                 av.open = _compat_av_open
         except Exception:
             pass

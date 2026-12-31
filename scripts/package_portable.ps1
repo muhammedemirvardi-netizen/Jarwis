@@ -1,18 +1,18 @@
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
-$buildRoot = Resolve-Path (Join-Path $repoRoot "dist_portable\JarwisOmega")
+$buildRoot = Resolve-Path (Join-Path $repoRoot "dist_portable\Vardi")
 $releaseRoot = Join-Path $repoRoot "release"
-$zipPath = Join-Path $releaseRoot "JarwisOmega_Portable.zip"
+$zipPath = Join-Path $releaseRoot "Vardi_Portable.zip"
 
 if (-not $buildRoot.Path.StartsWith($repoRoot.Path, [System.StringComparison]::OrdinalIgnoreCase)) {
     throw "Build path is outside repository root: $($buildRoot.Path)"
 }
 
-$exePath = Join-Path $buildRoot "JarwisOmega.exe"
+$exePath = Join-Path $buildRoot "Vardi.exe"
 $internalPath = Join-Path $buildRoot "_internal"
 if (-not (Test-Path -LiteralPath $exePath)) {
-    throw "JarwisOmega.exe is missing: $exePath"
+    throw "Vardi.exe is missing: $exePath"
 }
 if (-not (Test-Path -LiteralPath $internalPath)) {
     throw "_internal runtime folder is missing: $internalPath"

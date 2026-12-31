@@ -1,7 +1,7 @@
 """Local adaptive VAD, noise-floor tracking, and Turkish natural command/wake gate.
 
 Runs 100% locally (numpy only, zero cloud traffic) to decide when microphone
-audio should wake up and be streamed to Gemini Live, and when Jarwis should
+audio should wake up and be streamed to Gemini Live, and when Vardi should
 stay in sleep mode without sending background room audio to the cloud.
 """
 
@@ -30,12 +30,12 @@ def _get_local_verifier_model() -> Any:
         import av  # type: ignore
 
         _orig_open = av.open
-        if not getattr(_orig_open, "_jarwis_metadata_patched", False):
+        if not getattr(_orig_open, "_vardi_metadata_patched", False):
             def _compat_open(*args: Any, **kwargs: Any) -> Any:
                 kwargs.pop("metadata_errors", None)
                 return _orig_open(*args, **kwargs)
 
-            _compat_open._jarwis_metadata_patched = True  # type: ignore[attr-defined]
+            _compat_open._vardi_metadata_patched = True  # type: ignore[attr-defined]
             av.open = _compat_open
     except Exception:
         pass
@@ -62,24 +62,18 @@ _TR_TRANS = str.maketrans({
 })
 
 WAKE_WORDS = (
-    "jarvis",
-    "jarwis",
-    "carvis",
-    "jarviz",
-    "jarvi",
-    "hey jarvis",
-    "hey jarwis",
-    "alo jarvis",
-    "alo jarwis",
-    "merhaba jarvis",
-    "merhaba jarwis",
-    "selam jarvis",
-    "selam jarwis",
-    "uyan jarvis",
-    "uyan jarwis",
-    "dinle jarvis",
-    "dinle jarwis",
-    "efendim jarvis",
+    "vardi",
+    "wardi",
+    "varti",
+    "fardi",
+    "vardy",
+    "hey vardi",
+    "alo vardi",
+    "merhaba vardi",
+    "selam vardi",
+    "uyan vardi",
+    "dinle vardi",
+    "efendim vardi",
     "uyansana",
     "uyan artik",
     "uyan",
@@ -103,8 +97,7 @@ SLEEP_PHRASES = (
     "uyku moduna gec",
     "uykuya gec",
     "uyu artik",
-    "uyu jarvis",
-    "uyu jarwis",
+    "uyu vardi",
     "uyuyabilirsin",
     "dinleme beni",
     "beni dinleme",
@@ -120,8 +113,8 @@ SLEEP_PHRASES = (
     "uyu",
 )
 
-# Natural Turkish command verbs/keywords that should wake Jarwis even without
-# explicitly saying "Jarwis" first.
+# Natural Turkish command verbs/keywords that should wake Vardi even without
+# explicitly saying "Vardi" first.
 NATURAL_COMMAND_PATTERNS = (
     # App / media / web actions
     r"\b(ac|acar misin|acabilir misin|calistir|baslat|goster|getir)\b",
@@ -163,12 +156,18 @@ def classify_utterance(text: str) -> str:
                     continue
                 return "sleep"
 
+    # Guard against common Turkish past-tense word "vardı" ("there was") falsely waking after ı -> i folding!
+    raw_low = unicodedata.normalize("NFKC", text or "").lower()
+    raw_has_turkish_vardi_verb = bool(re.search(r"\bvardı\b", raw_low)) and not bool(re.search(r"\bvardi\b", raw_low))
+
     for phrase in WAKE_WORDS:
+        if raw_has_turkish_vardi_verb and phrase == "vardi":
+            continue
         if re.search(rf"\b{re.escape(phrase)}\b", norm):
             return "wake"
 
-    # Fuzzy match common ASR distortions of "jarvis" / "jarwis"
-    if re.search(r"\b(j|c|y)ar[vw]i[sz]?\b", norm):
+    # Fuzzy match common ASR distortions of "vardi" (skip mid-sentence dotless Turkish "vardı")
+    if not raw_has_turkish_vardi_verb and re.search(r"\b(?:vardi|wardi|varti|fardi|vardy|bardi)\b", norm):
         return "wake"
 
     for rx in _COMPILED_COMMAND_RE:
@@ -225,7 +224,7 @@ class LocalWakeGate:
         pre_roll_len = max(4, int(pre_roll_ms / self.frame_ms))
         self._pre_roll: Deque[bytes] = collections.deque(maxlen=pre_roll_len)
 
-        # Start in sleeping mode? No — user expects Jarwis ready immediately on launch,
+        # Start in sleeping mode? No — user expects Vardi ready immediately on launch,
         # OR sleep after inactivity. Starting awake gives instant responsiveness while
         # auto-sleeping stops continuous cloud mic streaming when idle.
         self._mode: str = "awake"

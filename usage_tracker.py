@@ -12,8 +12,8 @@ from typing import Any
 import psutil
 
 from ai_client import generate_text
-from jarwis_core import data_dir, load_json, save_json
-from jarwis_services import NotificationCenter
+from vardi_core import data_dir, load_json, save_json
+from vardi_services import NotificationCenter
 
 
 DISPLAY_NAMES = {
@@ -62,7 +62,7 @@ class UsageTracker:
         """Start usage sampling in a background thread."""
         if self._thread and self._thread.is_alive():
             return
-        self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-usage-tracker")
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="vardi-usage-tracker")
         self._thread.start()
 
     def stop(self) -> None:

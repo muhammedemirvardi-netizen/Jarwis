@@ -93,7 +93,7 @@ class WhatsAppAutomation:
             "open": open_result,
             "send": send_result,
             "focus_restored": bool(previous_hwnd),
-            "note": "Windows input APIs may briefly activate WhatsApp; JARWIS restores the previous window immediately after sending.",
+            "note": "Windows input APIs may briefly activate WhatsApp; VARDI restores the previous window immediately after sending.",
         }
 
     def _open_desktop(self, uri: str, *, background: bool) -> dict[str, Any]:

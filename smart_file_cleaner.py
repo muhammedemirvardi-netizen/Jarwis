@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from jarwis_core import data_dir, load_json, save_json
+from vardi_core import data_dir, load_json, save_json
 
 
 SCAN_EXTENSIONS = {".zip", ".rar", ".7z", ".iso", ".mp4", ".mkv", ".mov", ".tmp", ".log", ".dmp", ".msi", ".exe"}
@@ -97,7 +97,7 @@ class SmartFileCleaner:
             "duplicates": duplicates[:50],
             "temp": self.temp_summary(),
             "quarantine": self.quarantine_list(limit=20),
-            "safe_note": "Scan dosya silmez. Apply islemi dosyalari once JARWIS quarantine klasorune tasir.",
+            "safe_note": "Scan dosya silmez. Apply islemi dosyalari once VARDI quarantine klasorune tasir.",
         }
 
     def scan_unused(
@@ -568,7 +568,7 @@ def _format_unused_report(scan: dict[str, Any]) -> str:
     critical = [item for item in candidates if item.get("requires_confirmation")]
     normal = [item for item in candidates if not item.get("requires_confirmation")]
     lines = [
-        "JARWIS UNUSED FILE REPORT",
+        "VARDI UNUSED FILE REPORT",
         f"Created: {time.strftime('%Y-%m-%d %H:%M:%S')}",
         f"Days unused threshold: {scan.get('days_unused')}",
         f"Minimum large-file size: {scan.get('min_size_mb')} MB",
@@ -598,7 +598,7 @@ def _format_unused_report(scan: dict[str, Any]) -> str:
     lines.extend([
         "",
         "No files were deleted by this report.",
-        "Move selected files to JARWIS quarantine only after explicit user approval.",
+        "Move selected files to VARDI quarantine only after explicit user approval.",
     ])
     return "\n".join(lines) + "\n"
 

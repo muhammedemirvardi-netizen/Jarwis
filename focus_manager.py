@@ -12,10 +12,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from jarwis_core import data_dir, load_json, save_json
+from vardi_core import data_dir, load_json, save_json
 
 
-HOSTS_MARKER = "# JARWIS_FOCUS_BLOCK"
+HOSTS_MARKER = "# VARDI_FOCUS_BLOCK"
 DEFAULT_BLOCKLIST = ["instagram.com", "www.instagram.com", "tiktok.com", "www.tiktok.com", "x.com", "www.x.com"]
 
 
@@ -82,7 +82,7 @@ class FocusManager:
                 }
             )
             self._save_state()
-            self._thread = threading.Thread(target=self._loop, daemon=True, name="jarwis-focus-mode")
+            self._thread = threading.Thread(target=self._loop, daemon=True, name="vardi-focus-mode")
             self._thread.start()
             return {"started": True, "status": self.status(), "hosts": block_result, "dnd": dnd_result}
 

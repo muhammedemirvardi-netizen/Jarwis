@@ -1,4 +1,4 @@
-"""Smoke tests for the standalone JARWIS OMEGA workspace."""
+"""Smoke tests for the standalone VARDI workspace."""
 
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ def check_assets() -> None:
     for name in (
         "main.py",
         "main_link.py",
-        "jarwis_core.py",
-        "jarwis_voice.py",
+        "vardi_core.py",
+        "vardi_voice.py",
         "screen_pilot.py",
         "whatsapp_automation.py",
         "app_adapters.py",
@@ -48,7 +48,7 @@ def check_assets() -> None:
         "browser_task_agent.py",
         "freeze_rescue.py",
         "knowledge_base.py",
-        "living_jarvis.py",
+        "living_vardi.py",
         "live_expansion.py",
         "owner_helper.py",
         "pc_health.py",
@@ -66,9 +66,9 @@ def check_assets() -> None:
         "mobile.html",
         "mobile.css",
         "mobile.js",
-        "jarwis_logo.svg",
-        "jarwis_logo.png",
-        "jarwis_logo.ico",
+        "vardi_logo.svg",
+        "vardi_logo.png",
+        "vardi_logo.ico",
         "hologram_globe.webm",
         "hologram_globe_mini.gif",
         "requirements.txt",
@@ -83,7 +83,7 @@ def check_assets() -> None:
         "mobile_app/build.gradle.kts",
         "mobile_app/app/build.gradle.kts",
         "mobile_app/app/src/main/AndroidManifest.xml",
-        "mobile_app/app/src/main/java/com/jarwis/omega/MainActivity.kt",
+        "mobile_app/app/src/main/java/com/vardi/app/MainActivity.kt",
     ):
         check_file(ROOT / name, name)
 
@@ -93,18 +93,18 @@ def check_build_assets(required: bool) -> None:
         (
             candidate
             for candidate in (
-                ROOT / "dist_portable_local_v4" / "JarwisOmega",
-                ROOT / "dist_portable_local" / "JarwisOmega",
-                ROOT / "dist_portable" / "JarwisOmega",
-                ROOT / "dist_ready" / "JarwisOmega",
-                ROOT / "dist_fixed" / "JarwisOmega",
-                ROOT / "dist" / "JarwisOmega",
+                ROOT / "dist_portable_local_v4" / "Vardi",
+                ROOT / "dist_portable_local" / "Vardi",
+                ROOT / "dist_portable" / "Vardi",
+                ROOT / "dist_ready" / "Vardi",
+                ROOT / "dist_fixed" / "Vardi",
+                ROOT / "dist" / "Vardi",
             )
             if candidate.exists()
         ),
-        ROOT / "dist_portable" / "JarwisOmega",
+        ROOT / "dist_portable" / "Vardi",
     )
-    exe = build_root / "JarwisOmega.exe"
+    exe = build_root / "Vardi.exe"
     internal = build_root / "_internal"
     if not exe.exists() or not internal.exists():
         if required:
@@ -112,7 +112,7 @@ def check_build_assets(required: bool) -> None:
         print("[WARN] PyInstaller build output is missing; skipping build asset check")
         return
 
-    check_file(exe, "JarwisOmega.exe")
+    check_file(exe, "Vardi.exe")
     asset_names = (
         "index.html",
         "index.css",
@@ -120,9 +120,9 @@ def check_build_assets(required: bool) -> None:
         "mobile.html",
         "mobile.css",
         "mobile.js",
-        "jarwis_logo.svg",
-        "jarwis_logo.png",
-        "jarwis_logo.ico",
+        "vardi_logo.svg",
+        "vardi_logo.png",
+        "vardi_logo.ico",
         "hologram_globe.webm",
         "hologram_globe_mini.gif",
     )
@@ -152,7 +152,7 @@ def check_api() -> None:
         fail(f"Could not import API app: {exc}")
 
     client = TestClient(main_link.app)
-    lite = client.get("/music/youtube-lite?query=Jarwis")
+    lite = client.get("/music/youtube-lite?query=Vardi")
     if lite.status_code != 200:
         fail(f"/music/youtube-lite returned HTTP {lite.status_code}")
     ok("/music/youtube-lite -> 200")
@@ -174,9 +174,9 @@ def check_api() -> None:
         "/mobile",
         "/mobile.css",
         "/mobile.js",
-        "/jarwis_logo.svg",
-        "/jarwis_logo.png",
-        "/jarwis_logo.ico",
+        "/vardi_logo.svg",
+        "/vardi_logo.png",
+        "/vardi_logo.ico",
         "/hologram_globe_mini.gif",
         "/api/self-test/full",
         "/api/usage/overview",
@@ -267,13 +267,13 @@ def check_api() -> None:
         ("/api/living/policy", {"enabled": True, "poll_sec": 10}),
         ("/api/files/cleaner/temp", {"dry_run": True, "max_files": 20}),
         ("/api/knowledge/index", {"reset": False, "roots": [str(ROOT)]}),
-        ("/api/knowledge/query", {"question": "Jarwis API endpoint", "limit": 3}),
-        ("/api/browser-task/run", {"text": "YouTube Jarwis müzik 144p", "dry_run": True}),
+        ("/api/knowledge/query", {"question": "Vardi API endpoint", "limit": 3}),
+        ("/api/browser-task/run", {"text": "YouTube Vardi müzik 144p", "dry_run": True}),
         ("/api/task-chain/plan", {"text": "bilgisayarım yavaş dosyaları tara"}),
         ("/api/task-chain/simulate", {"text": "startup analiz et"}),
         ("/api/wellness/log/water", {"ml": 250, "__test": True}),
         ("/api/speech/tone", {"text": "Durum iyi ama biraz stres var."}),
-        ("/api/media/story", {"prompt": "Jarvis smoke test", "genre": "sci-fi"}),
+        ("/api/media/story", {"prompt": "Vardi smoke test", "genre": "sci-fi"}),
         ("/api/full-capacity/apply", {"dry_run": True, "download_stt_model": False, "enable_autostart": False}),
         ("/api/live-expansion/apply-all", {"dry_run": True}),
         ("/api/live-expansion/performance-policy", {"keep_list": ["Discord.exe"], "kill_list": [], "priority_targets": ["OneDrive.exe"], "dry_run": True}),

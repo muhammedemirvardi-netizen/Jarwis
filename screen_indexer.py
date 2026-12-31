@@ -1,4 +1,4 @@
-"""Background pre-indexing & 3-tier hybrid screen element resolver for JARWIS.
+"""Background pre-indexing & 3-tier hybrid screen element resolver for VARDI.
 
 Architecture (speed -> accuracy):
   Tier 0: Pre-indexed RAM screen map (~1-5 ms, zero network, zero capture)
@@ -72,8 +72,8 @@ _BLANK_AREA_WORDS = (
 _STOP_TARGETS = frozenset({
     "tikla", "tiklar", "bas", "ac", "sec", "sag", "sol", "cift", "bir", "bu", "su", "o",
     "ekran", "ekranda", "ekrandan", "ekranin", "masaustu", "masaustunde", "masaustunden",
-    "uygulama", "program", "ikon", "simge", "buton", "dugme", "lutfen", "kanka", "jarwis",
-    "jarvis", "bana", "benim", "icin", "hemen", "simdi", "ustune", "altina", "sagina", "soluna",
+    "uygulama", "program", "ikon", "simge", "buton", "dugme", "lutfen", "kanka", "vardi",
+    "wardi", "bana", "benim", "icin", "hemen", "simdi", "ustune", "altina", "sagina", "soluna",
     "yer", "yere", "alan", "alana", "ara", "yaz", "sil", "kapat", "kapa", "acik", "tara",
 })
 
@@ -581,7 +581,7 @@ def _virtual_screen_bbox() -> tuple[int, int, int, int]:
 
 
 def get_foreground_window_info() -> dict[str, Any]:
-    """Return active non-JARWIS foreground window rect & title."""
+    """Return active non-VARDI foreground window rect & title."""
     if not IS_WINDOWS:
         return {"hwnd": 0, "title": "", "rect": (0, 0, 1920, 1080), "is_fullscreen": True}
     try:
@@ -635,7 +635,7 @@ def get_foreground_window_info() -> dict[str, Any]:
         fg = _check(int(win32gui.GetForegroundWindow() or 0), allow_desktop=True)
         if fg is not None:
             return fg
-        # Fallback: first visible non-JARWIS window (excluding hidden WorkerW layers)
+        # Fallback: first visible non-VARDI window (excluding hidden WorkerW layers)
         found: list[dict[str, Any]] = []
 
         def _enum(hwnd: int, _extra: Any) -> bool:
@@ -660,7 +660,7 @@ class WindowsOCRClient:
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[str] | None = None
         self._out_q: "queue.Queue[str | None]" = queue.Queue()
-        self._script_path = Path(tempfile.gettempdir()) / "jarwis_ocr_worker.ps1"
+        self._script_path = Path(tempfile.gettempdir()) / "vardi_ocr_worker.ps1"
         self._ready = False
         self._failed_until = 0.0
 
@@ -678,7 +678,7 @@ class WindowsOCRClient:
             finally:
                 q.put(None)
 
-        threading.Thread(target=_reader, name="jarwis-ocr-stdout", daemon=True).start()
+        threading.Thread(target=_reader, name="vardi-ocr-stdout", daemon=True).start()
 
     def _ensure_started(self) -> bool:
         if not IS_WINDOWS:
@@ -808,7 +808,7 @@ class ScreenIndexer:
         self._last_rect: tuple[int, int, int, int] = (0, 0, 0, 0)
         self._fail_counts: dict[str, int] = {}
         self._tmp_imgs = tuple(
-            Path(tempfile.gettempdir()) / f"jarwis_ocr_frame_{i}.bmp" for i in range(8)
+            Path(tempfile.gettempdir()) / f"vardi_ocr_frame_{i}.bmp" for i in range(8)
         )
         self._tmp_idx = 0
         self._index_runs = 0
@@ -821,15 +821,15 @@ class ScreenIndexer:
             return
         self._stop.clear()
         # Pre-warm persistent Windows.Media.Ocr worker AND Win32 SysListView32/Taskbar native maps immediately.
-        threading.Thread(target=self._ocr._ensure_started, name="jarwis-ocr-prewarm", daemon=True).start()
+        threading.Thread(target=self._ocr._ensure_started, name="vardi-ocr-prewarm", daemon=True).start()
         try:
             from win32_native_map import get_win32_native_map
 
-            threading.Thread(target=get_win32_native_map().read_desktop_icons, name="jarwis-lv-prewarm", daemon=True).start()
+            threading.Thread(target=get_win32_native_map().read_desktop_icons, name="vardi-lv-prewarm", daemon=True).start()
             get_win32_native_map().refresh_taskbar_async()
         except Exception:
             pass
-        self._thread = threading.Thread(target=self._loop, name="jarwis-screen-indexer", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name="vardi-screen-indexer", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -924,7 +924,7 @@ class ScreenIndexer:
             return None
         prefer_tb = any(k in padded for k in (" asagidan ", " asagidaki ", " gorev cubugu", " taskbar "))
         m = re.match(
-            r"^(?:(?:kanka|jarwis|jarvis|lutfen|bana|simdi|hemen|ekrandan|ekranda|ekranimdan|ekranindan|masaustunden|masaustunde|asagidan|asagidaki|sag\s+ustten|sol\s+ustten|soldan|sagdan|ustten|alttan)\s+)*"
+            r"^(?:(?:kanka|vardi|wardi|lutfen|bana|simdi|hemen|ekrandan|ekranda|ekranimdan|ekranindan|masaustunden|masaustunde|asagidan|asagidaki|sag\s+ustten|sol\s+ustten|soldan|sagdan|ustten|alttan)\s+)*"
             r"(.{2,44}?)"
             r"\s*(?:simgesine|ikonuna|butonuna|dugmesine|uzerine|ustune)?\s*"
             r"(sag\s+tikla|cift\s+tikla|iki\s+kez\s+tikla|tikla|bas)(?:yabilir\s+misin|r\s+misin)?$",
@@ -1022,7 +1022,7 @@ class ScreenIndexer:
         raw = _norm(partial_text)
         if len(raw) < 4:
             return None
-        raw = re.sub(r"^(?:kanka|jarwis|jarvis|lutfen|ekrandan|ekranimdan|masaustunden|sag\s+ustten|sol\s+ustten|soldan|sagdan)\s+", "", raw).strip()
+        raw = re.sub(r"^(?:kanka|vardi|wardi|lutfen|ekrandan|ekranimdan|masaustunden|sag\s+ustten|sol\s+ustten|soldan|sagdan)\s+", "", raw).strip()
         raw = _strip_tr_case_suffix(raw)
         if len(raw) < 3 or _norm(raw) in _STOP_TARGETS:
             return None
@@ -1176,7 +1176,7 @@ class ScreenIndexer:
         if m:
             cand = _strip_tr_case_suffix(m.group(1))
             # Drop leading filler words like "ekranda", "lütfen", "önce", "şimdi"
-            cand_parts = [p for p in cand.split() if _norm(p) not in {"once", "simdi", "hemen", "lutfen", "kanka", "jarwis", "jarvis", "bana", "benim", "buradaki", "oradaki", "su", "bu", "o", "bir", "ekrandan", "ekranda", "ekrandaki", "masaustunden", "masaustunde", "masaustundeki", "soldan", "sagdan", "ustten", "alttan"}]
+            cand_parts = [p for p in cand.split() if _norm(p) not in {"once", "simdi", "hemen", "lutfen", "kanka", "vardi", "wardi", "bana", "benim", "buradaki", "oradaki", "su", "bu", "o", "bir", "ekrandan", "ekranda", "ekrandaki", "masaustunden", "masaustunde", "masaustundeki", "soldan", "sagdan", "ustten", "alttan"}]
             clean = " ".join(cand_parts).strip()
             if len(clean) >= 3 and _norm(clean) not in _STOP_TARGETS:
                 return clean[:120]

@@ -1,10 +1,10 @@
-"""Deterministic zero-LLM quick automations for JARWIS.
+"""Deterministic zero-LLM quick automations for VARDI.
 
 Handles instant repeatable tasks without waiting for an AI reasoning turn:
 1. Saved/auto-learned YouTube Mix & music playback ("mix'imi aç", "şarkıyı aç",
    "bana şarkı aç", "playlist'imi aç"):
    - First checks explicitly saved mix URL in data/quick_automations.json
-   - Next checks last opened YouTube watch/mix URL recorded by JARWIS
+   - Next checks last opened YouTube watch/mix URL recorded by VARDI
    - Next reads a temporary read-only copy of Opera GX / Chrome / Edge History
      for the most recent YouTube Mix (list=RD...) or video (watch?v=...) URL
    - Opens it directly in the browser in milliseconds.
@@ -34,7 +34,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-import jarwis_core
+import vardi_core
 
 _TR_TRANS = str.maketrans({
     "ç": "c",
@@ -147,7 +147,7 @@ def parse_message_command(raw_text: str) -> dict[str, Any] | None:
 
     # Remove common conversational lead-ins
     work = re.sub(
-        r"^(?:kanka|jarwis|jarvis|hey\s+jarwis|hey\s+jarvis|lutfen|lütfen|hemen|şimdi|simdi|bana)\s+",
+        r"^(?:kanka|vardi|wardi|hey\s+vardi|lutfen|lütfen|hemen|şimdi|simdi|bana)\s+",
         "",
         low,
         flags=re.IGNORECASE,
@@ -382,7 +382,7 @@ class QuickAutomationManager:
     """Stores personal Mix link, last played YouTube link, and favorite contacts."""
 
     def __init__(self, path: Path | None = None) -> None:
-        self._path = path or (jarwis_core.data_dir() / "quick_automations.json")
+        self._path = path or (vardi_core.data_dir() / "quick_automations.json")
         self._lock = threading.Lock()
 
     def _load(self) -> dict[str, Any]:

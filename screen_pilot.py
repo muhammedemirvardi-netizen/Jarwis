@@ -1,4 +1,4 @@
-"""PC screen understanding and guarded mouse/keyboard control for JARWIS."""
+"""PC screen understanding and guarded mouse/keyboard control for VARDI."""
 
 from __future__ import annotations
 
@@ -793,7 +793,7 @@ class ScreenPilot:
             _indexer = None
 
         # 0b. Tier 0: Pre-indexed RAM screen map (~0.04ms, zero network, foreground-window aware)
-        if needle and not skip_local and _indexer is not None and not _target_mentions_jarwis(needle, fallback_reason):
+        if needle and not skip_local and _indexer is not None and not _target_mentions_vardi(needle, fallback_reason):
             try:
                 pre_hit = _indexer.resolve_target(needle, approx_x=safe_ax, approx_y=safe_ay)
                 if pre_hit is not None:
@@ -809,7 +809,7 @@ class ScreenPilot:
                 pass
 
         # 1. Tier 1: Live Windows UI Automation exact bounding box match (actual foreground window)
-        if needle and not skip_local and not _target_mentions_jarwis(needle, fallback_reason):
+        if needle and not skip_local and not _target_mentions_vardi(needle, fallback_reason):
             try:
                 uia_match = find_ui_element_point(needle, approx_x=safe_ax, approx_y=safe_ay)
                 if uia_match is not None:
@@ -829,7 +829,7 @@ class ScreenPilot:
             uia_err = ""
 
         # 2. Tier 2: Live built-in Windows OCR on foreground window (works on non-fullscreen/canvas/games)
-        if needle and not skip_local and _indexer is not None and not _target_mentions_jarwis(needle, fallback_reason):
+        if needle and not skip_local and _indexer is not None and not _target_mentions_vardi(needle, fallback_reason):
             try:
                 ocr_hit = _indexer.scan_ocr_region_live(needle, approx_x=safe_ax, approx_y=safe_ay)
                 if ocr_hit is not None:
@@ -863,7 +863,7 @@ class ScreenPilot:
             is_cropped = False
             if image_bytes is None:
                 t_cap = time.perf_counter()
-                if crop_rect is None and IS_WINDOWS and not _target_mentions_jarwis(needle, fallback_reason):
+                if crop_rect is None and IS_WINDOWS and not _target_mentions_vardi(needle, fallback_reason):
                     try:
                         from screen_indexer import get_foreground_window_info
 
@@ -1094,13 +1094,13 @@ class ScreenPilot:
                                 if is_primary:
                                     t1_fail_ev.set()
 
-                    t1 = threading.Thread(target=_run_hedge, args=(ordered[0], True), name="jarwis-vis-h1", daemon=True)
+                    t1 = threading.Thread(target=_run_hedge, args=(ordered[0], True), name="vardi-vis-h1", daemon=True)
                     t1.start()
                     wait_end = time.monotonic() + 0.42
                     while not done_ev.is_set() and not t1_fail_ev.is_set() and time.monotonic() < wait_end:
                         done_ev.wait(timeout=0.025)
                     if not done_ev.is_set():
-                        t2 = threading.Thread(target=_run_hedge, args=(ordered[1], False), name="jarwis-vis-h2", daemon=True)
+                        t2 = threading.Thread(target=_run_hedge, args=(ordered[1], False), name="vardi-vis-h2", daemon=True)
                         t2.start()
                         deadline = time.monotonic() + 2.6
                         while not done_ev.is_set() and time.monotonic() < deadline and (t1.is_alive() or t2.is_alive()):
@@ -2063,9 +2063,9 @@ def _coordinate_screen_from_capture(capture: dict[str, Any]) -> dict[str, Any]:
     return screen
 
 
-def _target_mentions_jarwis(target_text: str, reason: str = "") -> bool:
+def _target_mentions_vardi(target_text: str, reason: str = "") -> bool:
     combined = f"{target_text} {reason}".casefold()
-    return "jarwis" in combined or "jarvis" in combined
+    return "vardi" in combined or "vardi" in combined
 
 
 def _box2d_to_normalized_center(box_2d: Any) -> tuple[float, float] | None:
@@ -2100,7 +2100,7 @@ def find_ui_element_point(
 ) -> dict[str, Any] | None:
     """Find an exact screen control bounding box via Windows UI Automation.
 
-    Skips JARWIS's own window so non-fullscreen target apps behind it still match.
+    Skips VARDI's own window so non-fullscreen target apps behind it still match.
     """
     if not IS_WINDOWS:
         return None
@@ -2135,7 +2135,7 @@ def find_ui_element_point(
             if not title:
                 return
             title_cf = title.casefold()
-            if "jarwis omega" in title_cf or title_cf in {"jarwis", "jarwis v1.0", "jarwis v1.1", "jarwis v1.2"}:
+            if "vardi" in title_cf or title_cf in {"vardi", "vardi v1.0", "vardi v1.1", "vardi v1.2"}:
                 return
             _, win_pid = (0, 0)
             try:
@@ -2156,7 +2156,7 @@ def find_ui_element_point(
     if fg_hwnd:
         _maybe_add(fg_hwnd)
 
-    # Only enumerate fallback windows when foreground window is missing or JARWIS itself.
+    # Only enumerate fallback windows when foreground window is missing or VARDI itself.
     if not candidates:
         def _enum_cb(hwnd: int, _extra: Any) -> bool:
             if len(candidates) >= 2:
@@ -2441,11 +2441,11 @@ def pc_screen_prompt(user_prompt: str, capture: dict[str, Any]) -> str:
         else "Owner Mode kapalı: hassas işlemlerde actions boş kalsın ve requires_confirmation true olsun. "
     )
     return (
-        "Sen JARWIS OMEGA PC Screen Pilot planlayıcısısın. Kullanıcı Windows ekranındaki bir işi yapmanı istedi. "
+        "Sen VARDI PC Screen Pilot planlayıcısısın. Kullanıcı Windows ekranındaki bir işi yapmanı istedi. "
         "Görüntüyü analiz et ve SADECE JSON döndür. Tıklama hedeflerinde öncelikle 0-1000 normalize ölçekte box_2d [ymin, xmin, ymax, xmax] ve target_text döndür (en yüksek hassasiyet için). "
         "ÖNEMLİ: Ekran görüntüsü Windows görev çubuğunu, tarayıcı sekme/adres çubuğunu ve pencere kenarlıklarını içerir (F11 tam ekran değildir). "
         "Tarayıcı içi öğelere tıklarken üstteki sekme/adres çubuğu ve alttaki görev çubuğu payını mutlaka hesaba kat. "
-        "JARWIS penceresi yardımcı paneldir; onu hedef uygulama sanma ve ona tıklama. Kullanıcının istediği uygulama görünür değilse actions boş döndür. "
+        "VARDI penceresi yardımcı paneldir; onu hedef uygulama sanma ve ona tıklama. Kullanıcının istediği uygulama görünür değilse actions boş döndür. "
         "Sadece düşük riskli UI işleri için aksiyon ver: pencere seçme, buton tıklama, metin kutusuna yazma, menü açma, kaydırma. "
         f"{owner_note}Emin değilsen actions boş dön. En fazla 6 aksiyon üret. "
         "JSON şeması: {\"answer\":\"kısa Türkçe yanıt\",\"confidence\":0.0,\"requires_confirmation\":false,"
@@ -3116,7 +3116,7 @@ def paste_text(text: str) -> None:
                 if _CLIPBOARD_GEN == my_gen:
                     set_clipboard_text(previous)
 
-        threading.Thread(target=_restore, daemon=True, name="jarwis-clip-restore").start()
+        threading.Thread(target=_restore, daemon=True, name="vardi-clip-restore").start()
 
 
 def get_clipboard_text() -> str | None:
@@ -3211,7 +3211,7 @@ def is_admin() -> bool:
 def record_action_log(result: dict[str, Any]) -> None:
     """Best-effort user-facing trace of Screen Pilot activity."""
     try:
-        from jarwis_services import ActionLog, NotificationCenter
+        from vardi_services import ActionLog, NotificationCenter
 
         status = "success" if result.get("success") and not result.get("requires_confirmation") else "skipped"
         description = str(result.get("answer") or "Screen Pilot çalıştı")[:300]

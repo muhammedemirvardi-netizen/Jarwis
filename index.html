@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="JARWIS v1.2 — Akıllı Masaüstü Yapay Zeka Asistanı" />
-  <title>JARWIS v1.2</title>
-  <link rel="icon" href="jarwis_logo.ico" sizes="any" />
-  <link rel="icon" href="jarwis_logo.svg" type="image/svg+xml" />
+  <meta name="description" content="VARDI v1.2 — Akıllı Masaüstü Yapay Zeka Asistanı" />
+  <title>VARDI v1.2</title>
+  <link rel="icon" href="vardi_logo.ico" sizes="any" />
+  <link rel="icon" href="vardi_logo.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
@@ -28,10 +28,10 @@
   <aside id="sidebar" class="sidebar">
     <div class="sidebar__brand">
       <div class="brand-mark">
-        <img class="brand-logo" src="jarwis_logo.svg" alt="" aria-hidden="true" />
+        <img class="brand-logo" src="vardi_logo.svg" alt="" aria-hidden="true" />
       </div>
       <div class="brand-text">
-        <span class="brand-name">JARWIS</span>
+        <span class="brand-name">VARDI</span>
         <span class="brand-ver">v1.2</span>
       </div>
     </div>
@@ -119,7 +119,7 @@
           🔔
           <span id="notification-badge" class="notification-badge" style="display:none">0</span>
         </button>
-        <span id="model-badge" class="model-badge">JARWIS AI</span>
+        <span id="model-badge" class="model-badge">VARDI AI</span>
         <div id="link-status" class="link-indicator link-indicator--offline">
           <span class="link-dot"></span>
           <span id="link-label">Çevrimdışı</span>
@@ -157,7 +157,7 @@
         <div id="chat-container" class="chat-container">
 
           <div id="welcome-panel" class="welcome-panel">
-            <h1 class="welcome-title">JARWIS</h1>
+            <h1 class="welcome-title">VARDI</h1>
             <p class="welcome-sub">Merhaba kanka — sistem köprüsü aktif. Ne yapmamı istersin?</p>
             <div class="welcome-chips">
               <button type="button" class="chip" onclick="quickAction('RAM\'i temizle ve belleği optimize et')">⚡ RAM Temizle</button>
@@ -306,7 +306,7 @@
       </label>
       <label class="toggle-line">
         <input id="tg-notify-startup" type="checkbox" />
-        <span>JARWIS açıldığında Telegram'dan bildirim gönder</span>
+        <span>VARDI açıldığında Telegram'dan bildirim gönder</span>
       </label>
       <div class="automation-row">
         <button type="button" class="automation-mini-btn" onclick="saveTelegramConfig()">Kaydet &amp; Başlat</button>
@@ -326,7 +326,7 @@
 
     <div class="config-group">
       <label class="config-label" for="cfg-system-prompt">Sistem yönergesi</label>
-      <textarea id="cfg-system-prompt" class="config-textarea" rows="5" placeholder="JARWIS kişiliği..."></textarea>
+      <textarea id="cfg-system-prompt" class="config-textarea" rows="5" placeholder="VARDI kişiliği..."></textarea>
       <button type="button" class="btn-load-prompt" onclick="loadDefaultPrompt()">Varsayılan yönergeyi yükle</button>
     </div>
 
@@ -359,7 +359,7 @@
     </div>
 
     <div class="config-group stt-panel">
-      <label class="config-label">JARWIS v1.2 Süper Araçlar</label>
+      <label class="config-label">VARDI v1.2 Süper Araçlar</label>
       <div class="automation-row" style="margin-top:6px;">
         <button type="button" class="automation-mini-btn" onclick="toggleCyberHud()">🖥 Siber HUD</button>
         <button type="button" class="automation-mini-btn" onclick="triggerScreenSummary()">📝 Ekran Özeti</button>
@@ -429,7 +429,7 @@
     </div>
 
     <div class="config-group stt-panel">
-      <label class="config-label" for="cfg-gemini-voice">Jarwis Ses Seçimi</label>
+      <label class="config-label" for="cfg-gemini-voice">Vardi Ses Seçimi</label>
       <div class="security-note">Canlı sesli mod ve sesli yanıtlarda kullanılacak sabit sesi seç (değişim Live yeniden başlatılınca uygulanır).</div>
       <div class="automation-row" style="margin-top:8px;">
         <select id="cfg-gemini-voice" class="config-select" onchange="saveGeminiVoiceSetting()">
@@ -467,7 +467,7 @@
         <span>Model durumu okunuyor...</span>
       </div>
       <div id="stt-recommendation" class="stt-recommendation">Donanım analizi bekleniyor.</div>
-      <div class="security-note">JARWIS önerilen modeli otomatik seçer ve eksikse arka planda kurulum kuyruğuna alır.</div>
+      <div class="security-note">VARDI önerilen modeli otomatik seçer ve eksikse arka planda kurulum kuyruğuna alır.</div>
       <div class="automation-row">
         <select id="stt-active-model" class="config-select" style="display:none"></select>
         <select id="stt-mode" class="config-select" onchange="saveSttSettings(false)">
@@ -519,13 +519,13 @@
     </div>
 
     <div class="config-group control-center-panel">
-      <label class="config-label">JARWIS Kontrol Merkezi</label>
+      <label class="config-label">VARDI Kontrol Merkezi</label>
       <div id="control-center-summary" class="control-center-summary">Kontrol merkezi yükleniyor...</div>
       <div id="control-center-grid" class="control-center-grid"></div>
       <div class="automation-row">
         <button type="button" class="automation-mini-btn" onclick="loadControlCenter()">Yenile</button>
         <button type="button" class="automation-mini-btn" data-dev-only onclick="runFullSelfTest()">Öz test</button>
-        <button type="button" class="automation-mini-btn" onclick="restartJarwisAsAdmin()">Admin başlat</button>
+        <button type="button" class="automation-mini-btn" onclick="restartVardiAsAdmin()">Admin başlat</button>
       </div>
       <div class="automation-row">
         <button type="button" class="automation-mini-btn" onclick="startMobilePairing()">Mobil PIN</button>
@@ -573,7 +573,7 @@
     </div>
 
     <div class="config-group advanced-brain-panel">
-      <label class="config-label">Gelişmiş JARWIS Beyni</label>
+      <label class="config-label">Gelişmiş VARDI Beyni</label>
       <div id="advanced-brain-status" class="control-center-output">Gelişmiş beyin durumu okunuyor...</div>
       <div class="automation-row">
         <button type="button" class="automation-mini-btn" onclick="loadAdvancedBrainStatus()">Durumu yenile</button>
@@ -584,7 +584,7 @@
       <div class="automation-row">
         <button type="button" class="automation-mini-btn" onclick="loadOwnerHelperStatus()">Sahip Yardımcısı</button>
         <button type="button" class="automation-mini-btn" onclick="installOwnerHelper()">Yardımcıyı kur</button>
-        <button type="button" class="automation-mini-btn" onclick="runOwnerHelper()">Admin Jarvis aç</button>
+        <button type="button" class="automation-mini-btn" onclick="runOwnerHelper()">Admin Vardi aç</button>
       </div>
       <textarea id="automation-natural-text" class="config-textarea" rows="3" placeholder="Örn: VS Code açılınca focus başlat, performans moduna al ve 45 dakika alarm kur"></textarea>
       <div class="automation-row">
@@ -655,7 +655,7 @@
         <input id="auto-alarm-minutes" class="config-input" type="number" min="0" step="1" placeholder="Alarm dakika opsiyonel: örn 45" autocomplete="off" />
         <input id="auto-alarm-message" class="config-input automation-advanced-field" type="text" placeholder="Alarm mesajı opsiyonel" autocomplete="off" />
         <input id="auto-open-url" class="config-input automation-advanced-field" type="url" placeholder="Açılacak URL opsiyonel: https://..." autocomplete="off" />
-        <input id="auto-notify" class="config-input automation-advanced-field" type="text" placeholder="Bildirim opsiyonel: JARWIS ne desin?" autocomplete="off" />
+        <input id="auto-notify" class="config-input automation-advanced-field" type="text" placeholder="Bildirim opsiyonel: VARDI ne desin?" autocomplete="off" />
         <input id="auto-priority" class="config-input automation-advanced-field" type="number" min="1" max="10" step="1" value="5" title="Otomasyon önceliği 1-10" />
         <div class="automation-row">
           <select id="auto-music-provider" class="config-select">
@@ -710,7 +710,7 @@
     </div>
 
     <div class="config-group activity-log-panel">
-      <label class="config-label">JARWIS Etkinlik Günlüğü</label>
+      <label class="config-label">VARDI Etkinlik Günlüğü</label>
       <div class="activity-filters">
         <button type="button" class="automation-mini-btn" onclick="loadActivityLog('all')">Tümü</button>
         <button type="button" class="automation-mini-btn" onclick="loadActivityLog('automation')">Otomasyon</button>
@@ -826,39 +826,39 @@
     <button type="button" class="automation-mini-btn" onclick="saveScratchAsTask()">Göreve çevir</button>
     <button type="button" class="automation-mini-btn" onclick="discardScratch()">Vazgeç</button>
   </div>
-  <button type="button" class="btn-load-prompt" onclick="askJarwisAboutScratch()">Bunu JARWIS'e sor</button>
+  <button type="button" class="btn-load-prompt" onclick="askVardiAboutScratch()">Bunu VARDI'e sor</button>
   <div id="scratch-recent" class="chip-list"></div>
 </section>
 
-<link rel="stylesheet" href="/jarvis_hud.css" />
-<button id="jarvis-hud-toggle" type="button">J.A.R.V.I.S. HUD</button>
-<aside id="jarvis-hud-overlay" class="hud-hidden" aria-label="JARVIS Hologram HUD">
-  <div class="jarvis-hud-head">
-    <span class="jarvis-hud-title">J.A.R.V.I.S. // MARK VII HUD</span>
-    <button type="button" class="jarvis-hud-btn jarvis-hud-btn-danger" onclick="jarvisHudCommand('barge')">Sözü Kes</button>
+<link rel="stylesheet" href="/vardi_hud.css" />
+<button id="vardi-hud-toggle" type="button">J.A.R.V.I.S. HUD</button>
+<aside id="vardi-hud-overlay" class="hud-hidden" aria-label="VARDI Hologram HUD">
+  <div class="vardi-hud-head">
+    <span class="vardi-hud-title">J.A.R.V.I.S. // MARK VII HUD</span>
+    <button type="button" class="vardi-hud-btn vardi-hud-btn-danger" onclick="vardiHudCommand('barge')">Sözü Kes</button>
   </div>
-  <div class="jarvis-hud-ring-wrap">
-    <canvas id="jarvis-hud-canvas" width="64" height="64"></canvas>
-    <div class="jarvis-hud-metrics">
-      <div class="jarvis-hud-chip"><span>Protokol</span><strong id="hud-proto-val">STANDBY</strong></div>
-      <div class="jarvis-hud-chip"><span>Radar</span><strong id="hud-radar-val">CLEAR</strong></div>
-      <div class="jarvis-hud-chip"><span>Durum / Yorgunluk</span><strong id="hud-mood-val">steady</strong></div>
-      <div class="jarvis-hud-chip"><span>Epizodik Hafıza</span><strong id="hud-mem-val">0 ep</strong></div>
+  <div class="vardi-hud-ring-wrap">
+    <canvas id="vardi-hud-canvas" width="64" height="64"></canvas>
+    <div class="vardi-hud-metrics">
+      <div class="vardi-hud-chip"><span>Protokol</span><strong id="hud-proto-val">STANDBY</strong></div>
+      <div class="vardi-hud-chip"><span>Radar</span><strong id="hud-radar-val">CLEAR</strong></div>
+      <div class="vardi-hud-chip"><span>Durum / Yorgunluk</span><strong id="hud-mood-val">steady</strong></div>
+      <div class="vardi-hud-chip"><span>Epizodik Hafıza</span><strong id="hud-mem-val">0 ep</strong></div>
     </div>
   </div>
-  <div class="jarvis-hud-actions">
-    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('brifing ver')">Brifing</button>
-    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('savaş protokolü')">Savaş Modu</button>
-    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('radar tara')">Radar</button>
-    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand('odayı loş yap')">Loş Mod</button>
+  <div class="vardi-hud-actions">
+    <button type="button" class="vardi-hud-btn" onclick="vardiHudCommand('brifing ver')">Brifing</button>
+    <button type="button" class="vardi-hud-btn" onclick="vardiHudCommand('savaş protokolü')">Savaş Modu</button>
+    <button type="button" class="vardi-hud-btn" onclick="vardiHudCommand('radar tara')">Radar</button>
+    <button type="button" class="vardi-hud-btn" onclick="vardiHudCommand('odayı loş yap')">Loş Mod</button>
   </div>
-  <div class="jarvis-hud-cmd-row">
-    <input id="jarvis-hud-input" type="text" placeholder="Jarvis'e hızlı komut..." />
-    <button type="button" class="jarvis-hud-btn" onclick="jarvisHudCommand()">Gönder</button>
+  <div class="vardi-hud-cmd-row">
+    <input id="vardi-hud-input" type="text" placeholder="Vardi'e hızlı komut..." />
+    <button type="button" class="vardi-hud-btn" onclick="vardiHudCommand()">Gönder</button>
   </div>
-  <div id="jarvis-hud-log">HUD hazır efendim.</div>
+  <div id="vardi-hud-log">HUD hazır efendim.</div>
 </aside>
-<script src="/jarvis_hud.js"></script>
+<script src="/vardi_hud.js"></script>
 
 </body>
 </html>

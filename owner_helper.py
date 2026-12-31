@@ -8,14 +8,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from jarwis_core import CREATE_NO_WINDOW, IS_WINDOWS, hidden_startupinfo, is_admin, run_quiet
+from vardi_core import CREATE_NO_WINDOW, IS_WINDOWS, hidden_startupinfo, is_admin, run_quiet
 
 
-TASK_NAME = "JarwisOmegaOwnerHelper"
+TASK_NAME = "VardiOwnerHelper"
 
 
 class OwnerHelper:
-    """Install and run a highest-privilege scheduled task for JARWIS."""
+    """Install and run a highest-privilege scheduled task for VARDI."""
 
     def status(self) -> dict[str, Any]:
         """Return helper/elevation readiness."""
@@ -26,11 +26,11 @@ class OwnerHelper:
             "task_name": TASK_NAME,
             "task_installed": self.task_installed(),
             "exe": self.exe_path(),
-            "note": "Install once as admin to relaunch JARWIS elevated without repeated in-app prompts.",
+            "note": "Install once as admin to relaunch VARDI elevated without repeated in-app prompts.",
         }
 
     def exe_path(self) -> str:
-        """Return the running JARWIS executable path."""
+        """Return the running VARDI executable path."""
         if getattr(sys, "frozen", False):
             return sys.executable
         return str(Path(sys.executable))

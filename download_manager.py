@@ -1,4 +1,4 @@
-"""Resumable, monitored HTTP downloads for JARWIS tasks."""
+"""Resumable, monitored HTTP downloads for VARDI tasks."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ class ResumableDownloadManager:
     def _start_thread(self, job_id: str) -> None:
         if job_id not in self._cancel:
             self._cancel[job_id] = threading.Event()
-        thread = threading.Thread(target=self._run_job, args=(job_id,), daemon=True, name=f"jarwis-download-{job_id[:8]}")
+        thread = threading.Thread(target=self._run_job, args=(job_id,), daemon=True, name=f"vardi-download-{job_id[:8]}")
         self._threads[job_id] = thread
         thread.start()
 
@@ -131,7 +131,7 @@ class ResumableDownloadManager:
                 if job.total_bytes and resume_at > job.total_bytes:
                     part.unlink(missing_ok=True)
                     resume_at = 0
-                request = urllib.request.Request(job.url, headers={"User-Agent": "JARWIS-Omega/1.0"})
+                request = urllib.request.Request(job.url, headers={"User-Agent": "VARDI/1.2"})
                 if resume_at:
                     request.add_header("Range", f"bytes={resume_at}-")
                 try:

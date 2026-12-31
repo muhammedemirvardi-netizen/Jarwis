@@ -1,4 +1,4 @@
-"""Ultra-fast Win32 native UI element map for JARWIS (<1 ms, 0 px error, zero OCR/Vision).
+"""Ultra-fast Win32 native UI element map for VARDI (<1 ms, 0 px error, zero OCR/Vision).
 
 Covers:
   1. Desktop icons via Explorer SysListView32 (LVM_GETITEMTEXTW + LVM_GETITEMRECT LVIR_ICON).
@@ -497,7 +497,7 @@ class Win32NativeMap:
                 self._taskbar_at = time.monotonic()
                 self._taskbar_busy = False
 
-        threading.Thread(target=_worker, name="jarwis-taskbar-map", daemon=True).start()
+        threading.Thread(target=_worker, name="vardi-taskbar-map", daemon=True).start()
 
     def get_taskbar_buttons(self) -> list[dict[str, Any]]:
         self.refresh_taskbar_async()

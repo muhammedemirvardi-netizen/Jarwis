@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-echo [JARWIS] Portable EXE paketi temizden derleniyor...
+echo [VARDI] Portable EXE paketi temizden derleniyor...
 python -c "import PyInstaller, PyQt6.QtWebEngineWidgets, fastapi, uvicorn, psutil, websockets" >nul 2>nul
 if errorlevel 1 (
   echo [HATA] Build bagimliliklari eksik. Once sunlari calistirin:
@@ -16,13 +16,13 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-python -m PyInstaller JarwisOmega.spec --clean --noconfirm --distpath dist_portable --workpath build_portable
+python -m PyInstaller Vardi.spec --clean --noconfirm --distpath dist_portable --workpath build_portable
 if errorlevel 1 (
   echo [HATA] Derleme basarisiz.
   pause
   exit /b 1
 )
-copy /Y index.html index.css app.js mobile.html mobile.css mobile.js automation_templates.json hologram_globe.webm hologram_globe.mp4 hologram_globe_mini.gif "dist_portable\JarwisOmega\_internal\" >nul
+copy /Y index.html index.css app.js mobile.html mobile.css mobile.js automation_templates.json hologram_globe.webm hologram_globe.mp4 hologram_globe_mini.gif "dist_portable\Vardi\_internal\" >nul
 python scripts\smoke_test.py --require-build
 if errorlevel 1 (
   echo [HATA] Smoke test basarisiz. Paket yayinlanmadi.
@@ -42,6 +42,6 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo [OK] Tek dosya installer: release\JarwisOmega_Setup.exe
+echo [OK] Tek dosya installer: release\Vardi_Setup.exe
 echo [OK] Gecici build klasorleri temizlendi. Kullaniciya sadece bu EXE verilir.
 pause

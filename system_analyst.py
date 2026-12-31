@@ -11,7 +11,7 @@ from typing import Any
 import psutil
 
 from ai_client import generate_text
-from jarwis_core import data_dir, load_json, save_json, set_background_priorities, set_power_plan
+from vardi_core import data_dir, load_json, save_json, set_background_priorities, set_power_plan
 
 
 RESOURCE_HOGS = {
